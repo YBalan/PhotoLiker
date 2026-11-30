@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using PhotoLiker.Onnx;
 
 namespace PhotoLiker.Manuscripts.Handwriting
 {
@@ -24,14 +25,7 @@ namespace PhotoLiker.Manuscripts.Handwriting
         {
             Config = config ?? new CrnnConfig();
 
-            using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
-            if (threads > 0)
-                options.IntraOpNumThreads = threads;
-            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0"); // the program has other things to do with the processor
-            options.EnableCpuMemArena = false; // as for the other models: no memory that a window keeps until the program ends
-            options.EnableMemoryPattern = false;
-
-            _session = new InferenceSession(onnxPath, options);
+            _session = OnnxSessions.Open(onnxPath, threads);
             if (!_session.ModelMetadata.CustomMetadataMap.TryGetValue(CrnnConverter.CharactersKey, out var json))
                 throw new InvalidDataException("The network does not say its characters; it is not one that this program made.");
 

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Video
 {
@@ -42,20 +43,12 @@ namespace PhotoLiker.Video
         private const int StyleDefault = 0, StyleHeader = 1, StyleWrapped = 2, StyleDateTime = 3, StyleDuration = 4;
 
         /// <summary>Writes the file; a file that is there is replaced only when the new one is whole.</summary>
-        public static void Write(string path, IReadOnlyList<XlsxSheet> sheets)
-        {
-            var temporary = path + ".tmp";
-            try
+        public static void Write(string path, IReadOnlyList<XlsxSheet> sheets) =>
+            AtomicFile.Write(path, temporary =>
             {
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-                    Write(stream, sheets);
-                File.Move(temporary, path, overwrite: true);
-            }
-            finally
-            {
-                try { File.Delete(temporary); } catch (IOException) { /* a leftover with .tmp at the end is harmless */ }
-            }
-        }
+                using var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None);
+                Write(stream, sheets);
+            });
 
         public static void Write(Stream stream, IReadOnlyList<XlsxSheet> sheets)
         {

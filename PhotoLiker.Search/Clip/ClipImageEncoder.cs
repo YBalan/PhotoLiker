@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using PhotoLiker.Onnx;
 
 namespace PhotoLiker.Search
 {
@@ -16,12 +17,7 @@ namespace PhotoLiker.Search
         {
             _model = model;
 
-            using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
-            if (threads > 0)
-                options.IntraOpNumThreads = threads;
-            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0"); // several models share the processor
-
-            _session = new InferenceSession(modelPath, options);
+            _session = OnnxSessions.Open(modelPath, threads, keepMemoryArena: true); // several models share the processor
             _input = _session.InputMetadata.Keys.First();
             _output = _session.OutputMetadata.ContainsKey("image_embeds") ? "image_embeds"
                 : _session.OutputMetadata.ContainsKey("embedding") ? "embedding"

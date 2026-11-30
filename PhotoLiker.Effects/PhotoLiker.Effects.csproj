@@ -20,6 +20,8 @@
     <ProjectReference Include="..\PhotoLiker.Core\PhotoLiker.Core.csproj" />
     <ProjectReference Include="..\PhotoLiker.Imaging\PhotoLiker.Imaging.csproj" />
     <ProjectReference Include="..\PhotoLiker.Search\PhotoLiker.Search.csproj" />
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
+    <ProjectReference Include="..\PhotoLiker.Onnx\PhotoLiker.Onnx.csproj" />
   </ItemGroup>
 
   <!-- Direct3D 11 for the GPU renderer of the slideshow (Gpu folder): managed wrappers (MIT) of the d3d11.dll and d3dcompiler_47.dll that every Windows has; nothing native is shipped with them -->

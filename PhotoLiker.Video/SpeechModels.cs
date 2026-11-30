@@ -1,4 +1,5 @@
 using PhotoLiker.Search;
+using PhotoLiker.Shared;
 using Whisper.net.Ggml;
 
 namespace PhotoLiker.Video
@@ -40,23 +41,12 @@ namespace PhotoLiker.Video
             try
             {
                 await using var source = await WhisperGgmlDownloader.Default.GetGgmlModelAsync(model.Type, QuantizationType.NoQuantization, cancellationToken);
-                await using (var target = File.Create(partial))
-                {
-                    var buffer = new byte[1 << 20];
-                    long done = 0;
-                    int read;
-                    while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-                    {
-                        await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                        done += read;
-                        progress?.Report(new DownloadProgress(model.Title, done, Math.Max(total, done)));
-                    }
-                }
-                File.Move(partial, path, overwrite: true);
+                await FileDownload.SaveAsync(source, partial, done => progress?.Report(new DownloadProgress(model.Title, done, Math.Max(total, done))), cancellationToken);
+                AtomicFile.Replace(partial, path);
             }
             catch
             {
-                try { File.Delete(partial); } catch (IOException) { /* it is only a part */ }
+                AtomicFile.TryDelete(partial); // it is only a part
                 throw;
             }
         }

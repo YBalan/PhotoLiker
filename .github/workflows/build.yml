@@ -85,6 +85,14 @@ jobs:
       - name: Test the Core library
         run: dotnet test PhotoLiker.Tests/PhotoLiker.Tests.csproj --configuration Release
 
+      - name: Test the shared files and processes library
+        if: ${{ !cancelled() }}
+        run: dotnet test PhotoLiker.Shared.Tests/PhotoLiker.Shared.Tests.csproj --configuration Release
+
+      - name: Test the ONNX sessions library
+        if: ${{ !cancelled() }}
+        run: dotnet test PhotoLiker.Onnx.Tests/PhotoLiker.Onnx.Tests.csproj --configuration Release
+
       - name: Test the picture library
         if: ${{ !cancelled() }}
         run: dotnet test PhotoLiker.Imaging.Tests/PhotoLiker.Imaging.Tests.csproj --configuration Release

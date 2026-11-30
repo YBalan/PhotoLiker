@@ -511,13 +511,6 @@ public class StickerEncoderTests
     }
 
     [Fact]
-    public void The_last_message_of_ffmpeg_is_the_reason()
-    {
-        Assert.Equal("No such file", StickerEncoder.LastMessage("something\nNo such file\n\n", 1));
-        Assert.Equal("exit code 3", StickerEncoder.LastMessage("  \n", 3));
-    }
-
-    [Fact]
     public void The_ffmpeg_that_comes_with_the_program_is_found_beside_it_else_the_one_on_the_path()
     {
         var path = StickerEncoder.ResolveFfmpeg();

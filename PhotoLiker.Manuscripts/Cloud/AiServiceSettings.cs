@@ -1,5 +1,6 @@
 using System.Text.Json;
 using PhotoLiker.Core;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Manuscripts.Cloud
 {
@@ -133,13 +134,7 @@ namespace PhotoLiker.Manuscripts.Cloud
                 Services = _entries.ToDictionary(pair => AiVendors.Code(pair.Key), pair => (FileEntry?)new FileEntry { Model = pair.Value.Model, Key = pair.Value.Protected }),
             };
 
-            var folder = Path.GetDirectoryName(_path);
-            if (!string.IsNullOrEmpty(folder))
-                Directory.CreateDirectory(folder);
-
-            var temporary = _path + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(shape, JsonOptions));
-            File.Move(temporary, _path, overwrite: true);
+            AtomicFile.Write(_path, JsonSerializer.Serialize(shape, JsonOptions), createFolder: true);
         }
 
         private sealed class Entry

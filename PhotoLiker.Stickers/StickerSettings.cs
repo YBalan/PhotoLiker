@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Stickers
 {
@@ -109,12 +110,6 @@ namespace PhotoLiker.Stickers
         /// <summary>The colour of the border written as six hexadecimal digits.</summary>
         public static string ColorOf(byte red, byte green, byte blue) => $"{red:X2}{green:X2}{blue:X2}";
 
-        private static readonly JsonSerializerOptions Options = new()
-        {
-            WriteIndented = true,
-            Converters = { new JsonStringEnumConverter() },
-        };
-
         /// <summary>A copy with every value inside its range.</summary>
         public StickerSettings Normalized() => new()
         {
@@ -132,39 +127,9 @@ namespace PhotoLiker.Stickers
         };
 
         /// <summary>Reads the file; a file that is missing, empty or not readable gives the defaults (having none is not an error).</summary>
-        public static StickerSettings Load(string path)
-        {
-            try
-            {
-                if (!File.Exists(path))
-                    return new StickerSettings();
-
-                return (JsonSerializer.Deserialize<StickerSettings>(File.ReadAllText(path), Options) ?? new StickerSettings()).Normalized();
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return new StickerSettings();
-            }
-        }
+        public static StickerSettings Load(string path) => SettingsFile.Load<StickerSettings>(path, settings => settings.Normalized());
 
         /// <summary>Writes the file; false when it could not be written (the settings are a convenience, never a reason to stop).</summary>
-        public bool Save(string path)
-        {
-            try
-            {
-                var folder = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(folder))
-                    Directory.CreateDirectory(folder);
-
-                var temporary = path + ".tmp";
-                File.WriteAllText(temporary, JsonSerializer.Serialize(Normalized(), Options));
-                File.Move(temporary, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-        }
+        public bool Save(string path) => SettingsFile.Save(path, Normalized());
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.VideoToGif
 {
@@ -71,12 +72,6 @@ namespace PhotoLiker.VideoToGif
 
         public GifLoop Loop { get; set; } = GifLoop.Forever;
 
-        private static readonly JsonSerializerOptions Options = new()
-        {
-            WriteIndented = true,
-            Converters = { new JsonStringEnumConverter() },
-        };
-
         /// <summary>A copy with every value inside its range.</summary>
         public GifSettings Normalized() => new()
         {
@@ -90,39 +85,9 @@ namespace PhotoLiker.VideoToGif
         };
 
         /// <summary>Reads the file; a file that is missing, empty or not readable gives the defaults (having none is not an error).</summary>
-        public static GifSettings Load(string path)
-        {
-            try
-            {
-                if (!File.Exists(path))
-                    return new GifSettings();
-
-                return (JsonSerializer.Deserialize<GifSettings>(File.ReadAllText(path), Options) ?? new GifSettings()).Normalized();
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return new GifSettings();
-            }
-        }
+        public static GifSettings Load(string path) => SettingsFile.Load<GifSettings>(path, settings => settings.Normalized());
 
         /// <summary>Writes the file; false when it could not be written (the settings are a convenience, never a reason to stop).</summary>
-        public bool Save(string path)
-        {
-            try
-            {
-                var folder = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(folder))
-                    Directory.CreateDirectory(folder);
-
-                var temporary = path + ".tmp";
-                File.WriteAllText(temporary, JsonSerializer.Serialize(Normalized(), Options));
-                File.Move(temporary, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-        }
+        public bool Save(string path) => SettingsFile.Save(path, Normalized());
     }
 }

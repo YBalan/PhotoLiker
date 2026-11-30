@@ -38,13 +38,6 @@ public sealed class GifProgressTests
     [Fact]
     public void WithoutALength_ThereIsNoFraction() =>
         Assert.False(GifMaker.TryParseProgress("out_time_us=2500000", 0, out _));
-
-    [Theory]
-    [InlineData("first\nsecond\nLast reason  \n\n", 1, "Last reason")]
-    [InlineData("", 3, "exit code 3")]
-    [InlineData("\r\n\r\n", 4, "exit code 4")]
-    public void TheReasonFfmpegStopped_IsItsLastMessage(string messages, int exitCode, string expected) =>
-        Assert.Equal(expected, GifMaker.LastMessage(messages, exitCode));
 }
 
 /// <summary>The GIF made for real, by the ffmpeg that comes with the program, from videos that are made for the test (and then read back as GIF files).</summary>

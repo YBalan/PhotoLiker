@@ -182,15 +182,6 @@ namespace PhotoLiker.Manuscripts.Tests
         }
 
         [Fact]
-        public void TheConvexHull_LeavesOutThePointsInside()
-        {
-            var hull = PageOutline.ConvexHull([new(0, 0), new(10, 0), new(10, 10), new(0, 10), new(5, 5), new(3, 4)]);
-
-            Assert.Equal(4, hull.Count);
-            Assert.DoesNotContain(new PointF(5, 5), hull);
-        }
-
-        [Fact]
         public void TheEnclosingQuad_ExtendsTheLongSidesOverTheCutCorners()
         {
             // A square with its corners cut off a little, each by a short extra side: eight sides, four of them real

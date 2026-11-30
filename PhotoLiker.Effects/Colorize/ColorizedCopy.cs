@@ -1,6 +1,7 @@
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using PhotoLiker.Search;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Effects.Colorize
 {
@@ -106,11 +107,11 @@ namespace PhotoLiker.Effects.Colorize
                 if (!written)
                     Encode(bitmap, null, partial);
 
-                Retry(() => File.Move(partial, path, overwrite));
+                FileRetry.Run(() => File.Move(partial, path, overwrite));
             }
             catch
             {
-                try { File.Delete(partial); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                AtomicFile.TryDelete(partial);
                 throw;
             }
 
@@ -118,7 +119,7 @@ namespace PhotoLiker.Effects.Colorize
             {
                 var created = File.GetCreationTimeUtc(photoPath);
                 var written = File.GetLastWriteTimeUtc(photoPath);
-                Retry(() =>
+                FileRetry.Run(() =>
                 {
                     File.SetCreationTimeUtc(path, created);
                     File.SetLastWriteTimeUtc(path, written);
@@ -130,29 +131,6 @@ namespace PhotoLiker.Effects.Colorize
             }
             return path;
         }
-
-        /// <summary>
-        /// A file that has just been written is looked at by the virus scanner and the search indexer of Windows, which can hold it for a moment: moving it, or setting its dates, then fails
-        /// with a sharing violation that is gone a moment later. So that is tried a few times before it is given up.
-        /// </summary>
-        private static void Retry(Action action)
-        {
-            for (var attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    action();
-                    return;
-                }
-                catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException && !IsPermanent(ex))
-                {
-                    Thread.Sleep(120 * attempt);
-                }
-            }
-        }
-
-        /// <summary>A file that is already there is no sharing violation: it will not be there less a moment later.</summary>
-        private static bool IsPermanent(Exception ex) => ex is IOException && ex.HResult == unchecked((int)0x80070050); // ERROR_FILE_EXISTS
 
         /// <summary>The Exif and other metadata of a JPEG, ready to go with its upright picture (the orientation says that it is upright); null for a photo that is not a JPEG or has none.</summary>
         private static BitmapMetadata? MetadataOf(byte[] original)

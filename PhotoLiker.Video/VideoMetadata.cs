@@ -1,5 +1,6 @@
 using System.Globalization;
 using PhotoLiker.Search;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Video
 {
@@ -39,7 +40,7 @@ namespace PhotoLiker.Video
                 Row(5, BitrateName, BitrateText(info.BitsPerSecond), VideoLibStrings.DescBitrate),
                 Row(RecordedTagId - Base, RecordedName, record.Date.Taken is { } taken ? DateText.Display(taken) : VideoLibStrings.DateNone, VideoLibStrings.DescRecorded), // written as the dates of a photo are
                 Row(7, DateFromName, record.Date.Source switch { DateSource.Exif => VideoLibStrings.DateFromVideo, DateSource.File => VideoLibStrings.DateFromFile, _ => VideoLibStrings.DateNone }, VideoLibStrings.DescDateFrom),
-                Row(10, FileSizeName, SizeOfFile(record.Length), VideoLibStrings.DescFileSize),
+                Row(10, FileSizeName, FileSizes.Text(record.Length), VideoLibStrings.DescFileSize),
             };
 
             if (file is { Exists: true })
@@ -69,13 +70,6 @@ namespace PhotoLiker.Video
             <= 0 => "?",
             >= 1_000_000 => string.Create(CultureInfo.InvariantCulture, $"{bitsPerSecond / 1_000_000d:0.#} Mb/s"),
             _ => string.Create(CultureInfo.InvariantCulture, $"{bitsPerSecond / 1000d:0} kb/s"),
-        };
-
-        internal static string SizeOfFile(long bytes) => bytes switch
-        {
-            >= 1L << 30 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 30):0.##} GB"),
-            >= 1L << 20 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 20):0.#} MB"),
-            _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024d:0} KB"),
         };
     }
 }

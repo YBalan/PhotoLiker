@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using PhotoLiker.Onnx;
 
 namespace PhotoLiker.Stickers
 {
@@ -38,17 +39,8 @@ namespace PhotoLiker.Stickers
             if (!File.Exists(modelPath))
                 throw new FileNotFoundException("The model that finds the subject of a photo is not on this computer.", modelPath);
 
-            using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
-            if (threads > 0)
-                options.IntraOpNumThreads = threads;
-            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0"); // the program has other things to do with the processor
-
-            // No memory arena: with it the session keeps for good what its busiest moment used (the model is 176 MB and its layers are wide), and a window that is closed gives the memory back
-            // to nobody until the program ends. Without it the runs take their memory from Windows and give it back as they end. (The memory pattern is off with it: it needs the arena.)
-            options.EnableCpuMemArena = false;
-            options.EnableMemoryPattern = false;
-
-            _session = new InferenceSession(modelPath, options);
+            // No memory arena (see OnnxSessions.Open): the model is 176 MB and its layers are wide, and a window that is closed would give the memory back to nobody until the program ends
+            _session = OnnxSessions.Open(modelPath, threads);
             _input = _session.InputMetadata.Keys.First();
         }
 

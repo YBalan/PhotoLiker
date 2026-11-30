@@ -10,6 +10,10 @@
     <PackageReference Include="MetadataExtractor" Version="2.8.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
+  </ItemGroup>
+
   <!-- The texts of the program in English, built in: the program has words with no language file at all, and every other language
        (languages\photo-liker-<code>.txt, copied beside the program by PhotoLikerUI) is measured against it. See AppLanguage. -->
   <ItemGroup>

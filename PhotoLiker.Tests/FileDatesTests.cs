@@ -33,6 +33,41 @@ public class FileDatesTests : IDisposable
     }
 
     [Fact]
+    public void WriteOver_ReplacesTheFileWhole_WithTheDatesGiven_AndLeavesNothingBeside()
+    {
+        var path = Path.Combine(_folder, "photo.jpg");
+        File.WriteAllBytes(path, [9, 9, 9, 9, 9]);
+        var created = new DateTime(2016, 5, 19, 6, 7, 8, DateTimeKind.Utc);
+        var written = new DateTime(2017, 6, 20, 7, 8, 9, DateTimeKind.Utc);
+
+        FileDates.WriteOver(path, [1, 2, 3], created, written);
+
+        Assert.Equal([1, 2, 3], File.ReadAllBytes(path));
+        Assert.Equal(created, File.GetCreationTimeUtc(path));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(path));
+        Assert.Equal([path], Directory.GetFiles(_folder));
+    }
+
+    [Fact]
+    public void WriteOver_AFileThatCanNotBeReplaced_LeavesTheOneThatWasThereAndNothingBeside()
+    {
+        var path = Path.Combine(_folder, "photo.jpg");
+        File.WriteAllBytes(path, [9]);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        try
+        {
+            Assert.ThrowsAny<Exception>(() => FileDates.WriteOver(path, [1, 2, 3], DateTime.UtcNow, DateTime.UtcNow));
+
+            Assert.Equal([9], File.ReadAllBytes(path));
+            Assert.Equal([path], Directory.GetFiles(_folder));
+        }
+        finally
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
     public void AFileWrittenNextToAnother_TakesItsPlace_WithItsDates()
     {
         var path = Path.Combine(_folder, "photo.jpg");

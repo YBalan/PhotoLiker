@@ -34,9 +34,7 @@ namespace PhotoLiker.Search
 
         public static PhotoIndex Open(string photoFolder, string indexFile)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(indexFile)!);
-            var db = new SqliteConnection($"Data Source={indexFile};Pooling=False");
-            db.Open();
+            var db = SqliteDatabase.Open(indexFile);
 
             var index = new PhotoIndex(SearchPaths.Normalize(photoFolder), db);
             index.PrepareSchema();
@@ -382,10 +380,7 @@ namespace PhotoLiker.Search
 
         private void PrepareSchema()
         {
-            Execute("PRAGMA journal_mode = WAL");
-            Execute("PRAGMA synchronous = NORMAL");
-            Execute("PRAGMA foreign_keys = ON");
-            Execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+            SqliteDatabase.Configure(_db);
 
             using var read = _db.CreateCommand();
             read.CommandText = "SELECT value FROM meta WHERE key = 'schema'";
@@ -606,14 +601,7 @@ namespace PhotoLiker.Search
             return (long)command.ExecuteScalar()!;
         }
 
-        private void Execute(string sql, params (string Name, object Value)[] parameters)
-        {
-            using var command = _db.CreateCommand();
-            command.CommandText = sql;
-            foreach (var (name, value) in parameters)
-                command.Parameters.AddWithValue(name, value);
-            command.ExecuteNonQuery();
-        }
+        private void Execute(string sql, params (string Name, object Value)[] parameters) => SqliteDatabase.Execute(_db, sql, parameters);
 
         public void Dispose()
         {

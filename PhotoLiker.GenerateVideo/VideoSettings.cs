@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.GenerateVideo
 {
@@ -106,79 +107,29 @@ namespace PhotoLiker.GenerateVideo
         /// The settings of the folder, with the paths made full, or null when it has none or its file cannot be read (no file, no access,
         /// not JSON, a value of the wrong kind): a video can always be made without them.
         /// </summary>
-        public static VideoSettings? Load(string folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder))
-                return null;
-
-            try
+        public static VideoSettings? Load(string folder) =>
+            FolderJsonFile.TryLoad<VideoSettings>(folder, FileName, (settings, baseFolder) =>
             {
-                var path = GetPath(folder);
-                if (!File.Exists(path))
-                    return null;
-
-                var settings = JsonSerializer.Deserialize<VideoSettings>(File.ReadAllText(path));
-                if (settings is null)
-                    return null;
-
-                var baseFolder = Path.GetFullPath(folder);
-                settings.OutputFolder = Resolve(baseFolder, settings.OutputFolder);
-                settings.AudioPath = Resolve(baseFolder, settings.AudioPath);
-                settings.CoverPath = Resolve(baseFolder, settings.CoverPath);
-                return settings;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
-            {
-                return null;
-            }
-        }
+                settings.OutputFolder = StoredPaths.FromStoredOptional(baseFolder, settings.OutputFolder);
+                settings.AudioPath = StoredPaths.FromStoredOptional(baseFolder, settings.AudioPath);
+                settings.CoverPath = StoredPaths.FromStoredOptional(baseFolder, settings.CoverPath);
+            });
 
         /// <summary>
         /// Writes the settings to the file of the folder (not making the folder: one that is gone is not brought back), a temporary file
         /// first and then moved over the old one, so a failure half way never leaves a broken file.
         /// </summary>
         /// <param name="error">Why it could not be written; null when it was.</param>
-        public static bool TrySave(string folder, VideoSettings settings, out string? error)
-        {
-            error = null;
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        public static bool TrySave(string folder, VideoSettings settings, out string? error) =>
+            FolderJsonFile.TrySave(folder, FileName, settings, JsonOptions, (stored, baseFolder) =>
             {
-                error = $"The folder is not there: {folder}";
-                return false;
-            }
-
-            var path = GetPath(folder);
-            var temporary = path + ".tmp";
-            try
-            {
-                var baseFolder = Path.GetFullPath(folder);
-                var stored = (VideoSettings)Copy(settings);
                 stored.Version = VideoSettings.CurrentVersion;
                 stored.SavedUtc = DateTime.UtcNow;
-                stored.OutputFolder = Store(baseFolder, stored.OutputFolder);
-                stored.AudioPath = Store(baseFolder, stored.AudioPath);
-                stored.CoverPath = Store(baseFolder, stored.CoverPath);
 
-                File.WriteAllText(temporary, JsonSerializer.Serialize(stored, JsonOptions));
-                File.Move(temporary, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-            {
-                error = ex.Message;
-                try { File.Delete(temporary); } catch { /* best effort */ }
-                return false;
-            }
-        }
-
-        private static VideoSettings Copy(VideoSettings settings) =>
-            JsonSerializer.Deserialize<VideoSettings>(JsonSerializer.Serialize(settings, JsonOptions))!;
-
-        // A blank path is written as "" (none: the audio or the cover was cleared), a path the file does not have is null (leave it alone)
-        private static string? Store(string baseFolder, string? path) =>
-            path is null ? null : string.IsNullOrWhiteSpace(path) ? string.Empty : StoredPaths.ToStored(baseFolder, path.Trim());
-
-        private static string? Resolve(string baseFolder, string? stored) =>
-            stored is null ? null : string.IsNullOrWhiteSpace(stored) ? string.Empty : StoredPaths.FromStored(baseFolder, stored.Trim());
+                // A blank path is written as "" (none: the audio or the cover was cleared), a path the file does not have is null (leave it alone)
+                stored.OutputFolder = StoredPaths.ToStoredOptional(baseFolder, stored.OutputFolder);
+                stored.AudioPath = StoredPaths.ToStoredOptional(baseFolder, stored.AudioPath);
+                stored.CoverPath = StoredPaths.ToStoredOptional(baseFolder, stored.CoverPath);
+            }, out error);
     }
 }

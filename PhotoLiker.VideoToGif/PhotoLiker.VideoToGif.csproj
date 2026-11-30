@@ -6,7 +6,7 @@
     Also what the front end needs to ask: the range of frames (all of the video unless told), the size the GIF will have, how many frames it will have, and a reader that tells what is in a GIF
     that was made (its size, frames, length and repeats).
 
-    No user interface, nothing of Windows and no other project of the solution: the video arrives as a path and a few numbers (PhotoLikerUI reads them with PhotoLiker.Video), what leaves
+    No user interface, nothing of Windows and no other project of the solution but PhotoLiker.Shared (starting and stopping ffmpeg, the settings file): the video arrives as a path and a few numbers (PhotoLikerUI reads them with PhotoLiker.Video), what leaves
     is a file. The messages of an error are English; the front end words them for the person (see GifException.Reason).
   -->
   <PropertyGroup>
@@ -15,6 +15,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PhotoLiker.VideoToGif</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">

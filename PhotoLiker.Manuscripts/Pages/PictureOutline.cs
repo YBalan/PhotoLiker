@@ -1,4 +1,5 @@
 using System.Drawing;
+using PhotoLiker.Drawing.Ocr;
 
 namespace PhotoLiker.Manuscripts.Pages
 {
@@ -123,7 +124,7 @@ namespace PhotoLiker.Manuscripts.Pages
                 }
             }
 
-            var hull = PageOutline.ConvexHull(points);
+            var hull = Geometry.ConvexHull(points);
             var hullArea = Math.Abs(SignedArea(hull));
             return hullArea <= 0 ? 0 : Math.Min(1.0, piece.Area / hullArea);
         }

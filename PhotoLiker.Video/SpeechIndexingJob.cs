@@ -343,20 +343,6 @@ namespace PhotoLiker.Video
             }
             return new SpeechIndexSummary(transcribed, segmentCount, silent, failed, clock.Elapsed, Cancelled: false, Known: withSound.Count, Reread: reread);
         }
-
-        private sealed class DownloadReporter(IProgress<IndexProgress>? progress) : IProgress<DownloadProgress>
-        {
-            private readonly Stopwatch _since = Stopwatch.StartNew();
-
-            public void Report(DownloadProgress value)
-            {
-                if (progress is null || (_since.ElapsedMilliseconds < 250 && value.Done < value.Total))
-                    return;
-
-                _since.Restart();
-                progress.Report(new IndexProgress(IndexPhase.DownloadingModels, string.Format(SearchLibStrings.DownloadingFormat, value.Name, value.Done >> 20, value.Total >> 20), (int)(value.Done >> 20), (int)(value.Total >> 20), 0, 0, 0, null));
-            }
-        }
     }
 
     /// <summary>The sound of a video as a file the speech model can read.</summary>

@@ -37,9 +37,7 @@ namespace PhotoLiker.Video
 
         public static VideoCatalog Open(string folder, string file)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-            var db = new SqliteConnection($"Data Source={file};Pooling=False");
-            db.Open();
+            var db = SqliteDatabase.Open(file);
 
             var catalog = new VideoCatalog(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), db);
             catalog.PrepareSchema();
@@ -284,10 +282,7 @@ namespace PhotoLiker.Video
 
         private void PrepareSchema()
         {
-            Execute("PRAGMA journal_mode = WAL");
-            Execute("PRAGMA synchronous = NORMAL");
-            Execute("PRAGMA foreign_keys = ON");
-            Execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+            SqliteDatabase.Configure(_db);
 
             using var read = _db.CreateCommand();
             read.CommandText = "SELECT value FROM meta WHERE key = 'schema'";
@@ -321,13 +316,6 @@ namespace PhotoLiker.Video
             PrepareMoments();
         }
 
-        private void Execute(string sql, params (string Name, object Value)[] parameters)
-        {
-            using var command = _db.CreateCommand();
-            command.CommandText = sql;
-            foreach (var (name, value) in parameters)
-                command.Parameters.AddWithValue(name, value);
-            command.ExecuteNonQuery();
-        }
+        private void Execute(string sql, params (string Name, object Value)[] parameters) => SqliteDatabase.Execute(_db, sql, parameters);
     }
 }

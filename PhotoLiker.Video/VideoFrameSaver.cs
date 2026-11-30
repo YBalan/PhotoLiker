@@ -1,4 +1,5 @@
 using System.Globalization;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Video
 {
@@ -41,7 +42,7 @@ namespace PhotoLiker.Video
                 throw new InvalidDataException(string.Format(VideoLibStrings.UnreadableFormat, result.Messages.Trim()));
 
             Directory.CreateDirectory(folder);
-            var path = Unique(Path.Combine(folder, NameFor(videoPath, timeMs)));
+            var path = FileNames.FirstFree(Path.Combine(folder, NameFor(videoPath, timeMs)));
             await File.WriteAllBytesAsync(path, result.Output, cancellationToken);
 
             if (recorded is { } start)
@@ -58,22 +59,6 @@ namespace PhotoLiker.Video
                 }
             }
             return path;
-        }
-
-        private static string Unique(string path)
-        {
-            if (!File.Exists(path))
-                return path;
-
-            var folder = Path.GetDirectoryName(path)!;
-            var name = Path.GetFileNameWithoutExtension(path);
-            var extension = Path.GetExtension(path);
-            for (var n = 2; ; n++)
-            {
-                var candidate = Path.Combine(folder, $"{name} ({n}){extension}");
-                if (!File.Exists(candidate))
-                    return candidate;
-            }
         }
     }
 }

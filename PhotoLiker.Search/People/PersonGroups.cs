@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Search
 {

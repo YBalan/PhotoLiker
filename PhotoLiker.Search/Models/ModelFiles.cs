@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Search
 {
@@ -74,9 +75,7 @@ namespace PhotoLiker.Search
             var entry = archive.Entries.FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase))
                 ?? throw new InvalidDataException($"The face model pack has no '{name}'.");
 
-            var partial = destination + ".part";
-            entry.ExtractToFile(partial, overwrite: true);
-            File.Move(partial, destination, overwrite: true);
+            AtomicFile.Write(destination, partial => entry.ExtractToFile(partial, overwrite: true), suffix: ".part");
         }
 
         /// <summary>
@@ -100,29 +99,20 @@ namespace PhotoLiker.Search
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             var partial = destination + ".part";
 
+            SavedFile saved;
             using (var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
             {
                 response.EnsureSuccessStatusCode();
                 var total = response.Content.Headers.ContentLength ?? 0;
 
                 await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-                await using var target = File.Create(partial);
+                saved = await FileDownload.SaveAsync(source, partial, done => progress?.Report(new DownloadProgress(name, done, total)), cancellationToken, hash: sha256 is not null);
 
-                var buffer = new byte[1 << 20];
-                long done = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                    done += read;
-                    progress?.Report(new DownloadProgress(name, done, total));
-                }
-
-                if (total > 0 && done != total)
-                    throw new IOException($"Download of {name} ended early ({done} of {total} bytes).");
+                if (total > 0 && saved.Bytes != total)
+                    throw new IOException($"Download of {name} ended early ({saved.Bytes} of {total} bytes).");
             }
 
-            if (sha256 is not null && !HasSha256(partial, sha256))
+            if (sha256 is not null && !saved.Matches(sha256))
             {
                 File.Delete(partial);
                 throw new InvalidDataException($"The downloaded {name} is not the file that was tested (its SHA-256 differs).");

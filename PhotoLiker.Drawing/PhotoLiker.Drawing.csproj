@@ -8,7 +8,7 @@
     Scanning text is a PaddleOCR pipeline that runs on this computer with ONNX Runtime (PP-OCR: a model that finds the lines of text in a picture, and one that reads each line; the East Slavic reader
     knows Ukrainian, Russian and English). The models are downloaded by the front end the first time they are needed.
 
-    No user interface and nothing of Windows, so any front end can use it. It does not depend on any other project of the solution. The messages of an error are English; the front end words them for the person.
+    No user interface and nothing of Windows, so any front end can use it. It depends on no other project of the solution but PhotoLiker.Onnx (how a model is opened). The messages of an error are English; the front end words them for the person.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.2" />
+    <ProjectReference Include="..\PhotoLiker.Onnx\PhotoLiker.Onnx.csproj" />
   </ItemGroup>
 
   <ItemGroup>

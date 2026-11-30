@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    How the models of the program are opened with ONNX Runtime, in one place: the settings that every one of them has in common (and the reasons for them), instead of the same lines in the
+    ten places that open a model. It is apart from PhotoLiker.Shared on purpose: ONNX Runtime comes with native libraries, and a project that has no model to open (the core, the pictures,
+    the photo book) must not take them along.
+
+    No user interface, nothing of Windows and no other project of the solution.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PhotoLiker.Onnx</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.2" />
+  </ItemGroup>
+
+</Project>

@@ -605,23 +605,5 @@ namespace PhotoLiker.Search
             private static IndexedFace Copy(IndexedFace face, IndexedPhoto photo) =>
                 new(photo, face.X, face.Y, face.Width, face.Height, face.Score, face.Manual, face.Embedding);
         }
-
-        /// <summary>Passes the progress of a model download on, a few times per second.</summary>
-        private sealed class DownloadReporter(IProgress<IndexProgress>? progress) : IProgress<DownloadProgress>
-        {
-            private readonly Stopwatch _since = Stopwatch.StartNew();
-
-            public void Report(DownloadProgress value)
-            {
-                if (progress is null || (_since.ElapsedMilliseconds < 250 && value.Done < value.Total))
-                    return;
-
-                _since.Restart();
-                var message = value.Total > 0
-                    ? string.Format(SearchLibStrings.DownloadingFormat, value.Name, value.Done >> 20, value.Total >> 20)
-                    : string.Format(SearchLibStrings.DownloadingNoTotalFormat, value.Name, value.Done >> 20);
-                progress.Report(new IndexProgress(IndexPhase.DownloadingModels, message, (int)(value.Done >> 20), (int)(value.Total >> 20), 0, 0, 0, null));
-            }
-        }
     }
 }

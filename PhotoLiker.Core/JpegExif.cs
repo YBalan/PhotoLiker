@@ -171,22 +171,7 @@ namespace PhotoLiker.Core
             if (again.Splice is not { } splice || splice.At != expected.At || splice.RemoveLength != expected.RemoveLength)
                 throw new IOException(CoreStrings.ChangedMeanwhile);
 
-            var temp = path + ".saving";
-            try
-            {
-                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(splice.Apply(original));
-                    stream.Flush(flushToDisk: true);
-                    FileDates.SetOnHandle(stream, created, written);
-                }
-                FileDates.MoveOver(temp, path);
-            }
-            catch
-            {
-                try { File.Delete(temp); } catch { /* the temporary file is all that is left; nothing else to do */ }
-                throw;
-            }
+            FileDates.WriteOver(path, splice.Apply(original), created, written);
         }
 
         // ── planning ───────────────────────────────────────────────────────

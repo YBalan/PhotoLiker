@@ -1,3 +1,5 @@
+using PhotoLiker.Shared;
+
 namespace PhotoLiker.Stickers
 {
     /// <summary>
@@ -13,8 +15,8 @@ namespace PhotoLiker.Stickers
             if (width == newWidth && height == newHeight)
                 return (float[])source.Clone();
 
-            var across = Coefficients(width, newWidth);
-            var down = Coefficients(height, newHeight);
+            var across = TriangleFilter.Coefficients(width, newWidth);
+            var down = TriangleFilter.Coefficients(height, newHeight);
 
             // The horizontal pass keeps all the source rows, the vertical pass then reduces them
             var rowLength = newWidth * channels;
@@ -63,43 +65,6 @@ namespace PhotoLiker.Stickers
             var result = new byte[resized.Length];
             for (var i = 0; i < result.Length; i++)
                 result[i] = (byte)Math.Clamp((int)(resized[i] + 0.5f), 0, 255);
-            return result;
-        }
-
-        /// <summary>For every output position: the first input position it reads and the weights of the ones from there on.</summary>
-        private static (int Start, float[] Weights)[] Coefficients(int inputSize, int outputSize)
-        {
-            var scale = inputSize / (double)outputSize;
-            var filterScale = Math.Max(scale, 1.0);
-            var result = new (int, float[])[outputSize];
-
-            for (var i = 0; i < outputSize; i++)
-            {
-                var center = (i + 0.5) * scale;
-                var start = Math.Clamp((int)(center - filterScale + 0.5), 0, inputSize - 1);
-                var end = Math.Clamp((int)(center + filterScale + 0.5), start + 1, inputSize);
-
-                var weights = new float[end - start];
-                double sum = 0;
-                for (var k = 0; k < weights.Length; k++)
-                {
-                    var distance = (start + k + 0.5 - center) / filterScale;
-                    var weight = Math.Max(0, 1 - Math.Abs(distance));
-                    weights[k] = (float)weight;
-                    sum += weight;
-                }
-
-                if (sum <= 0)
-                {
-                    weights[0] = 1;
-                }
-                else
-                {
-                    for (var k = 0; k < weights.Length; k++)
-                        weights[k] = (float)(weights[k] / sum);
-                }
-                result[i] = (start, weights);
-            }
             return result;
         }
     }
