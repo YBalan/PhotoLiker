@@ -150,6 +150,12 @@ namespace PhotoLikerUI
         public static string HintMakeVideo => T();
         public static string OpenProject => T();
         public static string HintOpenProject => T();
+        public static string SaveAudio => T();
+        public static string HintSaveAudio => T();
+        public static string SaveAudioTitle => T();
+        public static string StatusNoVideoYet => T();
+        public static string StatusSavingAudio => T();
+        public static string StatusAudioSavedFormat => T();
         public static string StatusNoProject => T();
         public static string StatusNoFilmCraftAppFormat => T();
         public static string StatusProjectOpeningFormat => T();

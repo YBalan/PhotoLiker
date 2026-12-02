@@ -76,6 +76,7 @@ namespace PhotoLikerUI
         internal readonly Button FilmCraftFindButton = new();
         internal readonly Button MakeVideoButton = new();
         internal readonly Button SaveProjectButton = new();
+        internal readonly Button SaveAudioButton = new();
         internal readonly Button OpenProjectButton = new();
 
         // The work
@@ -530,8 +531,12 @@ namespace PhotoLikerUI
             MakeButton(SaveProjectButton, VoiceOverStrings.SaveProject, 120);
             _toolTip.SetToolTip(MakeVideoButton, VoiceOverStrings.HintMakeVideo);
             _toolTip.SetToolTip(SaveProjectButton, VoiceOverStrings.HintSaveProject);
+            // The sound of the finished video as a file of its own, for YouTube Studio (it is taken from the video, so it is there once the video is made)
+            MakeButton(SaveAudioButton, VoiceOverStrings.SaveAudio, 150);
+            _toolTip.SetToolTip(SaveAudioButton, VoiceOverStrings.HintSaveAudio);
             var make = Line();
             make.Controls.Add(MakeVideoButton);
+            make.Controls.Add(SaveAudioButton);
             group.Controls.Add(make, 0, 1);
 
             // The button that opens the project is right beside the one that saves it. FilmCraft has no file association: the project is opened by starting FilmCraft with its file
@@ -911,7 +916,7 @@ namespace PhotoLikerUI
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
             _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton })
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)

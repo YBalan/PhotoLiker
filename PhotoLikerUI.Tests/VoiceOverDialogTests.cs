@@ -1409,7 +1409,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal("Зробити відео", dialog.MakeVideoButton.Text);
 
             // The longer words still fit the column of the steps: what is at the end of a row is not cut off
-            foreach (var control in new Control[] { dialog.OpenProjectButton, dialog.OriginalTrackCheck, dialog.BurnCheck, dialog.ExportSubtitlesButton })
+            foreach (var control in new Control[] { dialog.OpenProjectButton, dialog.SaveAudioButton, dialog.OriginalTrackCheck, dialog.BurnCheck, dialog.ExportSubtitlesButton })
             {
                 var row = control.Parent!;
                 Assert.True(control.Right <= row.Parent!.ClientSize.Width, $"'{control.Text}' ends at {control.Right}, the column is {row.Parent.ClientSize.Width} wide");
@@ -2941,6 +2941,68 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal(string.Format(VoiceOverStrings.StatusDoneFormat, dialog.Work.OutputPath), dialog.StatusText);
             Assert.False(File.Exists(dialog.Work.OutputPath + ".tracks.part.mp4"));
         }, seconds: 240);
+    }
+
+    // ── The audio for YouTube ───────────────────────────────────────────────────
+
+    [Fact]
+    public void SaveAudio_SavesTheSoundOfTheFinishedVideo_UnderTheNameOfTheVideoAndTheLanguage_AndNeedsTheVideoFirst()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var finished = TestFfmpeg.MakeMp4(_folder.Path, "finished.mp4", "2020-01-01T00:00:00Z", seconds: 2, sound: true); // what FilmCraft would write
+        var (environment, doubles) = Env();
+        doubles.Film.FinishedVideo = finished;
+        var asked = new List<(string Title, string Filter, string Folder, string Name)>();
+        var saved = _folder.File("for youtube.wav");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.AskAudioSavePath = (title, filter, folder, name) =>
+            {
+                asked.Add((title, filter, folder, name));
+                return saved;
+            };
+
+            // Next to the button that makes the video; there is no video to take the sound from yet
+            Assert.Same(dialog.MakeVideoButton.Parent, dialog.SaveAudioButton.Parent);
+            Assert.True(dialog.SaveAudioButton.Left > dialog.MakeVideoButton.Right);
+            Assert.False(dialog.SaveAudioButton.Enabled);
+            Assert.False(await dialog.SaveAudioAsync());
+            Assert.Equal(VoiceOverStrings.StatusNoVideoYet, dialog.StatusText);
+            Assert.Empty(asked);
+
+            Assert.True(await dialog.VoiceAsync());
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+            Assert.True(dialog.SaveAudioButton.Enabled);
+
+            Assert.True(await dialog.SaveAudioAsync(), dialog.StatusText);
+
+            Assert.InRange(WavFile.Read(saved).Seconds, 1.8, 2.3); // the sound of the video, as long as it
+            Assert.Equal(string.Format(VoiceOverStrings.StatusAudioSavedFormat, saved), dialog.StatusText);
+
+            // Nothing picked: nothing is saved, nothing is said
+            File.Delete(saved);
+            dialog.AskAudioSavePath = (_, _, _, _) => null;
+            Assert.False(await dialog.SaveAudioAsync());
+            Assert.False(File.Exists(saved));
+
+            // An ending that can not be made is said
+            dialog.AskAudioSavePath = (_, _, _, _) => _folder.File("x.ogg");
+            Assert.False(await dialog.SaveAudioAsync());
+            Assert.Contains(".wav", dialog.StatusText);
+        }, seconds: 240);
+
+        var offer = Assert.Single(asked);
+        Assert.Equal(VoiceOverStrings.SaveAudioTitle, offer.Title);
+        Assert.Contains("*.wav", offer.Filter);
+        Assert.Contains("*.mp3", offer.Filter);
+        Assert.Contains("*.flac", offer.Filter);
+        Assert.Equal(Path.GetDirectoryName(video), offer.Folder);
+        Assert.Equal("talk.uk.wav", offer.Name); // the name of the video and the language of the voice
     }
 
     // ── Opening the project in FilmCraft ────────────────────────────────────────

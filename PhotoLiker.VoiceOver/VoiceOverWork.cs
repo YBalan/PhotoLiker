@@ -450,6 +450,20 @@ namespace PhotoLiker.VoiceOver
             File.Copy(SubtitlesPath, target, overwrite: true);
         }
 
+        /// <summary>The name that the audio is offered under when it is saved: the name of the video and the language of the voice, <c>Birthday.en.wav</c>.</summary>
+        public string AudioFileName(string languageCode, string extension = ".wav") => Path.GetFileNameWithoutExtension(Video) + "." + LanguageTag(languageCode) + extension;
+
+        /// <summary>
+        /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file, for the audio of another language of the video in YouTube Studio
+        /// (see <see cref="AudioExporter"/>). The video has to be made first.
+        /// </summary>
+        /// <exception cref="VoiceOverException">The video is not made yet (<see cref="VoiceOverFailure.NotReady"/>).</exception>
+        public Task ExportAudioAsync(string target, CancellationToken cancellationToken)
+        {
+            RequireFile(OutputPath);
+            return new AudioExporter(ffmpeg).ExportAsync(OutputPath, target, cancellationToken);
+        }
+
         /// <summary>Where the FilmCraft project of this video is saved (see <see cref="SaveProjectAsync"/>).</summary>
         public string ProjectPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)" + FilmCraftLocator.ProjectExtension);
 

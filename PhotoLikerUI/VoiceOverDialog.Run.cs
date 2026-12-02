@@ -40,6 +40,9 @@ namespace PhotoLikerUI
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal FilePrompt? AskAudioPath { get; set; }
 
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal SavePrompt? AskAudioSavePath { get; set; }
+
         /// <summary>Starts a program with arguments (a test stands in for it): the program and its arguments.</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal Action<string, IReadOnlyList<string>>? StartProgram { get; set; }
@@ -122,6 +125,7 @@ namespace PhotoLikerUI
             OpenReplicasButton.Click += (_, _) => OpenReplicasFolder();
             MakeVideoButton.Click += async (_, _) => await MakeVideoAsync();
             SaveProjectButton.Click += async (_, _) => await SaveProjectAsync();
+            SaveAudioButton.Click += async (_, _) => await SaveAudioAsync();
             DoAllButton.Click += async (_, _) => await DoAllAsync();
             StopButton.Click += (_, _) => Stop();
             CloseButton.Click += (_, _) => Close();
@@ -182,6 +186,7 @@ namespace PhotoLikerUI
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
             ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
+            SaveAudioButton.Enabled = idle && _work is not null && File.Exists(_work.OutputPath);
             DoAllButton.Enabled = idle && haveVideo;
             StopButton.Enabled = !idle;
             ScriptGrid.ReadOnly = !idle;
@@ -944,6 +949,48 @@ namespace PhotoLikerUI
 
             SetStatus(string.Format(VoiceOverStrings.StatusSubtitlesExportedFormat, target));
             return true;
+        }
+
+        // ── The audio for YouTube ───────────────────────────────────────────
+
+        /// <summary>
+        /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file where the person says (WAV, MP3 or FLAC; named after the video with the language of the voice,
+        /// <c>Birthday.en.wav</c>): YouTube Studio takes it as the audio of another language of the video. Returns whether it was saved.
+        /// </summary>
+        internal async Task<bool> SaveAudioAsync()
+        {
+            if (IsRunning || EnsureWork() is not { } work)
+                return false;
+
+            if (!File.Exists(work.OutputPath))
+            {
+                SetStatus(VoiceOverStrings.StatusNoVideoYet);
+                return false;
+            }
+
+            var folder = Path.GetDirectoryName(Path.GetFullPath(work.Video)) ?? string.Empty;
+            var name = work.AudioFileName(SubtitleLanguage());
+            const string filter = "WAV (*.wav)|*.wav|MP3 (*.mp3)|*.mp3|FLAC (*.flac)|*.flac";
+            string? target;
+            if (AskAudioSavePath is { } prompt)
+            {
+                target = prompt(VoiceOverStrings.SaveAudioTitle, filter, folder, name);
+            }
+            else
+            {
+                using var dialog = new SaveFileDialog { Title = VoiceOverStrings.SaveAudioTitle, Filter = filter, InitialDirectory = Directory.Exists(folder) ? folder : string.Empty, FileName = name, DefaultExt = "wav", AddExtension = true, OverwritePrompt = true };
+                target = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+            }
+
+            if (target is null)
+                return false;
+
+            return await RunAsync(async token =>
+            {
+                SetStatus(VoiceOverStrings.StatusSavingAudio);
+                await work.ExportAudioAsync(target, token);
+                SetStatus(string.Format(VoiceOverStrings.StatusAudioSavedFormat, target));
+            });
         }
 
         // ── The steps ───────────────────────────────────────────────────────

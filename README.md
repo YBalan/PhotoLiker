@@ -977,7 +977,9 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
   does that: Windows does not know the files of FilmCraft, so it starts FilmCraft's window program (`filmcraft.exe`, beside `filmcraft-cli.exe`) with the project file as its argument; the project points at the video and the
   voice track in the work folder, so leave them where they are, and the loudness and the drawing in of the subtitles are settings of FilmCraft's export. FilmCraft has no decoder for some old kinds of
   video (DivX, DV, interlaced H.264): the program then converts the video to H.264 once with ffmpeg (`video-h264.mp4` in the work folder) and goes on with that. The finished video is `name (voice).mp4`
-  in the work folder.
+  in the work folder. **Save the audio for YouTube...**, beside **Make the video** (it is on once the video is made), saves the sound of the finished video (the new voice, with the original sound under it as set above) as a sound file of the same
+  length (`.wav` keeps everything, `.mp3` is much smaller, `.flac` keeps everything in half the size), named after the video with the language of the voice (`Birthday.en.wav`). YouTube Studio takes such a file as the audio of another language of
+  a video (multi-language audio: it asks for sound only, about as long as the video, and not every channel has it yet); a file from here was not uploaded to YouTube to try it.
 - **Do everything** does the steps that are not done yet, one after the other, and stops at the first that does not go; **Stop** ends what is running. The values of the window are kept for the next video.
 - **What is not there.** The speech model makes mistakes with children and with noise, the speakers of two people who talk at the same time are not told apart, a computer voice does not copy the person, and
   nothing here changes the speech inside the video (the old voice is lowered, not taken out). The cloud voices were written from the services' documentation and have not been tried with a key. The program uses
