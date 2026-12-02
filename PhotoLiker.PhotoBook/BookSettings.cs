@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.PhotoBook
 {
@@ -111,56 +112,25 @@ namespace PhotoLiker.PhotoBook
         /// The book of the folder, with the paths made full, or null when it has none or its file cannot be read (no file, no access, not JSON, a value of the wrong kind): a book can always be
         /// made without it.
         /// </summary>
-        public static BookSettings? Load(string folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder))
-                return null;
-
-            try
+        public static BookSettings? Load(string folder) =>
+            FolderJsonFile.TryLoad<BookSettings>(folder, FileName, (settings, baseFolder) =>
             {
-                var path = GetPath(folder);
-                if (!File.Exists(path))
-                    return null;
-
-                var settings = JsonSerializer.Deserialize<BookSettings>(File.ReadAllText(path));
-                if (settings is null)
-                    return null;
-
-                var baseFolder = Path.GetFullPath(folder);
-                settings.OutputFolder = Resolve(baseFolder, settings.OutputFolder);
+                settings.OutputFolder = StoredPaths.FromStoredOptional(baseFolder, settings.OutputFolder);
                 foreach (var photo in settings.Photos ?? [])
-                    photo.File = Resolve(baseFolder, photo.File);
-                return settings;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
-            {
-                return null;
-            }
-        }
+                    photo.File = StoredPaths.FromStoredOptional(baseFolder, photo.File);
+            });
 
         /// <summary>
         /// Writes the settings and the photos to the file of the folder (not making the folder: one that is gone is not brought back), a temporary file first and then moved over the old one, so a
         /// failure half way never leaves a broken file.
         /// </summary>
         /// <param name="error">Why it could not be written; null when it was.</param>
-        public static bool TrySave(string folder, BookSettings settings, IEnumerable<BookEntry> photos, out string? error)
-        {
-            error = null;
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        public static bool TrySave(string folder, BookSettings settings, IEnumerable<BookEntry> photos, out string? error) =>
+            FolderJsonFile.TrySave(folder, FileName, settings, JsonOptions, (stored, baseFolder) =>
             {
-                error = $"The folder is not there: {folder}";
-                return false;
-            }
-
-            var path = GetPath(folder);
-            var temporary = path + ".tmp";
-            try
-            {
-                var baseFolder = Path.GetFullPath(folder);
-                var stored = JsonSerializer.Deserialize<BookSettings>(JsonSerializer.Serialize(settings, JsonOptions))!;
                 stored.Version = BookSettings.CurrentVersion;
                 stored.SavedUtc = DateTime.UtcNow;
-                stored.OutputFolder = Store(baseFolder, stored.OutputFolder);
+                stored.OutputFolder = StoredPaths.ToStoredOptional(baseFolder, stored.OutputFolder);
                 stored.Photos =
                 [
                     .. photos.Select(photo => new StoredBookPhoto
@@ -172,23 +142,6 @@ namespace PhotoLiker.PhotoBook
                         Rotation = photo.Rotation == 0 ? null : photo.Rotation,
                     })
                 ];
-
-                File.WriteAllText(temporary, JsonSerializer.Serialize(stored, JsonOptions));
-                File.Move(temporary, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-            {
-                error = ex.Message;
-                try { File.Delete(temporary); } catch { /* best effort */ }
-                return false;
-            }
-        }
-
-        private static string? Store(string baseFolder, string? path) =>
-            path is null ? null : string.IsNullOrWhiteSpace(path) ? string.Empty : StoredPaths.ToStored(baseFolder, path.Trim());
-
-        private static string? Resolve(string baseFolder, string? stored) =>
-            stored is null ? null : string.IsNullOrWhiteSpace(stored) ? string.Empty : StoredPaths.FromStored(baseFolder, stored.Trim());
+            }, out error);
     }
 }

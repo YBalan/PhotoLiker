@@ -628,7 +628,7 @@ public sealed class BookDialogTests : IDisposable
     // ── The button of the main window ───────────────────────────────────────
 
     [Fact]
-    public void TheMainWindow_HasTheMakeBookButton_AfterHelpAndASeparator_AndBeforeTheTraceGifStickerDrawAndManuscriptButtons()
+    public void TheMainWindow_HasTheMakeBookButton_AfterHelpAndASeparator_AndBeforeTheTraceGifStickerDrawManuscriptAndComputerVoiceButtons()
     {
         Ui.Run(() => new MainForm(), async form =>
         {
@@ -637,9 +637,9 @@ public sealed class BookDialogTests : IDisposable
 
             var help = names.IndexOf("helpToolStripButton");
             var book = names.IndexOf("makeBookToolStripButton");
-            Assert.True(help >= 0 && book == names.Count - 6, "the last button but the ones of Trace Bitmap, Video to GIF, the Telegram sticker, Draw and Scan manuscripts");
+            Assert.True(help >= 0 && book == names.Count - 7, "the last button but the ones of Trace Bitmap, Video to GIF, the Telegram sticker, Draw, Scan manuscripts and Computer voice");
             Assert.Equal("makeBookToolStripSeparator", names[book - 1]);
-            Assert.Equal(help, book - 2); // Help, a separator, Make a book (and then Trace Bitmap, Video to GIF, the Telegram sticker, Draw and Scan manuscripts, the last)
+            Assert.Equal(help, book - 2); // Help, a separator, Make a book (and then Trace Bitmap, Video to GIF, the Telegram sticker, Draw, Scan manuscripts and Computer voice, the last)
             var button = toolbar.Items["makeBookToolStripButton"]!;
             Assert.Equal(BookStrings.ButtonText, button.Text);
             Assert.Equal(BookStrings.ButtonTooltip, button.ToolTipText);

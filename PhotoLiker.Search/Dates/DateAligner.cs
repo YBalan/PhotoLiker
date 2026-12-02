@@ -32,32 +32,15 @@ namespace PhotoLiker.Search
     {
         public const string LogPrefix = "photo-liker-datefix-";
         private const string LogKind = "photo-liker-datefix";
-        private const string UndoneSuffix = ".undone.jsonl";
 
         private const int ChunkSize = 100;  // files whose old state is logged before the first of them is changed
         private const int Writers = 8;
 
         /// <summary>The log of a run at this moment, kept in the photo folder like the other files of PhotoLiker.</summary>
-        public static string NewLogFile(string folder, DateTime now) => Path.Combine(folder, $"{LogPrefix}{now:yyyyMMdd-HHmmss}.jsonl");
+        public static string NewLogFile(string folder, DateTime now) => ActionLog.NewFile(folder, LogPrefix, now);
 
         /// <summary>The newest log in the folder that has not been undone, or null.</summary>
-        public static string? LatestLog(string folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-                return null;
-
-            try
-            {
-                return Directory.EnumerateFiles(folder, LogPrefix + "*.jsonl", SearchOption.TopDirectoryOnly)
-                    .Where(f => !f.EndsWith(UndoneSuffix, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase)
-                    .FirstOrDefault();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return null;
-            }
-        }
+        public static string? LatestLog(string folder) => ActionLog.Latest(folder, LogPrefix);
 
         // ── doing it ───────────────────────────────────────────────────────
 
@@ -382,25 +365,8 @@ namespace PhotoLiker.Search
         }
 
         /// <summary>Writes the bytes next to the file, with the dates that the file is to have, and lets them take its place.</summary>
-        private static void ReplaceFile(string path, byte[] bytes, DateTime created, DateTime written)
-        {
-            var temp = path + ".saving";
-            try
-            {
-                using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(bytes);
-                    stream.Flush(flushToDisk: true);
-                    FileDates.SetOnHandle(stream, created, written);
-                }
-                FileDates.MoveOver(temp, path);
-            }
-            catch
-            {
-                try { File.Delete(temp); } catch { /* the temporary file is all that is left; nothing else to do */ }
-                throw;
-            }
-        }
+        private static void ReplaceFile(string path, byte[] bytes, DateTime created, DateTime written) =>
+            FileDates.WriteOver(path, bytes, created, written);
 
         /// <summary>Runs the action with the read-only mark of the file taken off, and puts it back.</summary>
         internal static void WithWritableFile(string path, Action action)
@@ -488,7 +454,7 @@ namespace PhotoLiker.Search
             }
 
             if (!cancelled && failures.IsEmpty)
-                File.Move(logFile, logFile[..^".jsonl".Length] + UndoneSuffix, overwrite: true);
+                ActionLog.MarkUndone(logFile);
 
             return new DateAlignmentReport([.. photos], copies, [.. failures], 0, skipped, cancelled, logFile, renamed);
         }

@@ -1717,14 +1717,15 @@ public sealed class ManuscriptIntegrationTests : IDisposable
         Ui.Controls<ToolStrip>(form).Single(strip => strip is not StatusStrip && strip.Items["manuscriptToolStripButton"] is not null);
 
     [Fact]
-    public void TheButton_IsTheVeryLastOneOfTheToolbar_AfterDraw()
+    public void TheButton_IsTheLastButOneOfTheToolbar_AfterDraw()
     {
         Ui.Run(() => new MainForm(), async form =>
         {
             var names = Toolbar(form).Items.Cast<ToolStripItem>().Select(item => item.Name).ToList();
 
-            Assert.Equal("manuscriptToolStripButton", names[^1]);
-            Assert.Equal("drawToolStripButton", names[^2]);
+            Assert.Equal("voiceOverToolStripButton", names[^1]);
+            Assert.Equal("manuscriptToolStripButton", names[^2]);
+            Assert.Equal("drawToolStripButton", names[^3]);
             var button = Toolbar(form).Items["manuscriptToolStripButton"]!;
             Assert.Equal(ManuscriptStrings.ButtonText, button.Text);
             Assert.Equal(ManuscriptStrings.ButtonTooltip, button.ToolTipText);

@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Stickers
 {
@@ -23,11 +23,7 @@ namespace PhotoLiker.Stickers
         internal const int QualityStep = 10;
 
         /// <summary>The ffmpeg that comes with the program (ffmpeg\ffmpeg.exe beside it), else the one on the PATH.</summary>
-        public static string ResolveFfmpeg()
-        {
-            var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
-            return File.Exists(local) ? local : "ffmpeg";
-        }
+        public static string ResolveFfmpeg() => FfmpegProcess.Resolve();
 
         /// <summary>The bytes of a PNG of the picture.</summary>
         public static byte[] ToPng(StickerPicture picture) => PngWriter.Write(picture);
@@ -71,8 +67,8 @@ namespace PhotoLiker.Stickers
             }
             finally
             {
-                TryDelete(source);
-                TryDelete(target);
+                AtomicFile.TryDelete(source);
+                AtomicFile.TryDelete(target);
             }
         }
 
@@ -88,37 +84,13 @@ namespace PhotoLiker.Stickers
             target,
         ];
 
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A file in the temporary folder that stays is not worth failing for
-            }
-        }
-
         private static async Task RunAsync(string ffmpeg, string[] arguments, CancellationToken cancellationToken)
         {
-            var start = new ProcessStartInfo(ffmpeg)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true, // closed at once: ffmpeg must never wait for a key
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (var argument in arguments)
-                start.ArgumentList.Add(argument);
-
             cancellationToken.ThrowIfCancellationRequested();
             Process process;
             try
             {
-                process = Process.Start(start) ?? throw new StickerException(StickerFailure.FfmpegNotFound, ffmpeg);
+                process = FfmpegProcess.Start(ffmpeg, arguments);
             }
             catch (Win32Exception ex)
             {
@@ -127,8 +99,7 @@ namespace PhotoLiker.Stickers
 
             using (process)
             {
-                process.StandardInput.Close();
-                using var stop = cancellationToken.Register(() => Kill(process));
+                using var stop = cancellationToken.Register(() => FfmpegProcess.Kill(process));
 
                 var output = process.StandardOutput.ReadToEndAsync();
                 var messages = process.StandardError.ReadToEndAsync();
@@ -137,25 +108,8 @@ namespace PhotoLiker.Stickers
 
                 cancellationToken.ThrowIfCancellationRequested();
                 if (process.ExitCode != 0)
-                    throw new StickerException(StickerFailure.FfmpegFailed, LastMessage(messages.Result, process.ExitCode));
+                    throw new StickerException(StickerFailure.FfmpegFailed, FfmpegProcess.LastMessage(messages.Result, process.ExitCode));
             }
         }
-
-        private static void Kill(Process process)
-        {
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-            {
-                // It ended by itself in the meantime
-            }
-        }
-
-        /// <summary>The last thing ffmpeg wrote, which is the reason it stopped; its exit code when it wrote nothing.</summary>
-        internal static string LastMessage(string messages, int exitCode) =>
-            messages.Split('\n').Select(line => line.Trim()).LastOrDefault(line => line.Length > 0) ?? $"exit code {exitCode}";
     }
 }

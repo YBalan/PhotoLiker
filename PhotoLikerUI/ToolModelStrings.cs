@@ -19,6 +19,8 @@ namespace PhotoLikerUI
         public static string MarkLinesFeature => T();
         public static string FindPicturesFeature => T();
         public static string FixTextFeature => T();
+        public static string VoiceOverFeature => T();
+        public static string VoiceOverSpeechFeature => T();
 
         // The question
         public static string DownloadTitle => T();

@@ -1,4 +1,5 @@
 using System.Globalization;
+using PhotoLiker.Shared;
 using PhotoLiker.VectorFiles;
 
 namespace PhotoLikerUI
@@ -39,7 +40,7 @@ namespace PhotoLikerUI
                 rows.Add(Row(6, SkippedName, mesh.SkippedTriangles.ToString("N0", CultureInfo.InvariantCulture), ModelStrings.DescSkipped));
             if (file is { Exists: true })
             {
-                rows.Add(Row(7, FileSizeName, FileSizeText(file.Length), ModelStrings.DescFileSize));
+                rows.Add(Row(7, FileSizeName, FileSizes.Text(file.Length), ModelStrings.DescFileSize));
                 rows.Add(Row(8, FileDatesName, FileDateRow.Describe(file.CreationTime, file.LastWriteTime, taken: null), ModelStrings.DescFileDates));
             }
 
@@ -62,13 +63,6 @@ namespace PhotoLikerUI
             squareMillimetres >= 100
                 ? string.Create(CultureInfo.InvariantCulture, $"{Round(squareMillimetres / 100)} cm² ({squareMillimetres:N0} mm²)")
                 : string.Create(CultureInfo.InvariantCulture, $"{Round(squareMillimetres)} mm²");
-
-        internal static string FileSizeText(long bytes) => bytes switch
-        {
-            >= 1L << 30 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 30):0.##} GB"),
-            >= 1L << 20 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 20):0.#} MB"),
-            _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024d:0} KB"),
-        };
 
         /// <summary>Two decimals at most, and none that are zeros: 40, 12.5, 0.07.</summary>
         private static string Round(double value) => Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture);

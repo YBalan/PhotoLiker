@@ -34,7 +34,8 @@ namespace PhotoLiker.Drawing.Ocr
             return hull;
         }
 
-        private static float Cross(PointF o, PointF a, PointF b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        /// <summary>The cross product of the two sides that meet at <paramref name="o"/> (to <paramref name="a"/> and to <paramref name="b"/>): its sign tells which way the turn goes.</summary>
+        internal static float Cross(PointF o, PointF a, PointF b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
 
         /// <summary>
         /// The smallest rectangle (of any turn) that holds all the points: one of its sides lies along an edge of the hull, so each edge is tried. The rectangle is given with its

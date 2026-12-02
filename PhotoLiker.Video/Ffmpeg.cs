@@ -1,5 +1,6 @@
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Text;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Video
 {
@@ -9,17 +10,7 @@ namespace PhotoLiker.Video
         /// <summary>Another ffmpeg to use (the tests point it at the one in the repository); null for the usual one.</summary>
         internal static string? ExecutableOverride { get; set; }
 
-        internal static string Executable
-        {
-            get
-            {
-                if (ExecutableOverride is { Length: > 0 } custom)
-                    return custom;
-
-                var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
-                return File.Exists(local) ? local : "ffmpeg";
-            }
-        }
+        internal static string Executable => ExecutableOverride is { Length: > 0 } custom ? custom : FfmpegProcess.Resolve();
 
         /// <summary>The result of a run: the exit code, what ffmpeg wrote to its standard output (pictures, when asked for), and its messages.</summary>
         internal sealed record Result(int ExitCode, byte[] Output, string Messages);
@@ -30,31 +21,9 @@ namespace PhotoLiker.Video
         /// </summary>
         internal static async Task<Result> RunAsync(IEnumerable<string> arguments, TimeSpan timeout, CancellationToken cancellationToken)
         {
-            var start = new ProcessStartInfo(Executable)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true, // closed at once: ffmpeg must never wait for a key
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (var argument in arguments)
-                start.ArgumentList.Add(argument);
-
-            Process process;
-            try
-            {
-                process = Process.Start(start) ?? throw new FileNotFoundException(VideoLibStrings.FfmpegNotFound, start.FileName);
-            }
-            catch (System.ComponentModel.Win32Exception ex)
-            {
-                throw new FileNotFoundException(VideoLibStrings.FfmpegNotFound, start.FileName, ex);
-            }
-
+            var process = Launch(arguments);
             using (process)
             {
-                process.StandardInput.Close();
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 limit.CancelAfter(timeout);
 
@@ -68,7 +37,7 @@ namespace PhotoLiker.Video
                 }
                 catch (OperationCanceledException)
                 {
-                    Stop(process);
+                    Kill(process);
                     cancellationToken.ThrowIfCancellationRequested();
                     throw new TimeoutException($"ffmpeg did not finish in {timeout.TotalSeconds:0} s.");
                 }
@@ -83,44 +52,25 @@ namespace PhotoLiker.Video
         /// </summary>
         internal static Process Start(IEnumerable<string> arguments)
         {
-            var start = new ProcessStartInfo(Executable)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (var argument in arguments)
-                start.ArgumentList.Add(argument);
-
-            try
-            {
-                var process = Process.Start(start) ?? throw new FileNotFoundException(VideoLibStrings.FfmpegNotFound, start.FileName);
-                process.StandardInput.Close();
-                try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { /* it ended already */ }
-                return process;
-            }
-            catch (System.ComponentModel.Win32Exception ex)
-            {
-                throw new FileNotFoundException(VideoLibStrings.FfmpegNotFound, start.FileName, ex);
-            }
+            var process = Launch(arguments);
+            try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { /* it ended already */ }
+            return process;
         }
 
-        internal static void Kill(Process process) => Stop(process);
-
-        private static void Stop(Process process)
+        /// <summary>Starts ffmpeg (see <see cref="FfmpegProcess.Start"/>); no ffmpeg to start is a <see cref="FileNotFoundException"/> with the words of the library.</summary>
+        private static Process Launch(IEnumerable<string> arguments)
         {
+            var executable = Executable;
             try
             {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
+                return FfmpegProcess.Start(executable, arguments);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Win32Exception ex)
             {
-                // it ended by itself in the meantime
+                throw new FileNotFoundException(VideoLibStrings.FfmpegNotFound, executable, ex);
             }
         }
+
+        internal static void Kill(Process process) => FfmpegProcess.Kill(process);
     }
 }

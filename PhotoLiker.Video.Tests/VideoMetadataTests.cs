@@ -110,11 +110,4 @@ public class VideoMetadataTests
     [InlineData(1_500_000, "1.5 Mb/s")]
     public void ABitrate_IsWrittenInTheUnitThatFits(long bitsPerSecond, string expected) =>
         Assert.Equal(expected, VideoMetadata.BitrateText(bitsPerSecond));
-
-    [Theory]
-    [InlineData(500 * 1024, "500 KB")]
-    [InlineData(88_800_000, "84.7 MB")]
-    [InlineData(3L << 30, "3 GB")]
-    public void ASize_IsWrittenInTheUnitThatFits(long bytes, string expected) =>
-        Assert.Equal(expected, VideoMetadata.SizeOfFile(bytes));
 }

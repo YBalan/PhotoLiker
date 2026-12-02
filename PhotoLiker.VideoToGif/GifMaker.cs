@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.VideoToGif
 {
@@ -25,11 +25,7 @@ namespace PhotoLiker.VideoToGif
     public static class GifMaker
     {
         /// <summary>The ffmpeg that comes with the program (ffmpeg\ffmpeg.exe beside it), else the one on the PATH.</summary>
-        public static string ResolveFfmpeg()
-        {
-            var local = Path.Combine(AppContext.BaseDirectory, "ffmpeg", "ffmpeg.exe");
-            return File.Exists(local) ? local : "ffmpeg";
-        }
+        public static string ResolveFfmpeg() => FfmpegProcess.Resolve();
 
         /// <summary>
         /// Makes <paramref name="gifPath"/> (a file that is there is replaced) from the part of the video that <paramref name="range"/> says. Nothing is left behind when it fails or is stopped:
@@ -73,42 +69,18 @@ namespace PhotoLiker.VideoToGif
             }
             finally
             {
-                TryDelete(palette);
-                TryDelete(partial);
-            }
-        }
-
-        private static void TryDelete(string path)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A file in the temporary folder that stays is not worth failing for
+                AtomicFile.TryDelete(palette);
+                AtomicFile.TryDelete(partial);
             }
         }
 
         private static async Task RunAsync(string ffmpeg, string[] arguments, double totalSeconds, IProgress<GifProgress>? progress, CancellationToken cancellationToken)
         {
-            var start = new ProcessStartInfo(ffmpeg)
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                RedirectStandardInput = true, // closed at once: ffmpeg must never wait for a key
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardErrorEncoding = Encoding.UTF8,
-            };
-            foreach (var argument in arguments)
-                start.ArgumentList.Add(argument);
-
             cancellationToken.ThrowIfCancellationRequested();
             Process process;
             try
             {
-                process = Process.Start(start) ?? throw new GifException(GifFailure.FfmpegNotFound, ffmpeg);
+                process = FfmpegProcess.Start(ffmpeg, arguments);
             }
             catch (Win32Exception ex)
             {
@@ -117,8 +89,7 @@ namespace PhotoLiker.VideoToGif
 
             using (process)
             {
-                process.StandardInput.Close();
-                using var stop = cancellationToken.Register(() => Kill(process));
+                using var stop = cancellationToken.Register(() => FfmpegProcess.Kill(process));
 
                 var reading = Task.Run(async () =>
                 {
@@ -136,26 +107,9 @@ namespace PhotoLiker.VideoToGif
 
                 cancellationToken.ThrowIfCancellationRequested();
                 if (process.ExitCode != 0)
-                    throw new GifException(GifFailure.FfmpegFailed, LastMessage(messages.Result, process.ExitCode));
+                    throw new GifException(GifFailure.FfmpegFailed, FfmpegProcess.LastMessage(messages.Result, process.ExitCode));
             }
         }
-
-        private static void Kill(Process process)
-        {
-            try
-            {
-                if (!process.HasExited)
-                    process.Kill(entireProcessTree: true);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
-            {
-                // It ended by itself in the meantime
-            }
-        }
-
-        /// <summary>The last thing ffmpeg wrote, which is the reason it stopped; its exit code when it wrote nothing.</summary>
-        internal static string LastMessage(string messages, int exitCode) =>
-            messages.Split('\n').Select(line => line.Trim()).LastOrDefault(line => line.Length > 0) ?? $"exit code {exitCode}";
 
         /// <summary>
         /// How far a line of the progress report says the work is: <c>out_time_us=2500000</c> (and <c>out_time_ms</c>, which ffmpeg also writes, in microseconds as well) is the time of the GIF written so far,

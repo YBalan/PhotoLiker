@@ -21,29 +21,12 @@ namespace PhotoLiker.Core
     {
         public const string LogPrefix = "photo-liker-duplicates-";
         private const string LogKind = "photo-liker-duplicates";
-        private const string UndoneSuffix = ".undone.jsonl";
         private const int ChunkSize = 100;
 
-        public static string NewLogFile(string folder, DateTime now) => Path.Combine(folder, $"{LogPrefix}{now:yyyyMMdd-HHmmss}.jsonl");
+        public static string NewLogFile(string folder, DateTime now) => ActionLog.NewFile(folder, LogPrefix, now);
 
         /// <summary>The newest log in the folder that has not been undone, or null.</summary>
-        public static string? LatestLog(string folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-                return null;
-
-            try
-            {
-                return Directory.EnumerateFiles(folder, LogPrefix + "*.jsonl", SearchOption.TopDirectoryOnly)
-                    .Where(f => !f.EndsWith(UndoneSuffix, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(f => f, StringComparer.OrdinalIgnoreCase)
-                    .FirstOrDefault();
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                return null;
-            }
-        }
+        public static string? LatestLog(string folder) => ActionLog.Latest(folder, LogPrefix);
 
         /// <summary>
         /// Moves what <paramref name="plans"/> says (only plans with a copy that stays). A stop comes between two chunks of
@@ -189,7 +172,7 @@ namespace PhotoLiker.Core
             progress?.Report(done);
 
             if (!cancelled && failures.Count == 0)
-                File.Move(logFile, logFile[..^".jsonl".Length] + UndoneSuffix, overwrite: true);
+                ActionLog.MarkUndone(logFile);
 
             return new DuplicateMoveReport(restored, bytes, failures, skipped, cancelled, logFile);
         }

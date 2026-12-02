@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.PhotoBook
 {
@@ -54,23 +55,16 @@ namespace PhotoLiker.PhotoBook
         /// <param name="progress">Percent done, from any thread.</param>
         public static int Write(string path, BookOptions options, IReadOnlyList<BookPage> pages, IProgress<int>? progress = null, CancellationToken cancellation = default)
         {
-            var partial = path + ".part";
-            try
+            var count = 0;
+            AtomicFile.Write(path, partial =>
             {
-                int count;
-                using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
-                    count = WriteArchive(zip, options, pages, progress, cancellation);
+                using var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None);
+                using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+                count = WriteArchive(zip, options, pages, progress, cancellation);
+            }, suffix: ".part");
 
-                File.Move(partial, path, overwrite: true);
-                progress?.Report(100);
-                return count;
-            }
-            catch
-            {
-                try { File.Delete(partial); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                throw;
-            }
+            progress?.Report(100);
+            return count;
         }
 
         /// <summary>A picture that goes into the file: where it is in the zip, the id the document calls it by, and where its bytes are.</summary>

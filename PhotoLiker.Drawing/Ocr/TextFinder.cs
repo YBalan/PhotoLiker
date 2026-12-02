@@ -1,5 +1,6 @@
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using PhotoLiker.Onnx;
 
 namespace PhotoLiker.Drawing.Ocr
 {
@@ -79,23 +80,6 @@ namespace PhotoLiker.Drawing.Ocr
                 _disposed = true;
                 _session.Dispose();
             }
-        }
-    }
-
-    /// <summary>The way the models of PhotoLiker.Drawing are opened.</summary>
-    internal static class OnnxSessions
-    {
-        public static InferenceSession Open(string path, int threads)
-        {
-            using var options = new SessionOptions { GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR };
-            if (threads > 0)
-                options.IntraOpNumThreads = threads;
-            options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0"); // the program has other things to do with the processor
-
-            // No memory arena: with it a session keeps for good what its busiest moment used, and the window that asked for the scan gives the memory back to nobody until the program ends
-            options.EnableCpuMemArena = false;
-            options.EnableMemoryPattern = false;
-            return new InferenceSession(path, options);
         }
     }
 }

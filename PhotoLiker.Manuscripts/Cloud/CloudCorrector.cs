@@ -17,10 +17,16 @@ namespace PhotoLiker.Manuscripts.Cloud
         /// <param name="language">The language of the text, which the instructions say.</param>
         /// <param name="context">The text of the pages before the one that is corrected, to go by, or null for none.</param>
         public CloudCorrector(CloudChat chat, ScanLanguage language, string? context = null)
+            : this(chat, CorrectionPrompt.ForScan(language), context)
+        {
+        }
+
+        /// <param name="prompt">What the service is told (see <see cref="CorrectionPrompt"/>), for a text that is not a scan.</param>
+        public CloudCorrector(CloudChat chat, CorrectionPrompt prompt, string? context = null)
         {
             _chat = chat;
-            _system = LlmCorrector.SystemText(language) + ContextText(context);
-            foreach (var (wrong, right) in LlmCorrector.Examples(language))
+            _system = prompt.Instructions + ContextText(context);
+            foreach (var (wrong, right) in prompt.Examples)
             {
                 _examples.Add(new ChatTurn(false, wrong));
                 _examples.Add(new ChatTurn(true, right));

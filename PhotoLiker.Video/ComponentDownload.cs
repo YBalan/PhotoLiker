@@ -1,6 +1,6 @@
 using System.Net.Http;
 using System.IO.Compression;
-using System.Security.Cryptography;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Video
 {
@@ -105,24 +105,11 @@ namespace PhotoLiker.Video
             response.EnsureSuccessStatusCode();
             var total = response.Content.Headers.ContentLength ?? source.Bytes;
 
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            long done = 0;
+            SavedFile saved;
             await using (var from = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false))
-            await using (var to = File.Create(zip))
-            {
-                var buffer = new byte[1 << 20];
-                int read;
-                while ((read = await from.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
-                {
-                    hash.AppendData(buffer, 0, read);
-                    await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
-                    done += read;
-                    progress?.Report(new ComponentProgress(ComponentStage.Downloading, done, Math.Max(total, done)));
-                }
-            }
+                saved = await FileDownload.SaveAsync(from, zip, done => progress?.Report(new ComponentProgress(ComponentStage.Downloading, done, Math.Max(total, done))), cancellationToken, hash: true).ConfigureAwait(false);
 
-            var actual = Convert.ToHexString(hash.GetHashAndReset());
-            if (!string.Equals(actual, source.Sha256, StringComparison.OrdinalIgnoreCase))
+            if (!saved.Matches(source.Sha256))
                 throw new InvalidDataException("the file is not the one expected (its SHA-256 is different)");
         }
 

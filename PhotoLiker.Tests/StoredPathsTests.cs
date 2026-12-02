@@ -204,6 +204,47 @@ public class StoredPathsTests
         Assert.Equal(@"D:\Photos\Liked", path);
     }
 
+    // ── the settings files that may leave a path out ────────────────────────
+
+    [Fact]
+    public void ToStoredOptional_NoPathStaysNoPath_AndABlankOneIsWrittenEmpty()
+    {
+        Assert.Null(StoredPaths.ToStoredOptional(P("Photos"), null));
+        Assert.Equal(string.Empty, StoredPaths.ToStoredOptional(P("Photos"), ""));
+        Assert.Equal(string.Empty, StoredPaths.ToStoredOptional(P("Photos"), "   "));
+    }
+
+    [Fact]
+    public void ToStoredOptional_APathIsTrimmedAndRelative()
+    {
+        Assert.Equal(Path.Combine("sub", "a.mp3"), StoredPaths.ToStoredOptional(P("Photos"), "  " + P("Photos", "sub", "a.mp3") + " "));
+    }
+
+    [Fact]
+    public void FromStoredOptional_NoPathStaysNoPath_AndABlankOneStaysEmpty()
+    {
+        Assert.Null(StoredPaths.FromStoredOptional(P("Photos"), null));
+        Assert.Equal(string.Empty, StoredPaths.FromStoredOptional(P("Photos"), ""));
+        Assert.Equal(string.Empty, StoredPaths.FromStoredOptional(P("Photos"), "   "));
+    }
+
+    [Fact]
+    public void FromStoredOptional_APathIsTrimmedAndFull()
+    {
+        Assert.Equal(P("Photos", "sub", "a.mp3"), StoredPaths.FromStoredOptional(P("Photos"), " " + Path.Combine("sub", "a.mp3") + "  "));
+    }
+
+    [Fact]
+    public void TheOptionalPair_RoundTrips_WhatTheSettingsFilesKeep()
+    {
+        foreach (var path in new[] { null, "", P("Photos", "out"), P("Elsewhere", "x.wav") })
+        {
+            var stored = StoredPaths.ToStoredOptional(P("Photos"), path);
+
+            Assert.Equal(path, StoredPaths.FromStoredOptional(P("Photos"), stored));
+        }
+    }
+
     // ── both directions ─────────────────────────────────────────────────────
 
     [Fact]

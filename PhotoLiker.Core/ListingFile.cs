@@ -1,4 +1,5 @@
 using System.Text;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Core
 {
@@ -16,45 +17,33 @@ namespace PhotoLiker.Core
 
         public static void Write(string path, string keyText, Dictionary<string, ListedFolder> folders)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-
-            // A crash while writing leaves the old file; two writers at once (even in one app) still leave a whole file
-            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
-            try
+            // A crash while writing leaves the old file; two writers at once (even in one app) still leave a whole file, each with a temporary file of its own
+            AtomicFile.Write(path, temporary =>
             {
-                using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-                using (var writer = new BinaryWriter(stream, Encoding.UTF8))
+                using var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+                using var writer = new BinaryWriter(stream, Encoding.UTF8);
+                writer.Write(Magic);
+                writer.Write(Version);
+                writer.Write(keyText);
+                writer.Write(folders.Count);
+                foreach (var folder in folders.Values)
                 {
-                    writer.Write(Magic);
-                    writer.Write(Version);
-                    writer.Write(keyText);
-                    writer.Write(folders.Count);
-                    foreach (var folder in folders.Values)
+                    writer.Write(folder.RelativePath.Replace(Path.DirectorySeparatorChar, '/'));
+                    writer.Write(folder.WrittenTicks);
+                    writer.Write(folder.Subfolders.Length);
+                    foreach (var name in folder.Subfolders)
+                        writer.Write(name);
+                    writer.Write(folder.Photos.Length);
+                    foreach (var photo in folder.Photos)
                     {
-                        writer.Write(folder.RelativePath.Replace(Path.DirectorySeparatorChar, '/'));
-                        writer.Write(folder.WrittenTicks);
-                        writer.Write(folder.Subfolders.Length);
-                        foreach (var name in folder.Subfolders)
-                            writer.Write(name);
-                        writer.Write(folder.Photos.Length);
-                        foreach (var photo in folder.Photos)
-                        {
-                            writer.Write(photo.Name);
-                            writer.Write(photo.Length);
-                            writer.Write(photo.WrittenTicks);
-                            writer.Write(photo.CreatedTicks);
-                        }
+                        writer.Write(photo.Name);
+                        writer.Write(photo.Length);
+                        writer.Write(photo.WrittenTicks);
+                        writer.Write(photo.CreatedTicks);
                     }
-                    writer.Write(End);
                 }
-
-                File.Move(temporary, path, overwrite: true);
-            }
-            catch
-            {
-                try { File.Delete(temporary); } catch { /* best effort */ }
-                throw;
-            }
+                writer.Write(End);
+            }, suffix: $".{Guid.NewGuid():N}.tmp", createFolder: true);
         }
 
         /// <summary>The folders, or null if there is no file or it is not a listing for this key.</summary>

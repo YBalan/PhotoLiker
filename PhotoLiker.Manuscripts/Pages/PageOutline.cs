@@ -1,4 +1,5 @@
 using System.Drawing;
+using PhotoLiker.Drawing.Ocr;
 
 namespace PhotoLiker.Manuscripts.Pages
 {
@@ -71,7 +72,7 @@ namespace PhotoLiker.Manuscripts.Pages
             if (piece.Count < 16)
                 return null;
 
-            var hull = ConvexHull(piece.EdgePoints);
+            var hull = Geometry.ConvexHull(piece.EdgePoints);
             if (hull.Count < 3)
                 return null;
 
@@ -161,7 +162,7 @@ namespace PhotoLiker.Manuscripts.Pages
                 var before = c[(i + 3) % 4];
                 var corner = c[i];
                 var after = c[(i + 1) % 4];
-                var angle = MathF.Abs(MathF.Atan2(Cross(corner, before, after), Dot(corner, before, after))) * 180f / MathF.PI;
+                var angle = MathF.Abs(MathF.Atan2(Geometry.Cross(corner, before, after), Dot(corner, before, after))) * 180f / MathF.PI;
                 if (Math.Abs(angle - 90f) > MaximumAngleFromRight)
                     return false;
             }
@@ -239,36 +240,6 @@ namespace PhotoLiker.Manuscripts.Pages
             return best;
         }
 
-        /// <summary>Andrew's monotone chain: the corners of the smallest convex shape that holds all the points.</summary>
-        internal static List<PointF> ConvexHull(IReadOnlyList<PointF> points)
-        {
-            var sorted = points.Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
-            if (sorted.Count <= 2)
-                return sorted;
-
-            var hull = new List<PointF>();
-            foreach (var p in sorted)
-            {
-                while (hull.Count >= 2 && Cross(hull[^2], hull[^1], p) <= 0)
-                    hull.RemoveAt(hull.Count - 1);
-                hull.Add(p);
-            }
-
-            var lower = hull.Count + 1;
-            for (var i = sorted.Count - 2; i >= 0; i--)
-            {
-                var p = sorted[i];
-                while (hull.Count >= lower && Cross(hull[^2], hull[^1], p) <= 0)
-                    hull.RemoveAt(hull.Count - 1);
-                hull.Add(p);
-            }
-
-            hull.RemoveAt(hull.Count - 1);
-            return hull;
-        }
-
-        private static float Cross(PointF o, PointF a, PointF b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
-
         private static float Area(IReadOnlyList<PointF> polygon)
         {
             double sum = 0;
@@ -313,7 +284,7 @@ namespace PhotoLiker.Manuscripts.Pages
                     if ((p.X - b.X) * (b.X - a.X) + (p.Y - b.Y) * (b.Y - a.Y) < 0 || (p.X - c.X) * (c.X - d.X) + (p.Y - c.Y) * (c.Y - d.Y) < 0)
                         continue;
 
-                    var added = Math.Abs(Cross(b, p, c)) / 2f;
+                    var added = Math.Abs(Geometry.Cross(b, p, c)) / 2f;
                     if (added < bestAdded)
                     {
                         bestAdded = added;

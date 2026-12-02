@@ -1,5 +1,6 @@
 using PdfSharp.Drawing;
 using PdfSharp.Pdf;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.PhotoBook
 {
@@ -69,17 +70,7 @@ namespace PhotoLiker.PhotoBook
                     document.AddPage(); // a PDF without a page is no PDF; the book had nothing in it
 
                 var pageCount = document.PageCount; // a document that is saved cannot be asked anything
-                var partial = path + ".part";
-                try
-                {
-                    document.Save(partial);
-                    File.Move(partial, path, overwrite: true);
-                }
-                catch
-                {
-                    try { File.Delete(partial); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                    throw;
-                }
+                AtomicFile.Write(path, partial => document.Save(partial), suffix: ".part");
 
                 progress?.Report(100);
                 return pageCount;

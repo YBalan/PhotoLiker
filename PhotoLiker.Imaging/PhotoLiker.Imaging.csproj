@@ -2,7 +2,8 @@
 
   <!--
     Pictures as pixels, without a user interface: decoding a photo (upright, at a size), resizing it, and converting it to another format (JPEG, PNG, BMP, GIF, TIFF) with its dates.
-    It is the picture layer that search, effects and videos share, so it depends on none of them (nor on Core). Windows only: WPF is used for its WIC image decoder and encoders.
+    It is the picture layer that search, effects and videos share, so it depends on none of them (nor on Core), only on PhotoLiker.Shared (the weights of the resizing filter, trying again
+    when a file that has just been written is held for a moment). Windows only: WPF is used for its WIC image decoder and encoders.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -11,5 +12,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PhotoLiker.Imaging</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
+  </ItemGroup>
 
 </Project>

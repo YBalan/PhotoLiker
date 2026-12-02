@@ -1,6 +1,6 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.Json;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Core
 {
@@ -74,25 +74,13 @@ namespace PhotoLiker.Core
                 response.EnsureSuccessStatusCode();
                 var total = response.Content.Headers.ContentLength ?? release.InstallerBytes;
 
-                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-                long done = 0;
+                SavedFile saved;
                 await using (var source = await response.Content.ReadAsStreamAsync(cancellationToken))
-                await using (var file = File.Create(partial))
-                {
-                    var buffer = new byte[1 << 17];
-                    int read;
-                    while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-                    {
-                        await file.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                        hash.AppendData(buffer, 0, read);
-                        done += read;
-                        progress?.Report((done, total));
-                    }
-                }
+                    saved = await FileDownload.SaveAsync(source, partial, soFar => progress?.Report((soFar, total)), cancellationToken, hash: true, bufferSize: 1 << 17);
 
+                var done = saved.Bytes;
                 var wrongSize = (release.InstallerBytes > 0 && done != release.InstallerBytes) || (total > 0 && done != total);
-                var wrongHash = release.InstallerSha256 is { Length: > 0 } expected
-                    && !Convert.ToHexString(hash.GetHashAndReset()).Equals(expected, StringComparison.OrdinalIgnoreCase);
+                var wrongHash = release.InstallerSha256 is { Length: > 0 } expected && !saved.Matches(expected);
                 if (wrongSize || wrongHash || done == 0)
                     throw new InvalidDataException(CoreStrings.UpdateDownloadDamaged);
 

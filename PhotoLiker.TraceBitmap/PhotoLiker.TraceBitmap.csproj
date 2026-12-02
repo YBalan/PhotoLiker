@@ -7,7 +7,7 @@
     black are followed along the pixel edges, and each outline is fitted with straight lines and cubic Bezier curves.
 
     No user interface and nothing of Windows, so any front end can use it: the picture arrives as plain pixels (PhotoLikerUI decodes the photo with PhotoLiker.Imaging) and what leaves is
-    the text of a file. It does not depend on any other project of the solution.
+    the text of a file. It depends on no other project of the solution but PhotoLiker.Shared (the settings file).
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
@@ -15,6 +15,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>PhotoLiker.TraceBitmap</RootNamespace>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">

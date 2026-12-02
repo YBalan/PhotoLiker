@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.TraceBitmap
 {
@@ -160,12 +161,6 @@ namespace PhotoLiker.TraceBitmap
 
         public bool LivePreview { get; set; }
 
-        private static readonly JsonSerializerOptions Options = new()
-        {
-            WriteIndented = true,
-            Converters = { new JsonStringEnumConverter() },
-        };
-
         /// <summary>Every value inside its range.</summary>
         public TraceDialogSettings Normalized() => new()
         {
@@ -180,40 +175,9 @@ namespace PhotoLiker.TraceBitmap
         };
 
         /// <summary>Reads the file; a file that is missing, empty or not readable gives the defaults (it is not an error to have none).</summary>
-        public static TraceDialogSettings Load(string path)
-        {
-            try
-            {
-                if (!File.Exists(path))
-                    return new TraceDialogSettings();
-
-                var loaded = JsonSerializer.Deserialize<TraceDialogSettings>(File.ReadAllText(path), Options);
-                return (loaded ?? new TraceDialogSettings()).Normalized();
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return new TraceDialogSettings();
-            }
-        }
+        public static TraceDialogSettings Load(string path) => SettingsFile.Load<TraceDialogSettings>(path, settings => settings.Normalized());
 
         /// <summary>Writes the file; false when it could not be written (the settings are a convenience, never a reason to stop).</summary>
-        public bool Save(string path)
-        {
-            try
-            {
-                var folder = Path.GetDirectoryName(path);
-                if (!string.IsNullOrEmpty(folder))
-                    Directory.CreateDirectory(folder);
-
-                var temporary = path + ".tmp";
-                File.WriteAllText(temporary, JsonSerializer.Serialize(Normalized(), Options));
-                File.Move(temporary, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                return false;
-            }
-        }
+        public bool Save(string path) => SettingsFile.Save(path, Normalized());
     }
 }

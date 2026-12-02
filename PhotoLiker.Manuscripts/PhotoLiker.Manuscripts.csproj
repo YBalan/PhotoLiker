@@ -24,7 +24,9 @@
   <ItemGroup>
     <ProjectReference Include="..\PhotoLiker.Core\PhotoLiker.Core.csproj" />
     <ProjectReference Include="..\PhotoLiker.Drawing\PhotoLiker.Drawing.csproj" />
+    <ProjectReference Include="..\PhotoLiker.Onnx\PhotoLiker.Onnx.csproj" />
     <ProjectReference Include="..\PhotoLiker.PhotoBook\PhotoLiker.PhotoBook.csproj" />
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
     <ProjectReference Include="..\PhotoLiker.Stickers\PhotoLiker.Stickers.csproj" />
   </ItemGroup>
 

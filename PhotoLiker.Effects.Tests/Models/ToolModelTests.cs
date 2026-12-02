@@ -61,7 +61,7 @@ public class ToolModelTests : IDisposable
     [Fact]
     public void TheHandwritingModels_AreNotTheSameModel_NorShareAFolder_WithTheOthers()
     {
-        ToolModel[] all = [ToolModels.Depth, ToolModels.Colorizer, ToolModels.Cutout, ToolModels.OcrFinder, ToolModels.OcrReader, ToolModels.HandwritingUkrainian, ToolModels.HandwritingRussian, ToolModels.TextFixer];
+        ToolModel[] all = [ToolModels.Depth, ToolModels.Colorizer, ToolModels.Cutout, ToolModels.OcrFinder, ToolModels.OcrReader, ToolModels.HandwritingUkrainian, ToolModels.HandwritingRussian, ToolModels.TextFixer, ToolModels.SpeakerSegmentation, ToolModels.SpeakerEmbedding];
 
         Assert.Equal(all.Length, all.Select(model => model.Id).Distinct().Count());
         Assert.Equal(all.Length, all.Select(model => model.FolderName).Distinct().Count()); // two checkpoints both called best_model.pt must not meet in one folder
@@ -89,6 +89,26 @@ public class ToolModelTests : IDisposable
         Assert.Equal("tokenizer.json", ToolModels.TextFixerTokenizer.File.Name);
         Assert.InRange(ToolModels.TextFixer.Megabytes, 1700, 1900); // the person is told how big it is
         Assert.InRange(ToolModels.TextFixerTokenizer.Megabytes, 5, 10);
+    }
+
+    [Fact]
+    public void TheSpeakerModels_ForComputerVoice_AreFixedFiles_UnderFreeLicences_InFoldersOfTheirOwn()
+    {
+        Assert.Matches("/resolve/[0-9a-f]{40}/", ToolModels.SpeakerSegmentation.File.Url); // a fixed revision
+        Assert.StartsWith("https://github.com/k2-fsa/sherpa-onnx/releases/download/", ToolModels.SpeakerEmbedding.File.Url);
+        foreach (var model in new[] { ToolModels.SpeakerSegmentation, ToolModels.SpeakerEmbedding })
+        {
+            Assert.Matches("^[0-9a-f]{64}$", model.Sha256);
+            Assert.EndsWith(".onnx", model.File.Name);
+            Assert.True(model.Origin.Contains("MIT") || model.Origin.Contains("Apache 2.0"), model.Origin);
+        }
+
+        Assert.NotEqual(ToolModels.SpeakerSegmentation.FolderName, ToolModels.SpeakerEmbedding.FolderName);
+        Assert.InRange(ToolModels.SpeakerSegmentation.Megabytes, 5, 8);
+        Assert.InRange(ToolModels.SpeakerEmbedding.Megabytes, 25, 30);
+        // The tests of PhotoLiker.VoiceOver look for the files by these folders and names
+        Assert.Equal("pyannote-segmentation-3.0", ToolModels.SpeakerSegmentation.FolderName);
+        Assert.Equal("wespeaker-resnet34-lm", ToolModels.SpeakerEmbedding.FolderName);
     }
 
     private static string Revision(ToolModel model) => System.Text.RegularExpressions.Regex.Match(model.File.Url, "/resolve/([0-9a-f]{40})/").Groups[1].Value;

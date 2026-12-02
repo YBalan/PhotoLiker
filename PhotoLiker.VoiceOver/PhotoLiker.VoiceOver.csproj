@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Computer voice for a video (card #71): the steps that turn a video with speech into a video with a new voice. Each step is one class that works on files and says how far it is:
+    the sound of the video as 16 kHz mono (ffmpeg), the words with their times (Whisper), who speaks when (the pyannote segmentation model and a speaker embedding model, run here with ONNX Runtime),
+    the two put together and the names and terms corrected, the text in another language (any chat service), the voice (a local Piper voice, the voices of Windows, or a speech service), the
+    voice track and its subtitles, and the finished video (FilmCraft, driven over MCP).
+
+    No user interface, and no other project of the solution but PhotoLiker.Shared (ffmpeg, the settings file, downloads) and PhotoLiker.Onnx (how a model is opened): the video arrives as a path, what leaves
+    is files in a folder. What needs a service of the user's (the translation, a speech service) is passed in as a function, so that the keys and the window stay in PhotoLikerUI.
+    The messages of an error are English; the front end words them for the person (see VoiceOverException.Reason).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>PhotoLiker.VoiceOver</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.2" />
+    <PackageReference Include="Whisper.net" Version="1.9.1" />
+    <PackageReference Include="Whisper.net.Runtime" Version="1.9.1" />
+    <PackageReference Include="System.Speech" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PhotoLiker.Shared\PhotoLiker.Shared.csproj" />
+    <ProjectReference Include="..\PhotoLiker.Onnx\PhotoLiker.Onnx.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>PhotoLiker.VoiceOver.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>PhotoLikerUI.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

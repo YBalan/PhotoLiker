@@ -41,6 +41,17 @@ namespace PhotoLiker.Core
             return Path.GetFullPath(Path.Combine(baseFolder, stored));
         }
 
+        /// <summary>
+        /// <see cref="ToStored"/> for a path that a settings file may leave out: null (not in the file) stays null, a blank one (it was cleared) is written as an empty string, and any other is trimmed
+        /// and made relative.
+        /// </summary>
+        public static string? ToStoredOptional(string baseFolder, string? path) =>
+            path is null ? null : string.IsNullOrWhiteSpace(path) ? string.Empty : ToStored(baseFolder, path.Trim());
+
+        /// <summary><see cref="FromStored"/> for a path that a settings file may leave out: null stays null, a blank one stays an empty string, and any other is trimmed and made full.</summary>
+        public static string? FromStoredOptional(string baseFolder, string? stored) =>
+            stored is null ? null : string.IsNullOrWhiteSpace(stored) ? string.Empty : FromStored(baseFolder, stored.Trim());
+
         private static bool TryGetRelativeInside(string root, string path, out string relative)
         {
             relative = string.Empty;

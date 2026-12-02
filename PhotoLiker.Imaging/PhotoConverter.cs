@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Imaging
 {
@@ -102,17 +103,17 @@ namespace PhotoLiker.Imaging
             try
             {
                 File.WriteAllBytes(partial, picture);
-                Retry(() => File.Move(partial, destination, overwrite: true));
+                FileRetry.Run(() => File.Move(partial, destination, overwrite: true));
             }
             catch
             {
-                try { File.Delete(partial); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                AtomicFile.TryDelete(partial);
                 throw;
             }
 
             try
             {
-                Retry(() =>
+                FileRetry.Run(() =>
                 {
                     File.SetCreationTimeUtc(destination, createdUtc);
                     File.SetLastWriteTimeUtc(destination, writtenUtc);
@@ -317,23 +318,6 @@ namespace PhotoLiker.Imaging
             var result = BitmapSource.Create(width, height, picture.DpiX, picture.DpiY, PixelFormats.Bgr32, null, pixels, stride);
             result.Freeze();
             return result;
-        }
-
-        /// <summary>A file that has just been written is looked at by the virus scanner and the indexer of Windows, which can hold it for a moment: moving it, or setting its dates, then fails for a moment.</summary>
-        private static void Retry(Action action)
-        {
-            for (var attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    action();
-                    return;
-                }
-                catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
-                {
-                    Thread.Sleep(120 * attempt);
-                }
-            }
         }
     }
 }

@@ -33,6 +33,38 @@ namespace PhotoLiker.Manuscripts.Tests
         }
 
         [Fact]
+        public void APrompt_OfAnotherKindOfText_ReplacesTheOneOfTheScan_ItsInstructionsAndItsExamples()
+        {
+            var service = new FakeAiService().Answer(HttpStatusCode.OK, ClaudeSays("We went to the sea"));
+            var prompt = new CorrectionPrompt("You correct what a computer wrote from speech.", [("the see", "the sea"), ("a wether", "a weather")]);
+            var corrector = new CloudCorrector(new CloudChat(AiVendor.Claude, "key-1", "model-1", new HttpClient(service), (_, _) => Task.CompletedTask), prompt);
+
+            var answer = corrector.Correct("We went to the see", CancellationToken.None);
+
+            Assert.Equal("We went to the sea", answer);
+            var json = Assert.Single(service.Requests).Json;
+            Assert.Equal("You correct what a computer wrote from speech.", (string?)json["system"]);
+            var messages = json["messages"]!.AsArray();
+            Assert.Equal(5, messages.Count); // two examples, a turn each way, and the text
+            Assert.Equal("the see", (string?)messages[0]!["content"]);
+            Assert.Equal("the sea", (string?)messages[1]!["content"]);
+            Assert.Equal("a wether", (string?)messages[2]!["content"]);
+            Assert.Equal("We went to the see", (string?)messages[^1]!["content"]);
+        }
+
+        [Fact]
+        public void ThePromptOfAScan_IsWhatTheLanguageOfThePageAlwaysGave()
+        {
+            foreach (var language in Enum.GetValues<ScanLanguage>())
+            {
+                var prompt = CorrectionPrompt.ForScan(language);
+
+                Assert.Equal(LlmCorrector.SystemText(language), prompt.Instructions);
+                Assert.Equal(LlmCorrector.Examples(language), prompt.Examples);
+            }
+        }
+
+        [Fact]
         public void TheContext_IsInTheInstructionsOfEveryPiece_NotInTheMessages_WhenItIsGiven()
         {
             var service = new FakeAiService()

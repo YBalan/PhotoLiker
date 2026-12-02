@@ -901,10 +901,11 @@ public sealed class StickerDialogTests : IDisposable
         {
             var names = Toolbar(form).Items.Cast<ToolStripItem>().Select(item => item.Name).ToList();
 
-            Assert.Equal("manuscriptToolStripButton", names[^1]);
-            Assert.Equal("drawToolStripButton", names[^2]);
-            Assert.Equal("stickerToolStripButton", names[^3]);
-            Assert.Equal("videoToGifToolStripButton", names[^4]);
+            Assert.Equal("voiceOverToolStripButton", names[^1]);
+            Assert.Equal("manuscriptToolStripButton", names[^2]);
+            Assert.Equal("drawToolStripButton", names[^3]);
+            Assert.Equal("stickerToolStripButton", names[^4]);
+            Assert.Equal("videoToGifToolStripButton", names[^5]);
             var button = Toolbar(form).Items["stickerToolStripButton"]!;
             Assert.Equal(StickerStrings.ButtonText, button.Text);
             Assert.Equal(StickerStrings.ButtonTooltip, button.ToolTipText);

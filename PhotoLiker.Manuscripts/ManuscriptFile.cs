@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using PhotoLiker.Core;
 using PhotoLiker.Drawing.Ocr;
 using PhotoLiker.Manuscripts.Pages;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Manuscripts
 {
@@ -183,59 +184,28 @@ namespace PhotoLiker.Manuscripts
         public static string GetPath(string folder) => Path.Combine(folder, FileName);
 
         /// <summary>The manuscript of the folder, with the paths made full, or null when it has none or its file cannot be read (no file, no access, not JSON, a value of the wrong kind).</summary>
-        public static ManuscriptSettings? Load(string folder)
-        {
-            if (string.IsNullOrWhiteSpace(folder))
-                return null;
-
-            try
+        public static ManuscriptSettings? Load(string folder) =>
+            FolderJsonFile.TryLoad<ManuscriptSettings>(folder, FileName, (settings, baseFolder) =>
             {
-                var path = GetPath(folder);
-                if (!File.Exists(path))
-                    return null;
-
-                var settings = JsonSerializer.Deserialize<ManuscriptSettings>(File.ReadAllText(path));
-                if (settings is null)
-                    return null;
-
-                var baseFolder = Path.GetFullPath(folder);
-                settings.OutputFolder = Resolve(baseFolder, settings.OutputFolder);
+                settings.OutputFolder = StoredPaths.FromStoredOptional(baseFolder, settings.OutputFolder);
                 foreach (var page in settings.Pages ?? [])
-                    page.File = Resolve(baseFolder, page.File);
+                    page.File = StoredPaths.FromStoredOptional(baseFolder, page.File);
                 settings.Pages = [.. (settings.Pages ?? []).Where(page => !string.IsNullOrWhiteSpace(page.File))];
                 if (settings.RemovedPages is not null)
-                    settings.RemovedPages = [.. settings.RemovedPages.Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => Resolve(baseFolder, path)!)];
-                return settings;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or ArgumentException)
-            {
-                return null;
-            }
-        }
+                    settings.RemovedPages = [.. settings.RemovedPages.Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => StoredPaths.FromStoredOptional(baseFolder, path)!)];
+            });
 
         /// <summary>
         /// Writes the manuscript to the file of the folder (not making the folder: one that is gone is not brought back), a temporary file first and then moved over the old one, so a failure half
         /// way never leaves a broken file.
         /// </summary>
         /// <param name="error">Why it could not be written; null when it was.</param>
-        public static bool TrySave(string folder, ManuscriptSettings settings, out string? error)
-        {
-            error = null;
-            if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
+        public static bool TrySave(string folder, ManuscriptSettings settings, out string? error) =>
+            FolderJsonFile.TrySave(folder, FileName, settings, JsonOptions, (stored, baseFolder) =>
             {
-                error = $"The folder is not there: {folder}";
-                return false;
-            }
-
-            var path = GetPath(folder);
-            var temporary = path + ".tmp";
-            try
-            {
-                var baseFolder = Path.GetFullPath(folder);
-                var stored = JsonSerializer.Deserialize<ManuscriptSettings>(JsonSerializer.Serialize(settings, JsonOptions))!;
                 stored.Version = ManuscriptSettings.CurrentVersion;
                 stored.SavedUtc = DateTime.UtcNow;
-                stored.OutputFolder = stored.OutputFolder is null ? null : string.IsNullOrWhiteSpace(stored.OutputFolder) ? string.Empty : StoredPaths.ToStored(baseFolder, stored.OutputFolder.Trim());
+                stored.OutputFolder = StoredPaths.ToStoredOptional(baseFolder, stored.OutputFolder);
                 foreach (var page in stored.Pages ?? [])
                 {
                     page.File = page.File is null ? null : StoredPaths.ToStored(baseFolder, page.File);
@@ -244,20 +214,6 @@ namespace PhotoLiker.Manuscripts
 
                 if (stored.RemovedPages is not null)
                     stored.RemovedPages = [.. stored.RemovedPages.Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => StoredPaths.ToStored(baseFolder, path)).Distinct(StringComparer.OrdinalIgnoreCase)];
-
-                System.IO.File.WriteAllText(temporary, JsonSerializer.Serialize(stored, JsonOptions));
-                System.IO.File.Move(temporary, path, overwrite: true);
-                return true;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
-            {
-                error = ex.Message;
-                try { System.IO.File.Delete(temporary); } catch { /* best effort */ }
-                return false;
-            }
-        }
-
-        private static string? Resolve(string baseFolder, string? stored) =>
-            stored is null ? null : string.IsNullOrWhiteSpace(stored) ? string.Empty : StoredPaths.FromStored(baseFolder, stored.Trim());
+            }, out error);
     }
 }

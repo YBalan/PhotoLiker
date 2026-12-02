@@ -127,6 +127,7 @@ namespace PhotoLikerUI
             ApplyStickerLanguage();
             ApplyDrawingLanguage();
             ApplyManuscriptLanguage();
+            ApplyVoiceOverLanguage();
             ApplyVideoSpeechLanguage();
             ApplyColorizeLanguage();
             ApplyRefocusLanguage();

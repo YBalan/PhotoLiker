@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.PhotoBook
 {
@@ -20,20 +21,12 @@ namespace PhotoLiker.PhotoBook
 
         public static void Write(string path, BookOptions options, IReadOnlyList<BookPage> pages, IProgress<int>? progress = null, CancellationToken cancellation = default)
         {
-            var partial = path + ".part";
-            try
+            AtomicFile.Write(path, partial =>
             {
-                using (var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
-                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
-                    WriteArchive(zip, options, pages, progress, cancellation);
-
-                File.Move(partial, path, overwrite: true);
-            }
-            catch
-            {
-                try { File.Delete(partial); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-                throw;
-            }
+                using var stream = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None);
+                using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+                WriteArchive(zip, options, pages, progress, cancellation);
+            }, suffix: ".part");
 
             progress?.Report(100);
         }

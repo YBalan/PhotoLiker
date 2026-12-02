@@ -1,3 +1,5 @@
+using PhotoLiker.Shared;
+
 namespace PhotoLiker.Core
 {
     /// <summary>
@@ -41,23 +43,7 @@ namespace PhotoLiker.Core
             var outside = Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
 
             var folder = subfolder is null ? FolderOf(photoFolder) : Path.Combine(FolderOf(photoFolder), subfolder);
-            return FreeName(Path.Combine(folder, outside ? Path.GetFileName(photoPath) : relative));
-        }
-
-        private static string FreeName(string path)
-        {
-            if (!File.Exists(path))
-                return path;
-
-            var folder = Path.GetDirectoryName(path)!;
-            var stem = Path.GetFileNameWithoutExtension(path);
-            var extension = Path.GetExtension(path);
-            for (var i = 2; ; i++)
-            {
-                var candidate = Path.Combine(folder, $"{stem} ({i}){extension}");
-                if (!File.Exists(candidate))
-                    return candidate;
-            }
+            return FileNames.FirstFree(Path.Combine(folder, outside ? Path.GetFileName(photoPath) : relative));
         }
     }
 }
