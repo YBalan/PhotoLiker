@@ -11,7 +11,7 @@ namespace PhotoLikerUI
     /// (<see cref="MainForm"/> handles them whichever control has the focus); the engine takes neither keys nor mouse. It starts the engine on first use, in
     /// the background (the first start after an install can take ten seconds while the virus scanner looks at its files), and says in the bar that it does.
     /// </summary>
-    internal sealed class VideoPlayerPanel : Panel
+    internal sealed class VideoPlayerPanel : Panel, IVideoPreview
     {
         private const int BarHeight = 38;
 
@@ -40,6 +40,9 @@ namespace PhotoLikerUI
         private int _generation;
         private bool _stopping;
         private bool _failedShown;
+        private bool _pauseWhenPlaying; // a video that was opened to show a picture (ShowAtAsync): paused once it plays, at the place it was asked for
+        private long _showAtMs;
+        private int _pauseTries;
 
         public VideoPlayerPanel()
         {
@@ -167,10 +170,48 @@ namespace PhotoLikerUI
 
         // ── playing ────────────────────────────────────────────────────────
 
+        /// <summary>The panel as a control to put in a window (see <see cref="IVideoPreview"/>).</summary>
+        Control IVideoPreview.View => this;
+
+        /// <summary>
+        /// Shows the video at a place: a video that is playing or paused goes there and goes on as it was; a video that is not shown (or has ended) is opened on the picture at that place and paused, so that
+        /// the person sees where the line is and plays it when they want to.
+        /// </summary>
+        public async Task ShowAtAsync(string path, long startMs)
+        {
+            if (CurrentFile == path && _player is { } player && !_stopping && player.State is VLCState.Playing or VLCState.Paused)
+            {
+                if (_pauseWhenPlaying)
+                {
+                    // The video has not stopped on its first picture yet, and another place is asked for: it stops there
+                    _showAtMs = startMs;
+                    _pauseTries = 0;
+                }
+
+                SeekTo(startMs);
+                return;
+            }
+
+            await StartAsync(path, startMs, pause: true);
+        }
+
+        /// <summary>Pauses the video when it plays.</summary>
+        public void Pause()
+        {
+            if (_player is { State: VLCState.Playing } player && !_stopping)
+            {
+                player.Pause(); // toggles
+                UpdateButtons();
+            }
+        }
+
         /// <summary>Plays the video from <paramref name="startMs"/> (a video that is playing is replaced).</summary>
-        public async Task PlayAsync(string path, long startMs = 0)
+        public Task PlayAsync(string path, long startMs = 0) => StartAsync(path, startMs, pause: false);
+
+        private async Task StartAsync(string path, long startMs, bool pause)
         {
             var generation = ++_generation;
+            _pauseWhenPlaying = false;
             CurrentFile = path;
             _failedShown = false;
             _time.Text = VideoPlayerStrings.StartingEngine;
@@ -204,7 +245,10 @@ namespace PhotoLikerUI
                     throw new InvalidOperationException(path);
 
                 player.Volume = _volume;
-                player.Mute = _muted;
+                player.Mute = _muted || pause; // a video that is only to show its picture is not heard in the moment before it is paused
+                _pauseWhenPlaying = pause;
+                _showAtMs = startMs;
+                _pauseTries = 0;
                 _tick.Start();
                 UpdateButtons();
             }
@@ -229,6 +273,7 @@ namespace PhotoLikerUI
         public async Task StopAsync()
         {
             _generation++;
+            _pauseWhenPlaying = false;
             CurrentFile = null;
             _tick.Stop();
             _seek.Value = 0;
@@ -330,6 +375,23 @@ namespace PhotoLikerUI
                 TimeChanged?.Invoke(time);
             }
 
+            // A video that was opened to show a picture stops on it, once it is where it was asked to be: the engine says it plays before it has gone to the place it was told to start at,
+            // so a video that is not there yet is sent there (and given a few seconds to arrive; one that never gets there is stopped where it is, not left to play on)
+            if (_pauseWhenPlaying && state == VLCState.Playing)
+            {
+                if (time + 300 < _showAtMs && _pauseTries++ < 25)
+                {
+                    if (_pauseTries % 5 == 1)
+                        player.Time = _showAtMs;
+                }
+                else
+                {
+                    _pauseWhenPlaying = false;
+                    player.SetPause(true);
+                    player.Mute = _muted;
+                }
+            }
+
             // Volume set before the sound output exists is lost: say it again until it is there
             if (state == VLCState.Playing && player.Volume != _volume)
                 player.Volume = _volume;
@@ -383,6 +445,24 @@ namespace PhotoLikerUI
             }
         }
 
+        private bool _compact;
+
+        /// <summary>
+        /// A bar with only what a small player needs (play, where the video is, the slider, mute): no box to type a time in and no volume slider. For a player that is a corner of another window (the
+        /// Computer voice window), where the whole bar would leave the slider a few pixels.
+        /// </summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool Compact
+        {
+            get => _compact;
+            set
+            {
+                _compact = value;
+                _go.Visible = _goLabel.Visible = _volumeBar.Visible = !value;
+                LayoutBar();
+            }
+        }
+
         private void LayoutBar()
         {
             var y = (_bar.Height - _play.Height) / 2;
@@ -394,6 +474,14 @@ namespace PhotoLikerUI
 
             // From the right: volume, mute, the go-to box with its label; the slider takes what is left
             var right = _bar.Width - 8;
+            if (_compact)
+            {
+                _mute.Location = new Point(right - _mute.Width, y);
+                right -= _mute.Width + 6;
+                _seek.SetBounds(x, (_bar.Height - _seek.Height) / 2, Math.Max(40, right - x), _seek.Height);
+                return;
+            }
+
             _volumeBar.SetBounds(right - _volumeBar.Width, (_bar.Height - _volumeBar.Height) / 2, _volumeBar.Width, _volumeBar.Height);
             right -= _volumeBar.Width + 2;
             _mute.Location = new Point(right - _mute.Width, y);

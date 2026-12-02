@@ -9,7 +9,7 @@ namespace PhotoLiker.Manuscripts.Fixing
     {
         private readonly ByteLevelTokenizer _tokenizer;
         private readonly ChatModel _model;
-        private readonly ScanLanguage _language;
+        private readonly CorrectionPrompt _prompt;
         private readonly int _start;
         private readonly int _end;
         private readonly HashSet<int> _stop;
@@ -20,12 +20,18 @@ namespace PhotoLiker.Manuscripts.Fixing
         /// <param name="language">The language of the text, which the instructions say.</param>
         /// <param name="threads">How many threads the model runs on; 0 is what suits this computer.</param>
         public LlmCorrector(string modelPath, string tokenizerPath, ScanLanguage language, int threads = 0)
+            : this(modelPath, tokenizerPath, CorrectionPrompt.ForScan(language), threads)
+        {
+        }
+
+        /// <param name="prompt">What the model is told (see <see cref="CorrectionPrompt"/>), for a text that is not a scan.</param>
+        public LlmCorrector(string modelPath, string tokenizerPath, CorrectionPrompt prompt, int threads = 0)
         {
             _tokenizer = ByteLevelTokenizer.Load(tokenizerPath);
             _start = _tokenizer.IdOf("<|im_start|>");
             _end = _tokenizer.IdOf("<|im_end|>");
             _stop = [_end, _tokenizer.IdOf("<|endoftext|>")];
-            _language = language;
+            _prompt = prompt;
             _model = ChatModel.Open(modelPath, threads);
         }
 
@@ -55,8 +61,8 @@ namespace PhotoLiker.Manuscripts.Fixing
         private List<int> Instructions()
         {
             var tokens = new List<int>();
-            Turn(tokens, "system", SystemText(_language));
-            foreach (var (wrong, right) in Examples(_language))
+            Turn(tokens, "system", _prompt.Instructions);
+            foreach (var (wrong, right) in _prompt.Examples)
             {
                 Turn(tokens, "user", wrong);
                 Turn(tokens, "assistant", right);

@@ -18,10 +18,20 @@ namespace PhotoLiker.Manuscripts.Cloud
     /// </summary>
     public sealed class AiServiceException : Exception
     {
-        public AiServiceException(string message, HttpStatusCode? status = null, Exception? inner = null)
-            : base(message, inner) => Status = status;
+        public AiServiceException(string message, HttpStatusCode? status = null, Exception? inner = null, bool declined = false)
+            : base(message, inner)
+        {
+            Status = status;
+            Declined = declined;
+        }
 
         public HttpStatusCode? Status { get; }
+
+        /// <summary>
+        /// The service declined to answer for what it was given (its safety rules: Claude's <c>refusal</c>, a refusal of ChatGPT, a block of Gemini), which is not a fault of the connection or of the key. The same
+        /// words are sometimes declined by mistake, and a smaller piece of the text, or another service, may be answered.
+        /// </summary>
+        public bool Declined { get; }
     }
 
     /// <summary>
@@ -294,7 +304,7 @@ namespace PhotoLiker.Manuscripts.Cloud
                     if (Text(choice?["finish_reason"]) == "length")
                         throw Cut();
                     if (string.IsNullOrWhiteSpace(text))
-                        throw new AiServiceException(Text(choice?["message"]?["refusal"]) is { Length: > 0 } refusal ? $"{ServiceName} declined: {refusal}" : $"{ServiceName} gave no text.");
+                        throw Text(choice?["message"]?["refusal"]) is { Length: > 0 } refusal ? new AiServiceException($"{ServiceName} declined: {refusal}", declined: true) : new AiServiceException($"{ServiceName} gave no text.");
 
                     return text;
                 }
@@ -319,7 +329,12 @@ namespace PhotoLiker.Manuscripts.Cloud
                     if (finish == "MAX_TOKENS")
                         throw Cut();
                     if (text.ToString().Trim().Length == 0)
-                        throw new AiServiceException($"{ServiceName} gave no text ({Text(root["promptFeedback"]?["blockReason"]) ?? finish ?? "empty answer"}).");
+                    {
+                        // A prompt that was blocked, or an answer that was stopped by the safety rules, is a decline; an empty answer for no reason is not
+                        var blocked = Text(root["promptFeedback"]?["blockReason"]);
+                        var declined = blocked is not null || finish is "SAFETY" or "PROHIBITED_CONTENT" or "BLOCKLIST" or "SPII" or "IMAGE_SAFETY";
+                        throw new AiServiceException($"{ServiceName} gave no text ({blocked ?? finish ?? "empty answer"}).", declined: declined);
+                    }
 
                     return text.ToString();
                 }
@@ -328,7 +343,7 @@ namespace PhotoLiker.Manuscripts.Cloud
                 {
                     var stop = Text(root["stop_reason"]);
                     if (stop == "refusal")
-                        throw new AiServiceException($"{ServiceName} declined to answer ({Text(root["stop_details"]?["category"]) ?? "no reason given"}).");
+                        throw new AiServiceException($"{ServiceName} declined to answer ({Text(root["stop_details"]?["category"]) ?? "no reason given"}).", declined: true);
 
                     var text = new StringBuilder();
                     if (root["content"] is JsonArray blocks)

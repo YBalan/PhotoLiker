@@ -458,7 +458,7 @@ namespace PhotoLikerUI
         }
 
         /// <summary>The picture of the AI button: a big four-pointed star with two small ones, the way an AI is drawn; in violet, a lighter one on the dark theme.</summary>
-        private static Bitmap SparklePicture(bool dark)
+        internal static Bitmap SparklePicture(bool dark)
         {
             var bitmap = new Bitmap(16, 16);
             using var graphics = Graphics.FromImage(bitmap);

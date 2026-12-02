@@ -1,0 +1,1252 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Globalization;
+using PhotoLiker.Core;
+using PhotoLiker.Manuscripts.Cloud;
+using PhotoLiker.Video;
+using PhotoLiker.VoiceOver;
+
+namespace PhotoLikerUI
+{
+    /// <summary>The part of the Computer voice window that works: reads the video, shows the script, and does the steps (hear, translate, say, make the video), each of which can be asked for by itself or all one after the other.</summary>
+    internal sealed partial class VoiceOverDialog
+    {
+        private readonly CancellationTokenSource _lifetime = new();
+        private CancellationTokenSource? _running;
+        private string? _video;
+        private double _videoSeconds;
+        private VoiceOverWork? _work;
+        private Script? _script;
+        private IReadOnlyList<Correction> _proposals = [];
+        private IReadOnlyList<VoiceInfo> _voices = [];
+        private bool _fillingGrid, _fillingSpeakers;
+        internal readonly Label CorrectionsNote = new();
+
+        /// <summary>Asks which video to use (the Open window of Windows); a test answers it. Gets the title, the kinds of file and the folder to begin in; null when nothing was picked.</summary>
+        internal delegate string? FilePrompt(string title, string filter, string folder);
+
+        /// <summary>Asks for a folder (the folder window of Windows); a test answers it. Gets the title and the folder to begin in; null when nothing was picked.</summary>
+        internal delegate string? FolderPrompt(string title, string folder);
+
+        /// <summary>Asks where to save a file (the Save window of Windows); a test answers it. Gets the title, the kinds of file, the folder to begin in and the name to offer; null when nothing was picked.</summary>
+        internal delegate string? SavePrompt(string title, string filter, string folder, string fileName);
+
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal FilePrompt? AskVideoPath { get; set; }
+
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal SavePrompt? AskSubtitlesPath { get; set; }
+
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal FilePrompt? AskAudioPath { get; set; }
+
+        /// <summary>Starts a program with arguments (a test stands in for it): the program and its arguments.</summary>
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal Action<string, IReadOnlyList<string>>? StartProgram { get; set; }
+
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal FilePrompt? AskProgramPath { get; set; }
+
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal FolderPrompt? AskFolderPath { get; set; }
+
+        /// <summary>Opens a folder in Explorer, a page in the browser (a test stands in for them).</summary>
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal Action<string>? OpenAction { get; set; }
+
+        /// <summary>Stands in for the AI services window (a test): gets the settings, may change them, and says what the window would have returned.</summary>
+        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+        internal Func<AiServiceSettings, DialogResult>? ShowAiServices { get; set; }
+
+        /// <summary>The video the window works on.</summary>
+        internal string? VideoPath => _video;
+
+        internal Script? Script => _script;
+
+        internal VoiceOverWork? Work => _work;
+
+        internal IReadOnlyList<Correction> Proposals => _proposals;
+
+        internal IReadOnlyList<VoiceInfo> Voices => _voices;
+
+        internal bool IsRunning => _running is not null;
+
+        internal string StatusText => _statusLabel.Text;
+
+        internal string InfoText => _infoLabel.Text;
+
+        internal bool ProgressVisible => _progress.Visible;
+
+        internal ProgressBarStyle ProgressStyle => _progress.Style;
+
+        /// <summary>The soft end of a step: it can not go on for a reason the person can mend (no key, no voice), and says so; not a failure of the program.</summary>
+        private sealed class StepStop(string message) : Exception(message);
+
+        private void SetStatus(string text, bool failure = false)
+        {
+            _statusLabel.Text = text;
+            _statusLabel.ForeColor = failure ? Color.FromArgb(220, 80, 70) : _dark ? ThemeManager.DarkFore : ThemeManager.LightFore;
+        }
+
+        private void ShowProgress(bool visible, bool marquee = true)
+        {
+            _progress.Visible = visible;
+            _progress.Style = marquee ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+            if (!marquee)
+                _progress.Value = 0;
+        }
+
+        private void SetFraction(double fraction)
+        {
+            _progress.Style = ProgressBarStyle.Continuous;
+            _progress.Value = (int)Math.Clamp(fraction * _progress.Maximum, 0, _progress.Maximum);
+        }
+
+        // ── Events ──────────────────────────────────────────────────────────
+
+        private void WireEvents()
+        {
+            BrowseButton.Click += async (_, _) => await BrowseAsync();
+            FolderButton.Click += (_, _) => BrowseFolder();
+            OpenFolderButton.Click += (_, _) => OpenWorkFolder();
+            AudioBrowseButton.Click += (_, _) => BrowseAudio();
+            AudioClearButton.Click += (_, _) => ClearAudio();
+            OpenProjectButton.Click += (_, _) => OpenProject();
+            ListenButton.Click += async (_, _) => await ListenAsync();
+            AddPeopleButton.Click += (_, _) => AddPeople();
+            ApplyCorrectionsButton.Click += (_, _) => ApplyCorrections();
+            AiServicesButton.Click += async (_, _) => await OpenAiServicesAsync();
+            TranslateLineButton.Click += async (_, _) => await TranslatePickedAsync();
+            TranslateAllButton.Click += async (_, _) => await TranslateAsync();
+            VoiceButton.Click += async (_, _) => await VoiceAsync();
+            OpenReplicasButton.Click += (_, _) => OpenReplicasFolder();
+            MakeVideoButton.Click += async (_, _) => await MakeVideoAsync();
+            SaveProjectButton.Click += async (_, _) => await SaveProjectAsync();
+            DoAllButton.Click += async (_, _) => await DoAllAsync();
+            StopButton.Click += (_, _) => Stop();
+            CloseButton.Click += (_, _) => Close();
+            FilmCraftFindButton.Click += (_, _) => FindFilmCraft();
+            ExportSubtitlesButton.Click += (_, _) => ExportSubtitles();
+            FilmCraftLink.LinkClicked += (_, _) => OpenShell(FilmCraftLocator.RepositoryPage);
+            EngineCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
+            VoiceLanguageCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
+            OriginalCombo.SelectedIndexChanged += (_, _) => OriginalDbNumeric.Enabled = Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
+            NamesGrid.CellEndEdit += (_, _) => OnNamesChanged();
+            NamesGrid.CellContentClick += (_, e) => OnNamesClicked(e.RowIndex, e.ColumnIndex);
+            ScriptGrid.CellEndEdit += (_, e) => OnCellEdited(e.RowIndex, e.ColumnIndex);
+            ScriptGrid.SelectionChanged += async (_, _) => await OnLinePickedAsync();
+            AiCombo.SelectedIndexChanged += (_, _) => OnAiPicked();
+            AiLineButton.Click += async (_, _) => await FixPickedAsync();
+            AiAllButton.Click += async (_, _) => await FixAllAsync();
+            WirePlay();
+        }
+
+        private void OnClosing(FormClosingEventArgs e)
+        {
+            _running?.Cancel();
+            StopSound();
+            SaveSettings();
+        }
+
+        private void SaveSettings()
+        {
+            if (!_loading)
+                ReadSettings().Save(_settingsFile);
+        }
+
+        private void UpdateEnabled()
+        {
+            var idle = !IsRunning;
+            var haveVideo = _video is not null;
+            var haveScript = _script is { Lines.Count: > 0 };
+            BrowseButton.Enabled = FolderButton.Enabled = idle;
+            FolderBox.Enabled = idle;
+            OpenFolderButton.Enabled = haveVideo;
+            AudioBrowseButton.Enabled = idle && haveVideo;
+            AudioClearButton.Enabled = idle && _work?.AlternativeAudio is not null;
+            AudioBox.Enabled = idle;
+            OpenProjectButton.Enabled = idle && _work is not null && File.Exists(_work.ProjectPath);
+            ListenButton.Enabled = idle && haveVideo;
+            LanguageCombo.Enabled = SpeakersNumeric.Enabled = NormalizeCheck.Enabled = idle;
+            NamesGrid.Enabled = AddPeopleButton.Enabled = idle;
+            TranslateAllButton.Enabled = idle && haveScript;
+            TranslateLineButton.Enabled = idle && haveScript && PickedLine >= 0;
+            OpenReplicasButton.Enabled = haveVideo;
+            VoiceButton.Enabled = idle && haveScript;
+            ApplyCorrectionsButton.Enabled = idle && _proposals.Count > 0;
+            AiAllButton.Enabled = idle && haveScript;
+            AiLineButton.Enabled = idle && haveScript && PickedLine >= 0;
+            AiCombo.Enabled = idle;
+            VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
+            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = idle;
+            OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
+            MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
+            ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
+            DoAllButton.Enabled = idle && haveVideo;
+            StopButton.Enabled = !idle;
+            ScriptGrid.ReadOnly = !idle;
+
+            // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the time, the speaker and the button are not texts to edit
+            if (idle)
+            {
+                foreach (var name in new[] { "Play", "Time", "Speaker" })
+                {
+                    if (ScriptGrid.Columns[name] is { } column)
+                        column.ReadOnly = true;
+                }
+            }
+        }
+
+        // ── The video and the folder ────────────────────────────────────────
+
+        private async Task OpenAsync()
+        {
+            if (_firstVideo is not null)
+                await OpenVideoAsync(_firstVideo);
+            else
+                await BrowseAsync();
+        }
+
+        private void ShowNoVideo()
+        {
+            VideoBox.Text = string.Empty;
+            AudioBox.Text = string.Empty;
+            _infoLabel.Text = VoiceOverStrings.NoVideo;
+            ShowScript(null);
+        }
+
+        private static string KindsOfVideo => $"{VoiceOverStrings.FilterVideos}|{string.Join(';', MediaKinds.DefaultVideoExtensions.Select(extension => "*" + extension))}|{VoiceOverStrings.FilterAllFiles}|*.*";
+
+        /// <summary>Asks for a video and reads it. Nothing changes when none is picked.</summary>
+        internal async Task BrowseAsync()
+        {
+            if (IsRunning)
+                return;
+
+            var start = _video is null ? string.Empty : Path.GetDirectoryName(_video) ?? string.Empty;
+            string? picked;
+            if (AskVideoPath is { } prompt)
+            {
+                picked = prompt(VoiceOverStrings.PickTitle, KindsOfVideo, start);
+            }
+            else
+            {
+                using var dialog = new OpenFileDialog { Title = VoiceOverStrings.PickTitle, Filter = KindsOfVideo, InitialDirectory = Directory.Exists(start) ? start : string.Empty, CheckFileExists = true };
+                picked = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+            }
+
+            if (picked is null)
+            {
+                if (_video is null)
+                    SetStatus(VoiceOverStrings.StatusPickVideo);
+                return;
+            }
+
+            await OpenVideoAsync(picked);
+        }
+
+        /// <summary>Makes the video the one the window works on: reads how long it is, takes the folder of its work, and shows the script that was made of it before, if there is one.</summary>
+        internal async Task OpenVideoAsync(string path)
+        {
+            if (IsRunning)
+                return;
+
+            SetStatus(VoiceOverStrings.StatusReading);
+            _video = path;
+            VideoBox.Text = path;
+            FolderBox.Text = VoiceOverWork.DefaultFolder(path);
+            _work = null;
+            _videoSeconds = 0;
+            _infoLabel.Text = VoiceOverStrings.InfoUnknown;
+            try
+            {
+                var info = await VideoProbe.ReadAsync(path, _lifetime.Token);
+                _videoSeconds = info.DurationSeconds;
+                _infoLabel.Text = info.DurationSeconds > 0 ? string.Format(VoiceOverStrings.InfoFormat, Transcript.Format(info.DurationSeconds)) : VoiceOverStrings.InfoUnknown;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // A video that can not be probed may still be heard (ffmpeg is more forgiving than the header reader): only the length is not known
+                _infoLabel.Text = VoiceOverStrings.InfoUnknown;
+            }
+
+            if (IsDisposed)
+                return;
+
+            LoadWorkOfFolder();
+            await ResetPreviewAsync();
+
+            // A script that was made before has lines that can be played with the voice that was chosen for them: the voices of the engine are listed for it
+            if (_script is { Lines.Count: > 0 } && !IsDisposed)
+                await RefreshVoicesAsync();
+
+            if (IsDisposed)
+                return;
+
+            SetStatus(string.Empty);
+            UpdateEnabled();
+        }
+
+        private void BrowseFolder()
+        {
+            if (IsRunning)
+                return;
+
+            var start = FolderBox.Text;
+            string? picked;
+            if (AskFolderPath is { } prompt)
+            {
+                picked = prompt(VoiceOverStrings.PickFolderTitle, start);
+            }
+            else
+            {
+                using var dialog = new FolderBrowserDialog { Description = VoiceOverStrings.PickFolderTitle, SelectedPath = Directory.Exists(start) ? start : string.Empty };
+                picked = dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedPath : null;
+            }
+
+            if (picked is null)
+                return;
+
+            FolderBox.Text = picked;
+            _work = null;
+            LoadWorkOfFolder();
+            UpdateEnabled();
+        }
+
+        private void OpenWorkFolder()
+        {
+            if (EnsureWork() is not { } work)
+                return;
+
+            Directory.CreateDirectory(work.Folder);
+            OpenShell(work.Folder);
+        }
+
+        // A folder in Explorer or a page in the browser (a test stands in for both)
+        private void OpenShell(string target)
+        {
+            if (OpenAction is { } open)
+                open(target);
+            else
+                Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+
+        // The folder with the sound file of each replica (the phrases that the voices said); it is made when it is asked for, so that it opens even before there is anything in it
+        private void OpenReplicasFolder()
+        {
+            if (EnsureWork() is not { } work)
+                return;
+
+            Directory.CreateDirectory(work.PhrasesFolder);
+            OpenShell(work.PhrasesFolder);
+        }
+
+        private VoiceOverWork? EnsureWork()
+        {
+            if (_video is null)
+            {
+                SetStatus(VoiceOverStrings.StatusPickVideo);
+                return null;
+            }
+
+            var folder = FolderBox.Text.Trim();
+            if (folder.Length == 0)
+                folder = VoiceOverWork.DefaultFolder(_video);
+            if (_work is null || _work.Folder != folder || _work.Video != _video)
+                _work = new VoiceOverWork(folder, _video, _env.Ffmpeg);
+            return _work;
+        }
+
+        /// <summary>A folder that has the script of an earlier run of this video: the window goes on from it.</summary>
+        private void LoadWorkOfFolder()
+        {
+            var work = EnsureWork();
+            AudioBox.Text = work?.AlternativeAudio ?? string.Empty;
+            ShowScript(work is not null ? Script.Load(work.ScriptPath) : null);
+        }
+
+        // ── The sound ───────────────────────────────────────────────────────
+
+        private static string KindsOfSound => $"{VoiceOverStrings.FilterSounds}|{string.Join(';', SoundExtensions.Select(extension => "*" + extension))}|{VoiceOverStrings.FilterAllFiles}|*.*";
+
+        private static readonly string[] SoundExtensions = [".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".aiff", ".mka"];
+
+        /// <summary>Asks for a sound that was recorded for the video by itself, and uses it instead of the sound of the video (the words are heard in it the next time, and it goes into the finished video in place of the video's own sound).</summary>
+        internal void BrowseAudio()
+        {
+            if (IsRunning || EnsureWork() is not { } work)
+                return;
+
+            var start = Path.GetDirectoryName(work.AlternativeAudio ?? work.Video) ?? string.Empty;
+            string? picked;
+            if (AskAudioPath is { } prompt)
+            {
+                picked = prompt(VoiceOverStrings.PickAudioTitle, KindsOfSound, start);
+            }
+            else
+            {
+                using var dialog = new OpenFileDialog { Title = VoiceOverStrings.PickAudioTitle, Filter = KindsOfSound, InitialDirectory = Directory.Exists(start) ? start : string.Empty, CheckFileExists = true };
+                picked = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+            }
+
+            if (picked is null)
+                return;
+
+            UseAudio(work, picked);
+            SetStatus(string.Format(VoiceOverStrings.StatusAudioPickedFormat, picked));
+        }
+
+        /// <summary>Goes back to the sound of the video.</summary>
+        internal void ClearAudio()
+        {
+            if (IsRunning || EnsureWork() is not { } work || work.AlternativeAudio is null)
+                return;
+
+            UseAudio(work, null);
+            SetStatus(VoiceOverStrings.StatusAudioCleared);
+        }
+
+        private void UseAudio(VoiceOverWork work, string? path)
+        {
+            try
+            {
+                work.SetAlternativeAudio(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+                return;
+            }
+
+            AudioBox.Text = work.AlternativeAudio ?? string.Empty;
+            UpdateEnabled();
+        }
+
+        // ── The script ──────────────────────────────────────────────────────
+
+        private static string TimeOf(ScriptLine line) => Transcript.Format(line.Start);
+
+        private void ShowScript(Script? script)
+        {
+            StopSound();
+            _script = script;
+            _undo.Clear(); // what is taken back is of the lines that were
+            _fillingGrid = true;
+            try
+            {
+                ScriptGrid.Rows.Clear();
+                if (script is not null)
+                {
+                    foreach (var line in script.Lines)
+                        ScriptGrid.Rows.Add(PlayGlyph, TimeOf(line), script.LabelOf(line.Speaker), line.Text, line.Spoken);
+                }
+            }
+            finally
+            {
+                _fillingGrid = false;
+            }
+
+            // No line is picked until the person picks one (the grid makes the first row the current one when rows are added, and says so while it is being let go of: not a pick)
+            _fillingGrid = true;
+            try
+            {
+                ScriptGrid.CurrentCell = null;
+                ScriptGrid.ClearSelection();
+            }
+            finally
+            {
+                _fillingGrid = false;
+            }
+
+            _scriptEmpty.Visible = script is null || script.Lines.Count == 0;
+            RebuildSpeakers();
+            RecomputeProposals();
+            UpdatePreviewMarks();
+            UpdateEnabled();
+        }
+
+        private void RefreshSpeakerColumn()
+        {
+            if (_script is null)
+                return;
+
+            _fillingGrid = true;
+            for (var i = 0; i < _script.Lines.Count && i < ScriptGrid.Rows.Count; i++)
+                ScriptGrid.Rows[i].Cells["Speaker"].Value = _script.LabelOf(_script.Lines[i].Speaker);
+            _fillingGrid = false;
+        }
+
+        private void RefreshTextColumns()
+        {
+            if (_script is null)
+                return;
+
+            _fillingGrid = true;
+            for (var i = 0; i < _script.Lines.Count && i < ScriptGrid.Rows.Count; i++)
+            {
+                ScriptGrid.Rows[i].Cells["Text"].Value = _script.Lines[i].Text;
+                ScriptGrid.Rows[i].Cells["Spoken"].Value = _script.Lines[i].Spoken;
+            }
+
+            _fillingGrid = false;
+        }
+
+        private void OnCellEdited(int row, int column)
+        {
+            if (_fillingGrid || _script is null || row < 0 || row >= _script.Lines.Count)
+                return;
+
+            var value = ScriptGrid.Rows[row].Cells[column].Value as string ?? string.Empty;
+            switch (ScriptGrid.Columns[column].Name)
+            {
+                case "Text":
+                    _script.Lines[row].Text = value;
+                    RecomputeProposals();
+                    break;
+                case "Spoken":
+                    _script.Lines[row].Spoken = value;
+                    break;
+                default:
+                    return;
+            }
+
+            SaveScript();
+        }
+
+        private void SaveScript()
+        {
+            if (_script is null || EnsureWork() is not { } work)
+                return;
+
+            try
+            {
+                _script.Save(work.ScriptPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+            }
+        }
+
+        // ── The speakers: a name and a voice for each ───────────────────────
+
+        private void RebuildSpeakers()
+        {
+            _fillingSpeakers = true;
+            SpeakersPanel.SuspendLayout();
+            try
+            {
+                foreach (Control control in SpeakersPanel.Controls)
+                    control.Dispose();
+                SpeakersPanel.Controls.Clear();
+                SpeakersPanel.RowStyles.Clear();
+                SpeakersPanel.RowCount = 0;
+
+                if (_script is null || _script.Speakers.Count == 0)
+                {
+                    SpeakersPanel.RowCount = 1;
+                    SpeakersPanel.Controls.Add(new Label { Text = VoiceOverStrings.NoSpeakersYet, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 0) }, 0, 0);
+                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 3);
+                    return;
+                }
+
+                var row = 0;
+                foreach (var speaker in _script.Speakers.OrderBy(s => s.Number))
+                {
+                    SpeakersPanel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    SpeakersPanel.RowCount = row + 1;
+                    var captured = speaker;
+
+                    var label = new Label { Text = string.Format(VoiceOverStrings.SpeakerLabelFormat, speaker.Number + 1), AutoSize = true, Margin = new Padding(0, 6, 8, 0), Name = $"SpeakerLabel{speaker.Number}" };
+                    var name = new TextBox { Text = speaker.Name, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 6, 2), Name = $"SpeakerName{speaker.Number}", BackColor = _dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt, ForeColor = _dark ? ThemeManager.DarkFore : ThemeManager.LightFore };
+                    name.TextChanged += (_, _) =>
+                    {
+                        if (_fillingSpeakers)
+                            return;
+                        captured.Name = name.Text;
+                        RefreshSpeakerColumn();
+                        SaveScript();
+                    };
+                    _toolTip.SetToolTip(name, VoiceOverStrings.HintSpeakerName);
+
+                    var voice = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 2), Name = $"SpeakerVoice{speaker.Number}", BackColor = _dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt, ForeColor = _dark ? ThemeManager.DarkFore : ThemeManager.LightFore };
+                    voice.Items.Add(new Choice<string>("", VoiceOverStrings.VoiceAuto));
+                    foreach (var v in _voices)
+                        voice.Items.Add(new Choice<string>(v.Key, string.IsNullOrEmpty(v.Gender) ? v.Title : $"{v.Title}, {v.Gender}"));
+                    Select(voice, speaker.Voice);
+                    voice.SelectedIndexChanged += (_, _) =>
+                    {
+                        if (_fillingSpeakers)
+                            return;
+                        captured.Voice = Pick(voice, "");
+                        SaveScript();
+                    };
+                    _toolTip.SetToolTip(voice, VoiceOverStrings.HintSpeakerVoice);
+
+                    SpeakersPanel.Controls.Add(label, 0, row);
+                    SpeakersPanel.Controls.Add(name, 1, row);
+                    SpeakersPanel.Controls.Add(voice, 2, row);
+                    row++;
+                }
+            }
+            finally
+            {
+                SpeakersPanel.ResumeLayout();
+                _fillingSpeakers = false;
+            }
+        }
+
+        // ── The voices ──────────────────────────────────────────────────────
+
+        private HttpClient CloudClient => _env.CloudHandler is { } handler ? CloudHttp.Create(handler) : CloudHttp.Shared;
+
+        /// <summary>The two letter code of the language the voice speaks: the one that is picked, else the one of the video.</summary>
+        internal string VoiceCode()
+        {
+            var picked = Pick(VoiceLanguageCombo, "");
+            if (picked.Length > 0)
+                return picked;
+            if (_script is { Language.Length: > 0 })
+                return _script.Language;
+            var source = Pick(LanguageCombo, "auto");
+            return source == "auto" ? string.Empty : source;
+        }
+
+        /// <summary>The language of the subtitles: the one the voice speaks (never empty: English when nothing is known).</summary>
+        internal string SubtitleLanguage() => VoiceCode() is { Length: > 0 } code ? code : "en";
+
+        /// <summary>The engine of an id; null when it can not be had (no key for it).</summary>
+        private IVoiceEngine? GetEngine(string id)
+        {
+            if (_env.NewEngine?.Invoke(id) is { } given)
+                return given;
+
+            return id switch
+            {
+                PiperEngine.EngineId => new PiperEngine(_env.ModelsFolder),
+                WindowsVoiceEngine.EngineId => new WindowsVoiceEngine(),
+                "openai" => _env.Ai.Get(AiVendor.OpenAI) is { } account ? new CloudSpeechEngine(SpeechService.OpenAi, account.ApiKey, _openAiModel, CloudClient) : null,
+                "gemini" => _env.Ai.Get(AiVendor.Gemini) is { } account ? new CloudSpeechEngine(SpeechService.Gemini, account.ApiKey, _geminiModel, CloudClient) : null,
+                _ => null,
+            };
+        }
+
+        private async Task OnVoiceSourceChangedAsync()
+        {
+            if (_loading)
+                return;
+
+            await RefreshVoicesAsync();
+        }
+
+        /// <summary>Lists the voices of the engine that is picked for the language of the voice, and gives each speaker's box the list.</summary>
+        internal async Task RefreshVoicesAsync()
+        {
+            var id = Pick(EngineCombo, PiperEngine.EngineId);
+            var code = VoiceCode();
+            var engine = GetEngine(id);
+            IReadOnlyList<VoiceInfo> voices = [];
+            if (engine is not null && code.Length > 0)
+            {
+                try
+                {
+                    voices = await engine.VoicesAsync(code, _lifetime.Token);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    voices = [];
+                }
+            }
+
+            if (IsDisposed)
+                return;
+
+            _voices = voices;
+            RebuildSpeakers();
+            if (_script is not null && code.Length > 0 && !IsRunning)
+            {
+                if (engine is null)
+                    SetStatus(string.Format(VoiceOverStrings.StatusNoKeyFormat, id == "openai" ? "OpenAI" : "Gemini"));
+                else if (voices.Count == 0)
+                    SetStatus(string.Format(VoiceOverStrings.StatusNoVoicesFormat, SpeechLanguages.Describe(code)));
+            }
+        }
+
+        private async Task OpenAiServicesAsync()
+        {
+            if (IsRunning)
+                return;
+
+            var hadService = AiVendors.All.Any(_env.Ai.HasKey);
+            var result = ShowAiServices is { } show ? show(_env.Ai) : ShowRealAiServices();
+            if (result != DialogResult.OK || IsDisposed)
+                return;
+
+            // A person who had no service and gives a key for one has come to use it, so it is picked (as in the Scan manuscripts window)
+            if (!hadService)
+            {
+                foreach (var vendor in AiVendors.All)
+                {
+                    if (!_env.Ai.HasKey(vendor))
+                        continue;
+
+                    _env.Ai.Engine = vendor;
+                    SaveAiSettings();
+                    break;
+                }
+            }
+
+            FillAiCombo();
+            await RefreshVoicesAsync();
+        }
+
+        private DialogResult ShowRealAiServices()
+        {
+            using var dialog = new AiServicesDialog(_env.Ai, _dark, CloudClient);
+            return dialog.ShowDialog(this);
+        }
+
+        // ── Names and corrections ───────────────────────────────────────────
+
+        private void AddPeople()
+        {
+            var names = _env.PeopleNames?.Invoke() ?? [];
+            var have = NameEntries().SelectMany(g => g.Aliases.Prepend(g.Term)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var added = names.Where(n => !string.IsNullOrWhiteSpace(n) && have.Add(n.Trim())).Select(n => n.Trim()).ToList();
+            if (added.Count == 0)
+            {
+                SetStatus(VoiceOverStrings.StatusNoPeople);
+                return;
+            }
+
+            // New rows go above the empty row at the end of the table, where the person types a new name
+            _fillingNames = true;
+            try
+            {
+                foreach (var name in added)
+                    NamesGrid.Rows.Add(name, string.Empty);
+            }
+            finally
+            {
+                _fillingNames = false;
+            }
+
+            try
+            {
+                // Shows the names that were added (the table is a few rows high)
+                NamesGrid.FirstDisplayedScrollingRowIndex = Math.Max(0, NamesGrid.RowCount - 2);
+            }
+            catch (InvalidOperationException)
+            {
+                // the table is not shown yet (or all its rows fit): there is nothing to scroll
+            }
+
+            SetStatus(string.Format(VoiceOverStrings.StatusPeopleAddedFormat, added.Count));
+            RecomputeProposals();
+        }
+
+        // A name or term of the table was typed: the corrections that the names propose are worked out again
+        private void OnNamesChanged()
+        {
+            if (!_fillingNames)
+                RecomputeProposals();
+        }
+
+        // The button at the end of a row of the names takes the row away (the empty row at the end is where a new name is typed: it has nothing to take away)
+        private void OnNamesClicked(int row, int column)
+        {
+            if (_fillingNames || row < 0 || column < 0 || NamesGrid.Columns[column].Name != "Remove" || NamesGrid.Rows[row].IsNewRow || IsRunning)
+                return;
+
+            _fillingNames = true;
+            try
+            {
+                NamesGrid.Rows.RemoveAt(row);
+            }
+            finally
+            {
+                _fillingNames = false;
+            }
+
+            RecomputeProposals();
+        }
+
+        private static string ReasonText(CorrectionReason reason) => reason switch
+        {
+            CorrectionReason.Alias => VoiceOverStrings.ReasonAlias,
+            CorrectionReason.Spelling => VoiceOverStrings.ReasonSpelling,
+            _ => VoiceOverStrings.ReasonSimilar,
+        };
+
+        internal void RecomputeProposals()
+        {
+            _proposals = _script is null ? [] : CorrectionProposer.Propose(_script.Lines, NameEntries());
+            CorrectionsList.Items.Clear();
+            foreach (var correction in _proposals)
+                CorrectionsList.Items.Add(string.Format(VoiceOverStrings.CorrectionFormat, correction.Line + 1, correction.Original, correction.Proposed, ReasonText(correction.Reason)), true);
+
+            CorrectionsNote.Text = VoiceOverStrings.NoCorrections;
+            CorrectionsNote.Visible = _script is { Lines.Count: > 0 } && _proposals.Count == 0;
+            UpdateEnabled();
+        }
+
+        /// <summary>Writes the ticked corrections into the text of the lines.</summary>
+        internal void ApplyCorrections()
+        {
+            if (_script is null || IsRunning)
+                return;
+
+            var accepted = _proposals.Where((_, i) => i < CorrectionsList.Items.Count && CorrectionsList.GetItemChecked(i)).ToList();
+            if (accepted.Count == 0)
+                return;
+
+            var before = _script.Lines.Select(line => line.Text).ToArray();
+            CorrectionProposer.Apply(_script.Lines, accepted);
+            PushUndo(before);
+            SaveScript();
+            RefreshTextColumns();
+            SetStatus(string.Format(VoiceOverStrings.StatusCorrectionsMadeFormat, accepted.Count));
+            RecomputeProposals();
+        }
+
+        // ── FilmCraft ───────────────────────────────────────────────────────
+
+        private string? FilmCraftProgram => _env.FindFilmCraft(_filmCraftPath);
+
+        private void RefreshFilmCraft()
+        {
+            // After the link that says FilmCraft: where its program is (the whole path is the tip), or that it is not there
+            var program = FilmCraftProgram;
+            FilmCraftLabel.Text = program is null ? VoiceOverStrings.FilmCraftMissing : VoiceOverStrings.FilmCraftFound;
+            FilmCraftLabel.ForeColor = program is null ? Color.FromArgb(220, 120, 60) : SystemColors.GrayText;
+            _toolTip.SetToolTip(FilmCraftLabel, program is null ? VoiceOverStrings.HintFilmCraftLink : string.Format(VoiceOverStrings.FilmCraftFoundFormat, program));
+        }
+
+        /// <summary>
+        /// Opens the project that was saved (<see cref="VoiceOverWork.ProjectPath"/>) in FilmCraft: Windows does not know the projects, so the program with the window (<c>filmcraft.exe</c>, beside the command line program)
+        /// is started with the file as its argument. Returns whether FilmCraft was started.
+        /// </summary>
+        internal bool OpenProject()
+        {
+            if (IsRunning || EnsureWork() is not { } work)
+                return false;
+
+            if (!File.Exists(work.ProjectPath))
+            {
+                SetStatus(VoiceOverStrings.StatusNoProject);
+                return false;
+            }
+
+            if (FilmCraftProgram is not { } program)
+            {
+                SetStatus(VoiceOverStrings.StatusFilmCraftMissing, failure: true);
+                return false;
+            }
+
+            if (_env.FindFilmCraftApp(program) is not { } app)
+            {
+                SetStatus(string.Format(VoiceOverStrings.StatusNoFilmCraftAppFormat, FilmCraftLocator.AppFileName, Path.GetFileName(program)), failure: true);
+                return false;
+            }
+
+            try
+            {
+                if (StartProgram is { } start)
+                {
+                    start(app, [work.ProjectPath]);
+                }
+                else
+                {
+                    var info = new ProcessStartInfo(app) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(app) ?? string.Empty };
+                    info.ArgumentList.Add(work.ProjectPath);
+                    using var process = Process.Start(info);
+                }
+            }
+            catch (Exception ex) when (ex is Win32Exception or IOException or InvalidOperationException)
+            {
+                SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+                return false;
+            }
+
+            SetStatus(string.Format(VoiceOverStrings.StatusProjectOpeningFormat, work.ProjectPath));
+            return true;
+        }
+
+        private void FindFilmCraft()
+        {
+            if (IsRunning)
+                return;
+
+            var filter = $"{VoiceOverStrings.FilterPrograms}|{FilmCraftLocator.FileName}|{VoiceOverStrings.FilterAllFiles}|*.*";
+            string? picked;
+            if (AskProgramPath is { } prompt)
+            {
+                picked = prompt(VoiceOverStrings.PickFilmCraftTitle, filter, string.Empty);
+            }
+            else
+            {
+                using var dialog = new OpenFileDialog { Title = VoiceOverStrings.PickFilmCraftTitle, Filter = filter, CheckFileExists = true };
+                picked = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+            }
+
+            if (picked is null)
+                return;
+
+            _filmCraftPath = picked;
+            RefreshFilmCraft();
+            SaveSettings();
+            UpdateEnabled();
+        }
+
+        // ── The subtitles ───────────────────────────────────────────────────
+
+        /// <summary>
+        /// Saves a copy of the subtitles that were made (the file of the work folder, timed by the voice) where the person says, named after the video with the language in it (<c>Birthday.ua.srt</c>), so that a
+        /// player or YouTube is given them as they are. Returns whether they were saved.
+        /// </summary>
+        internal bool ExportSubtitles()
+        {
+            if (IsRunning || EnsureWork() is not { } work)
+                return false;
+
+            if (!File.Exists(work.SubtitlesPath))
+            {
+                SetStatus(VoiceOverStrings.StatusNoSubtitles);
+                return false;
+            }
+
+            var folder = Path.GetDirectoryName(Path.GetFullPath(work.Video)) ?? string.Empty;
+            var name = work.SubtitlesFileName(SubtitleLanguage());
+            var filter = $"{VoiceOverStrings.FilterSubtitles}|*.srt|{VoiceOverStrings.FilterAllFiles}|*.*";
+            string? target;
+            if (AskSubtitlesPath is { } prompt)
+            {
+                target = prompt(VoiceOverStrings.ExportSubtitlesTitle, filter, folder, name);
+            }
+            else
+            {
+                using var dialog = new SaveFileDialog { Title = VoiceOverStrings.ExportSubtitlesTitle, Filter = filter, InitialDirectory = Directory.Exists(folder) ? folder : string.Empty, FileName = name, DefaultExt = "srt", OverwritePrompt = true };
+                target = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
+            }
+
+            if (target is null)
+                return false;
+
+            try
+            {
+                work.ExportSubtitles(target);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or VoiceOverException)
+            {
+                SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+                return false;
+            }
+
+            SetStatus(string.Format(VoiceOverStrings.StatusSubtitlesExportedFormat, target));
+            return true;
+        }
+
+        // ── The steps ───────────────────────────────────────────────────────
+
+        /// <summary>Stops the step that is running (the models and ffmpeg and FilmCraft are stopped with it).</summary>
+        internal void Stop()
+        {
+            if (_running is { } running)
+            {
+                SetStatus(VoiceOverStrings.StatusStopped);
+                running.Cancel();
+            }
+        }
+
+        private string Describe(VoiceOverException ex) => ex.Reason switch
+        {
+            VoiceOverFailure.NoFfmpeg => VoiceOverStrings.FailNoFfmpeg,
+            VoiceOverFailure.NoSound => VoiceOverStrings.FailNoSound,
+            VoiceOverFailure.SoundFailed => string.Format(VoiceOverStrings.FailSoundFormat, ex.Message),
+            VoiceOverFailure.ModelMissing => string.Format(VoiceOverStrings.FailModelFormat, ex.Message),
+            VoiceOverFailure.AnalysisFailed => string.Format(VoiceOverStrings.FailAnalysisFormat, ex.Message),
+            VoiceOverFailure.TranslationFailed => string.Format(VoiceOverStrings.FailTranslationFormat, ex.Message),
+            VoiceOverFailure.VoiceFailed => string.Format(VoiceOverStrings.FailVoiceFormat, ex.Message),
+            VoiceOverFailure.FilmCraftMissing => string.Format(VoiceOverStrings.FailFilmCraftMissingFormat, ex.Message),
+            VoiceOverFailure.FilmCraftFailed or VoiceOverFailure.VideoNotSupported => string.Format(VoiceOverStrings.FailFilmCraftFormat, ex.Message),
+            _ => string.Format(VoiceOverStrings.FailOtherFormat, ex.Message),
+        };
+
+        /// <summary>Does a step (or all of them) with the window locked, the progress shown and every way it can end told in the status line. Returns whether it was done.</summary>
+        internal async Task<bool> RunAsync(Func<CancellationToken, Task> step)
+        {
+            if (IsRunning || IsDisposed)
+                return false;
+
+            _running = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            var token = _running.Token;
+            ShowProgress(true);
+            UpdateEnabled();
+            SaveSettings();
+            try
+            {
+                await step(token);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!IsDisposed)
+                    SetStatus(VoiceOverStrings.StatusStopped);
+                return false;
+            }
+            catch (StepStop stop)
+            {
+                if (!IsDisposed)
+                    SetStatus(stop.Message, failure: true);
+                return false;
+            }
+            catch (VoiceOverException ex)
+            {
+                if (!IsDisposed)
+                    SetStatus(Describe(ex), failure: true);
+                return false;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+            {
+                if (!IsDisposed)
+                    SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+                return false;
+            }
+            finally
+            {
+                _running?.Dispose();
+                _running = null;
+                if (!IsDisposed)
+                {
+                    ShowProgress(false);
+                    UpdateEnabled();
+                }
+            }
+        }
+
+        private VoiceOverWork RequireWork() => EnsureWork() ?? throw new StepStop(VoiceOverStrings.StatusPickVideo);
+
+        private Script RequireScript() => _script is { Lines.Count: > 0 } script ? script : throw new StepStop(VoiceOverStrings.StatusNoScript);
+
+        private IProgress<double> Fraction(string statusFormat) => new Progress<double>(fraction =>
+        {
+            if (IsDisposed)
+                return;
+            SetFraction(fraction);
+            SetStatus(string.Format(statusFormat, (int)Math.Round(fraction * 100)));
+        });
+
+        /// <summary>The steps as the buttons do them; each returns whether it was done.</summary>
+        internal Task<bool> ListenAsync() => RunAsync(ListenCoreAsync);
+
+        /// <summary>The Translate all button: every line.</summary>
+        internal Task<bool> TranslateAsync() => RunAsync(token => TranslateCoreAsync(token));
+
+        /// <summary>The Translate button: the line that is picked, by itself.</summary>
+        internal Task<bool> TranslatePickedAsync() => RunAsync(token => TranslateCoreAsync(token, PickedLine));
+
+        internal Task<bool> VoiceAsync() => RunAsync(VoiceCoreAsync);
+
+        internal Task<bool> MakeVideoAsync() => RunAsync(MakeVideoCoreAsync);
+
+        internal Task<bool> SaveProjectAsync() => RunAsync(SaveProjectCoreAsync);
+
+        internal Task<bool> DoAllAsync() => RunAsync(DoAllCoreAsync);
+
+        /// <summary>Steps 1 to 4: the sound, the words, the speakers and the script.</summary>
+        private async Task ListenCoreAsync(CancellationToken token)
+        {
+            var work = RequireWork();
+            var settings = ReadSettings();
+
+            var speechModel = _env.EnsureSpeechModel is { } ensureSpeech ? await ensureSpeech() : null;
+            var speakerModels = _env.EnsureSpeakerModels is { } ensureSpeakers ? await ensureSpeakers() : null;
+            if ((_env.EnsureSpeechModel is not null && speechModel is null) || (_env.EnsureSpeakerModels is not null && speakerModels is null))
+                throw new StepStop(VoiceOverStrings.StatusModelDeclined);
+            token.ThrowIfCancellationRequested();
+
+            SetStatus(VoiceOverStrings.StatusSound);
+            await work.ExtractSoundAsync(settings.NormalizeSound, token);
+
+            var glossary = Glossary.Parse(settings.Glossary);
+            Transcript transcript;
+            using (var recognizer = await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
+                transcript = await work.TranscribeAsync(recognizer, settings.SourceLanguage, glossary, _env.Threads, Fraction(VoiceOverStrings.StatusHearingFormat), token);
+
+            IReadOnlyList<SpeakerTurn> turns;
+            using (var diarizer = await Task.Run(() => _env.NewDiarizer(speakerModels?.Segmentation ?? string.Empty, speakerModels?.Embedding ?? string.Empty), token))
+                turns = await work.FindSpeakersAsync(diarizer, new DiarizerOptions { Speakers = settings.Speakers }, Fraction(VoiceOverStrings.StatusSpeakersFormat), token);
+
+            SetStatus(VoiceOverStrings.StatusScript);
+            ShowScript(work.BuildScript(transcript, turns));
+            await RefreshVoicesAsync();
+            SetStatus(string.Format(VoiceOverStrings.StatusHeardFormat, _script!.Lines.Count, _script.Speakers.Count, SpeechLanguages.Describe(_script.Language)));
+        }
+
+        /// <summary>Step 5: the lines in the language the voice speaks (all of them, or only the line at <paramref name="onlyLine"/>).</summary>
+        private async Task TranslateCoreAsync(CancellationToken token, int? onlyLine = null)
+        {
+            var script = RequireScript();
+            var work = RequireWork();
+            var code = VoiceCode();
+            if (code.Length == 0 || string.Equals(code, script.Language, StringComparison.OrdinalIgnoreCase))
+                throw new StepStop(VoiceOverStrings.StatusSameLanguage);
+            if (onlyLine is { } picked && (picked < 0 || picked >= script.Lines.Count))
+                throw new StepStop(VoiceOverStrings.StatusTranslatePickLine);
+            if (onlyLine is { } row && string.IsNullOrWhiteSpace(script.Lines[row].Text))
+                throw new StepStop(VoiceOverStrings.StatusTranslateNoText);
+
+            var chat = _env.Chat ?? ChatOfPickedService() ?? throw new StepStop(VoiceOverStrings.StatusNoService);
+            var from = SpeechLanguages.Find(script.Language)?.Name ?? script.Language;
+            var to = SpeechLanguages.Find(code)?.Name ?? code;
+            var glossary = NameEntries();
+            var declined = await work.TranslateAsync(script, new Translator(chat), from, to, code, glossary, Fraction(VoiceOverStrings.StatusTranslatingFormat), token, onlyLine is { } only ? [only] : null);
+            RefreshTextColumns();
+            if (onlyLine is { } line)
+            {
+                // One line: it is told by its number, and the other lines (and what Do everything decides) are not touched
+                SetStatus(
+                    declined.Count == 0 ? string.Format(VoiceOverStrings.StatusTranslatedLineFormat, line + 1, SpeechLanguages.Describe(code)) : string.Format(VoiceOverStrings.StatusTranslateLineDeclinedFormat, line + 1),
+                    failure: declined.Count > 0);
+                return;
+            }
+
+            var translated = script.Lines.Count(l => !string.IsNullOrWhiteSpace(l.Spoken));
+            if (declined.Count == 0)
+            {
+                _translationDeclined = null;
+                SetStatus(string.Format(VoiceOverStrings.StatusTranslatedFormat, translated, SpeechLanguages.Describe(code)));
+                return;
+            }
+
+            // The service declined some lines (its safety rules decline harmless words now and then): they have no translation, and the person is told which, and what to do
+            var numbers = string.Join(", ", declined.Take(10).Select(row => row + 1)) + (declined.Count > 10 ? ", ..." : string.Empty);
+            _translationDeclined = string.Format(VoiceOverStrings.StatusTranslatedDeclinedFormat, translated, SpeechLanguages.Describe(code), declined.Count, numbers);
+            SetStatus(_translationDeclined, failure: true);
+        }
+
+        // What Translate said when the service declined some lines; null when it declined none (Do everything stops there: lines with no translation would be said in the old language)
+        private string? _translationDeclined;
+
+        /// <summary>The chat of the service that is picked; a service that declines to answer (its safety rules) is a <see cref="ServiceDeclinedException"/>, so that the translator can ask for smaller pieces.</summary>
+        private Func<string, string, CancellationToken, Task<string>>? ChatOfPickedService()
+        {
+            if (_env.Ai.Active is not { } account)
+                return null;
+
+            var chat = new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient);
+            return async (system, user, token) =>
+            {
+                try
+                {
+                    return await chat.CompleteAsync(system, [new ChatTurn(false, user)], token);
+                }
+                catch (AiServiceException ex) when (ex.Declined)
+                {
+                    throw new ServiceDeclinedException(ex.Message, ex);
+                }
+            };
+        }
+
+        /// <summary>Steps 6 and 7: the voice says every line and the voice track and the subtitles are put together.</summary>
+        private async Task VoiceCoreAsync(CancellationToken token)
+        {
+            var script = RequireScript();
+            var work = RequireWork();
+            var settings = ReadSettings();
+            var id = settings.Engine;
+            var code = VoiceCode();
+            var engine = GetEngine(id) ?? throw new StepStop(string.Format(VoiceOverStrings.StatusNoKeyFormat, id == "openai" ? "OpenAI" : "Gemini"));
+            await RefreshVoicesAsync();
+            if (_voices.Count == 0)
+                throw new StepStop(string.Format(VoiceOverStrings.StatusNoVoicesFormat, SpeechLanguages.Describe(code)));
+
+            var chosen = VoiceOverWork.ChooseVoices(script, _voices);
+            if (id == PiperEngine.EngineId && _env.EnsurePiper is { } ensure && !await ensure([.. chosen.Values.DistinctBy(v => v.Key)]))
+                throw new StepStop(VoiceOverStrings.StatusModelDeclined);
+            token.ThrowIfCancellationRequested();
+
+            var count = script.Lines.Count;
+            var progress = new Progress<double>(fraction =>
+            {
+                if (IsDisposed)
+                    return;
+                SetFraction(fraction);
+                SetStatus(string.Format(VoiceOverStrings.StatusVoicingFormat, Math.Min(count, (int)(fraction * count) + 1), count));
+            });
+            var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token);
+
+            SetStatus(VoiceOverStrings.StatusTrack);
+            var seconds = Math.Max(_videoSeconds, File.Exists(work.AudioPath) ? WavFile.Read(work.AudioPath).Seconds : 0);
+            var placed = await work.BuildTrackAsync(script, phrases, seconds, new VoiceTrackOptions(), null, token);
+            // A track that another program had open (a player) could not be written over: it has a name of its own, and the person is told which
+            SetStatus(Path.GetFileName(work.VoicePath) is var trackName && !string.Equals(trackName, Path.GetFileName(work.CanonicalVoicePath), StringComparison.OrdinalIgnoreCase)
+                ? string.Format(VoiceOverStrings.StatusVoicedOtherNameFormat, placed.Count, trackName)
+                : string.Format(VoiceOverStrings.StatusVoicedFormat, placed.Count));
+        }
+
+        /// <summary>Step 8: the finished video, by FilmCraft.</summary>
+        private async Task MakeVideoCoreAsync(CancellationToken token)
+        {
+            var work = RequireWork();
+            if (!File.Exists(work.VoicePath))
+                throw new StepStop(VoiceOverStrings.StatusNoVoiceTrack);
+
+            var program = FilmCraftProgram ?? throw new StepStop(VoiceOverStrings.StatusFilmCraftMissing);
+            var maker = _env.NewFilmCraft?.Invoke(program) ?? FilmCraftMaker.For(program);
+            var settings = ReadSettings();
+            var note = new Progress<string>(_ =>
+            {
+                if (!IsDisposed)
+                    SetStatus(VoiceOverStrings.StatusConverting);
+            });
+            ShowProgress(true);
+            var progress = new Progress<double>(fraction =>
+            {
+                if (IsDisposed)
+                    return;
+                SetFraction(fraction);
+                SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, (int)Math.Round(fraction * 100)));
+            });
+            SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, 0));
+            await work.MakeVideoAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, progress, note, token, _script is { Language.Length: > 0 } ? _script.Language : null);
+            SavedPath = work.OutputPath;
+            SetStatus(string.Format(VoiceOverStrings.StatusDoneFormat, work.OutputPath));
+        }
+
+        /// <summary>The other way to end: the project that the video is made from is saved as a FilmCraft project file (in the folder of the work), to be opened and worked on in FilmCraft.</summary>
+        private async Task SaveProjectCoreAsync(CancellationToken token)
+        {
+            var work = RequireWork();
+            if (!File.Exists(work.VoicePath))
+                throw new StepStop(VoiceOverStrings.StatusNoVoiceTrack);
+
+            var program = FilmCraftProgram ?? throw new StepStop(VoiceOverStrings.StatusFilmCraftMissing);
+            var maker = _env.NewFilmCraft?.Invoke(program) ?? FilmCraftMaker.For(program);
+            SetStatus(VoiceOverStrings.StatusSavingProject);
+            await work.SaveProjectAsync(maker, ReadSettings(), SubtitleLanguage(), withSubtitles: true, token);
+            SetStatus(string.Format(VoiceOverStrings.StatusProjectSavedFormat, work.ProjectPath));
+        }
+
+        /// <summary>All the steps that are not done yet, one after the other; the first that does not go stops the rest.</summary>
+        private async Task DoAllCoreAsync(CancellationToken token)
+        {
+            var work = RequireWork();
+            if (_script is not { Lines.Count: > 0 })
+                await ListenCoreAsync(token);
+            if (_script is not { Lines.Count: > 0 })
+                throw new StepStop(VoiceOverStrings.StatusNoScript);
+
+            var code = VoiceCode();
+            if (code.Length > 0 && !string.Equals(code, _script.Language, StringComparison.OrdinalIgnoreCase) && _script.Lines.All(l => string.IsNullOrWhiteSpace(l.Spoken)))
+            {
+                await TranslateCoreAsync(token);
+                if (_translationDeclined is { } declined)
+                    throw new StepStop(declined); // the lines that were declined would be said in the language of the video: the person decides first
+            }
+
+            await VoiceCoreAsync(token);
+            await MakeVideoCoreAsync(token);
+        }
+    }
+}

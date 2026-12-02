@@ -74,20 +74,40 @@ namespace PhotoLiker.Manuscripts.Fixing
         /// <param name="progress">Told, from the thread that runs this, how many pieces are done of how many there are.</param>
         public static IReadOnlyList<TextEdit> Fix(string text, ITextCorrector corrector, IProgress<(int Done, int Total)>? progress = null, CancellationToken cancel = default)
         {
+            var (edits, completed) = FixAsFarAsItGoes(text, corrector, progress, cancel);
+            if (!completed)
+                cancel.ThrowIfCancellationRequested();
+
+            return edits;
+        }
+
+        /// <summary>
+        /// Like <see cref="Fix"/>, but a stop is not a loss: when <paramref name="cancel"/> is raised, what was corrected until then is returned, and <c>Completed</c> says that not all the pieces were. For a text
+        /// that takes minutes (a talk of an hour, a language model that works at a few words a second) the person who stops it keeps what it did.
+        /// </summary>
+        public static (IReadOnlyList<TextEdit> Edits, bool Completed) FixAsFarAsItGoes(string text, ITextCorrector corrector, IProgress<(int Done, int Total)>? progress = null, CancellationToken cancel = default)
+        {
             var blocks = Blocks(text);
             var edits = new List<TextEdit>();
             progress?.Report((0, blocks.Count));
-            for (var i = 0; i < blocks.Count; i++)
+            try
             {
-                cancel.ThrowIfCancellationRequested();
-                var (start, length) = blocks[i];
-                var block = text.Substring(start, length);
-                var corrected = corrector.Correct(block, cancel);
-                edits.AddRange(WordAlignment.Edits(block, corrected, start));
-                progress?.Report((i + 1, blocks.Count));
+                for (var i = 0; i < blocks.Count; i++)
+                {
+                    cancel.ThrowIfCancellationRequested();
+                    var (start, length) = blocks[i];
+                    var block = text.Substring(start, length);
+                    var corrected = corrector.Correct(block, cancel);
+                    edits.AddRange(WordAlignment.Edits(block, corrected, start));
+                    progress?.Report((i + 1, blocks.Count));
+                }
+            }
+            catch (OperationCanceledException) when (cancel.IsCancellationRequested)
+            {
+                return (edits, false);
             }
 
-            return edits;
+            return (edits, true);
         }
     }
 }

@@ -123,18 +123,18 @@ namespace PhotoLikerUI
             var token = _engineStop.Token;
             try
             {
-                SetStatus(VideoPlayerStrings.StatusEngineLooking);
+                SetToolModelStatus(VideoPlayerStrings.StatusEngineLooking);
                 var source = await VlcEngine.ResolveAsync(token);
                 if (source is null)
                 {
-                    SetStatus(VideoPlayerStrings.StatusEngineOffline);
+                    SetToolModelStatus(VideoPlayerStrings.StatusEngineOffline);
                     return false;
                 }
 
                 if (!ConfirmEngineDownload(source))
                 {
                     _engineDeclined = true;
-                    SetStatus(VideoPlayerStrings.StatusEngineDeclined);
+                    SetToolModelStatus(VideoPlayerStrings.StatusEngineDeclined);
                     return false;
                 }
 
@@ -142,7 +142,7 @@ namespace PhotoLikerUI
                 _engineFinished = false;
                 await VlcEngine.DownloadAsync(new Progress<ComponentProgress>(ShowEngineProgress), token, source);
                 _engineFinished = true;
-                SetStatus(VideoPlayerStrings.StatusEngineReady);
+                SetToolModelStatus(VideoPlayerStrings.StatusEngineReady);
                 VideoPlayerPanel.WarmUp();
                 return true;
             }
@@ -152,7 +152,7 @@ namespace PhotoLikerUI
             }
             catch (Exception ex) when (ex is IOException or HttpRequestException or UnauthorizedAccessException)
             {
-                SetStatus(string.Format(VideoPlayerStrings.StatusEngineFailedFormat, ex.Message));
+                SetToolModelStatus(string.Format(VideoPlayerStrings.StatusEngineFailedFormat, ex.Message));
                 return false;
             }
         }
@@ -164,7 +164,7 @@ namespace PhotoLikerUI
 
             if (progress.Stage == ComponentStage.Unpacking)
             {
-                SetStatus(string.Format(VideoPlayerStrings.StatusEngineUnpackingFormat, progress.Done, progress.Total));
+                SetToolModelStatus(string.Format(VideoPlayerStrings.StatusEngineUnpackingFormat, progress.Done, progress.Total));
                 return;
             }
 
@@ -172,7 +172,7 @@ namespace PhotoLikerUI
             if (megabytes != _engineShownMegabytes)
             {
                 _engineShownMegabytes = megabytes;
-                SetStatus(string.Format(VideoPlayerStrings.StatusEngineDownloadingFormat, megabytes, Megabytes(progress.Total)));
+                SetToolModelStatus(string.Format(VideoPlayerStrings.StatusEngineDownloadingFormat, megabytes, Megabytes(progress.Total)));
             }
         }
 

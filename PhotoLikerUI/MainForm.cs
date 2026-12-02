@@ -44,6 +44,7 @@ namespace PhotoLikerUI
             InitializeSticker();
             InitializeDrawing();
             InitializeManuscript();
+            InitializeVoiceOver();
             InitializeModel();
             InitializeEmptyFolders();
             InitializeDuplicates();

@@ -15,6 +15,7 @@
     <ProjectReference Include="..\PhotoLiker.VectorFiles\PhotoLiker.VectorFiles.csproj" />
     <ProjectReference Include="..\PhotoLiker.Video\PhotoLiker.Video.csproj" />
     <ProjectReference Include="..\PhotoLiker.VideoToGif\PhotoLiker.VideoToGif.csproj" />
+    <ProjectReference Include="..\PhotoLiker.VoiceOver\PhotoLiker.VoiceOver.csproj" />
   </ItemGroup>
 
   <!-- Playing videos: VLC's engine (libvlc, LGPL) through LibVLCSharp. The package carries the engine for x86, x64 and ARM64, 300 MB in all: only x64 is

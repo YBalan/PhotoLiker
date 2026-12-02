@@ -62,6 +62,7 @@ namespace PhotoLiker.Manuscripts.Tests
 
             Assert.Contains("declined", ex.Message);
             Assert.Contains("I can't help with that.", ex.Message);
+            Assert.True(ex.Declined); // the service said no: not a fault of the connection or the key
         }
 
         [Theory]
@@ -134,6 +135,20 @@ namespace PhotoLiker.Manuscripts.Tests
             var ex = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.Gemini, service).CompleteAsync("s", Turns));
 
             Assert.Contains("SAFETY", ex.Message);
+            Assert.True(ex.Declined);
+        }
+
+        [Fact]
+        public async Task Gemini_AnAnswerStoppedBySafety_IsADecline_ButAnEmptyAnswerIsNot()
+        {
+            var stopped = new FakeAiService().Answer(HttpStatusCode.OK, """{"candidates":[{"finishReason":"PROHIBITED_CONTENT"}]}""");
+            var empty = new FakeAiService().Answer(HttpStatusCode.OK, """{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"  "}]}}]}""");
+
+            var declined = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.Gemini, stopped).CompleteAsync("s", Turns));
+            var nothing = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.Gemini, empty).CompleteAsync("s", Turns));
+
+            Assert.True(declined.Declined);
+            Assert.False(nothing.Declined);
         }
 
         // ── Claude ──────────────────────────────────────────────────────────
@@ -180,6 +195,28 @@ namespace PhotoLiker.Manuscripts.Tests
 
             Assert.Contains("declined", ex.Message);
             Assert.Contains("bio", ex.Message);
+            Assert.True(ex.Declined);
+        }
+
+        [Fact]
+        public async Task Claude_ARefusalThatNamesNoCategory_IsADeclineToo()
+        {
+            var service = new FakeAiService().Answer(HttpStatusCode.OK, """{"content":[],"stop_reason":"refusal","stop_details":null}""");
+
+            var ex = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.Claude, service).CompleteAsync("s", Turns));
+
+            Assert.Contains("no reason given", ex.Message);
+            Assert.True(ex.Declined);
+        }
+
+        [Fact]
+        public async Task Claude_WhenTheKeyIsRefused_ItIsNotADecline()
+        {
+            var service = new FakeAiService().Answer(HttpStatusCode.Unauthorized, """{"error":{"message":"invalid x-api-key"}}""");
+
+            var ex = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.Claude, service).CompleteAsync("s", Turns));
+
+            Assert.False(ex.Declined); // a person with a bad key is not helped by smaller pieces of text
         }
 
         [Fact]

@@ -76,6 +76,9 @@ jobs:
       - name: Test the Video to GIF library
         run: dotnet test PhotoLiker.VideoToGif.Tests/PhotoLiker.VideoToGif.Tests.csproj --configuration Release
 
+      - name: Test the Computer voice library
+        run: dotnet test PhotoLiker.VoiceOver.Tests/PhotoLiker.VoiceOver.Tests.csproj --configuration Release
+
       - name: Test the Telegram Stickers library
         run: dotnet test PhotoLiker.Stickers.Tests/PhotoLiker.Stickers.Tests.csproj --configuration Release
 

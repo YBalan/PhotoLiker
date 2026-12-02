@@ -129,6 +129,22 @@ namespace PhotoLikerUI
             g.FillPolygon(play, [new PointF(7.2f, 8.1f), new PointF(9.6f, 7.4f), new PointF(8.6f, 9.6f)]);
         });
 
+        // ── Computer voice ────────────────────────────────────────────────
+        // A teal tile with the bars of a sound wave: the shape of a voice
+        public static Bitmap VoiceOver() => DrawOnBitmap(g =>
+        {
+            using var tile = new LinearGradientBrush(new RectangleF(1, 1, 14, 14), Color.FromArgb(70, 205, 190), Color.FromArgb(20, 125, 125), 90f);
+            g.FillRoundedRectangle(tile, 1, 1, 14, 14, 2f);
+
+            using var bar = new Pen(Color.White, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            float[] heights = [2.6f, 5.2f, 8.4f, 5.6f, 3.2f];
+            for (var i = 0; i < heights.Length; i++)
+            {
+                var x = 3.4f + i * 2.3f;
+                g.DrawLine(bar, x, 8f - heights[i] / 2, x, 8f + heights[i] / 2);
+            }
+        });
+
         // ── Telegram sticker ──────────────────────────────────────────────
         // A die-cut sticker: a blue face with a white border all round it, and the corner peeling off
         public static Bitmap Sticker() => DrawOnBitmap(g =>
@@ -828,6 +844,8 @@ namespace PhotoLikerUI
         public static Icon Trace => _trace ??= AppIcons.WindowIcon(AppIcons.Trace);
 
         public static Icon VideoToGif => _videoToGif ??= AppIcons.WindowIcon(AppIcons.VideoToGif);
+        private static Icon? _voiceOver;
+        public static Icon VoiceOver => _voiceOver ??= AppIcons.WindowIcon(AppIcons.VoiceOver);
 
         public static Icon Sticker => _sticker ??= AppIcons.WindowIcon(AppIcons.Sticker);
 

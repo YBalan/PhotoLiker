@@ -174,6 +174,40 @@ namespace PhotoLiker.Effects.Models
             Origin = "Qwen2.5 1.5B Instruct by Alibaba Cloud (the Qwen team), Apache 2.0, as exported to ONNX by the onnx-community repository",
         };
 
+        /// <summary>
+        /// pyannote segmentation 3.0 (MIT, Herve Bredin and the pyannote project): for every 17 milliseconds of 10 seconds of sound, which of up to three voices talk (alone or two at once), the first half of the
+        /// speaker detection of Computer voice. ONNX export of the onnx-community repository (transformers.js), at a fixed revision; 6 MB.
+        /// </summary>
+        public static ToolModel SpeakerSegmentation { get; } = new()
+        {
+            Id = "pyannote-segmentation-3.0",
+            Title = "pyannote speaker segmentation 3.0",
+            FolderName = "pyannote-segmentation-3.0",
+            File = new ModelFile(
+                "pyannote-segmentation-3.0.onnx",
+                "https://huggingface.co/onnx-community/pyannote-segmentation-3.0/resolve/733a93b6473d019a773298e08cefa686894b1854/onnx/model.onnx",
+                6),
+            Sha256 = "057ee564753071c0b09b5b611648b50ac188d50846bff5f01e9f7bbf1591ea25",
+            Origin = "pyannote segmentation 3.0 by Herve Bredin (pyannote.audio), MIT, as exported to ONNX by the onnx-community repository",
+        };
+
+        /// <summary>
+        /// WeSpeaker ResNet34 (Apache 2.0, the WeSpeaker project; trained on VoxCeleb): a vector of 256 numbers for how a voice sounds, so that the stretches of the same voice are put together (the second half of the
+        /// speaker detection of Computer voice). It is the model pyannote 3.1 itself uses. The ONNX file is the one the sherpa-onnx project publishes (a release of its repository); 26.5 MB.
+        /// </summary>
+        public static ToolModel SpeakerEmbedding { get; } = new()
+        {
+            Id = "wespeaker-resnet34-lm",
+            Title = "WeSpeaker ResNet34 speaker model",
+            FolderName = "wespeaker-resnet34-lm",
+            File = new ModelFile(
+                "wespeaker_en_voxceleb_resnet34_LM.onnx",
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/wespeaker_en_voxceleb_resnet34_LM.onnx",
+                27),
+            Sha256 = "e9848563da86f263117134dfd7ad63c92355b37de492b55e325400c9d9c39012",
+            Origin = "WeSpeaker ResNet34 (VoxCeleb) by the WeSpeaker project, Apache 2.0, as published by the sherpa-onnx project",
+        };
+
         /// <summary>The words the text corrector knows (its <c>tokenizer.json</c>), at the same revision, in the folder of <see cref="TextFixer"/>.</summary>
         public static ToolModel TextFixerTokenizer { get; } = new()
         {

@@ -13,6 +13,10 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
+## Unreleased
+
+- Added Computer voice: hears a video, AI-corrects each line beside a preview, translates and voices it, then makes the video, subtitles or a FilmCraft project.
+
 ## 4.7.17 - 2026-11-27
 
 - Fixed the STL files button registering dotnet.exe instead of PhotoLikerUI.exe when started from an editor, so .stl files did not open.

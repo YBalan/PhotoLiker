@@ -51,6 +51,20 @@ internal static class TestFfmpeg
         public void Dispose() => Ffmpeg.ExecutableOverride = _before;
     }
 
+    /// <summary>What ffmpeg says about a file (its streams, with their languages and names): the messages of <c>ffmpeg -i file</c>.</summary>
+    internal static string Describe(string file)
+    {
+        var start = new ProcessStartInfo(Path!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardInput = true };
+        foreach (var argument in new[] { "-hide_banner", "-i", file })
+            start.ArgumentList.Add(argument);
+
+        using var process = Process.Start(start)!;
+        process.StandardInput.Close();
+        var messages = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return messages;
+    }
+
     /// <summary>A one second MP4 (or one of <paramref name="seconds"/>) that says it was recorded at this time (UTC text, "2003-01-31T15:06:00Z"), made by ffmpeg; its file dates are as they come.</summary>
     internal static string MakeMp4(string folder, string name, string recordedUtc, int seconds = 1, bool sound = false)
     {

@@ -245,6 +245,66 @@ namespace PhotoLiker.Manuscripts.Tests
             Assert.Equal(1, corrector.Count); // the first was asked; the stop came before the second
         }
 
+        [Fact]
+        public void AStop_WhenTheFixerIsAskedToKeepWhatWasDone_ReturnsTheChangesOfThePiecesThatWereDone()
+        {
+            using var stop = new CancellationTokenSource();
+            var asked = 0;
+            var corrector = new Corrector(text =>
+            {
+                asked++;
+                if (asked == 2)
+                {
+                    stop.Cancel(); // the stop comes while the second piece is being corrected, and cuts it off
+                    stop.Token.ThrowIfCancellationRequested();
+                }
+
+                return text.Replace("wrng", "wrong");
+            });
+
+            var (edits, completed) = TextFixer.FixAsFarAsItGoes("a wrng one\n\nb wrng two\n\nc wrng three", corrector, null, stop.Token);
+
+            Assert.False(completed);
+            Assert.Equal([new TextEdit(2, 4, "wrong")], edits); // the first piece is kept; the second was cut off by the stop, and the third was never asked
+            Assert.Equal(2, asked);
+        }
+
+        [Fact]
+        public void ATextThatIsCorrectedToTheEnd_IsCompleted_AndFixGivesTheSameChanges()
+        {
+            var corrector = new Corrector(text => text.Replace("wrng", "wrong"));
+            const string Text = "a wrng one\n\nb wrng two";
+
+            var (edits, completed) = TextFixer.FixAsFarAsItGoes(Text, corrector);
+
+            Assert.True(completed);
+            Assert.Equal(2, edits.Count);
+            Assert.Equal(edits, TextFixer.Fix(Text, corrector));
+        }
+
+        [Fact]
+        public void AStopBeforeTheFirstPiece_IsNothingDone_AndFixStillThrowsAsItAlwaysDid()
+        {
+            using var stop = new CancellationTokenSource();
+            stop.Cancel();
+            var corrector = new Corrector(text => text);
+
+            var (edits, completed) = TextFixer.FixAsFarAsItGoes("one\n\ntwo", corrector, null, stop.Token);
+
+            Assert.False(completed);
+            Assert.Empty(edits);
+            Assert.Throws<OperationCanceledException>(() => TextFixer.Fix("one\n\ntwo", corrector, null, stop.Token));
+        }
+
+        [Fact]
+        public void ACorrectorThatIsCancelledByItself_NotByTheStop_IsNotAStopThatKeepsWhatWasDone()
+        {
+            // A service that times out raises its own cancellation: it is a failure, and is not hidden as a stop
+            var corrector = new Corrector(_ => throw new TaskCanceledException("timed out"));
+
+            Assert.Throws<TaskCanceledException>(() => TextFixer.FixAsFarAsItGoes("one\n\ntwo", corrector));
+        }
+
         private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
         {
             public void Report(T value) => report(value);
