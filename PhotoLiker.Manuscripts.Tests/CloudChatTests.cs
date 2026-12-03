@@ -294,7 +294,87 @@ namespace PhotoLiker.Manuscripts.Tests
 
             await Chat(AiVendor.Claude, service, waits: waits).CompleteAsync("s", Turns);
 
-            Assert.Equal([TimeSpan.FromSeconds(7)], waits);
+            Assert.Equal([TimeSpan.FromSeconds(8)], waits); // the seven seconds it asked for, and one more
+        }
+
+        [Fact]
+        public async Task TooManyRequests_IsWaitedForAsLongAsTheServiceSaysInItsAnswer_AndTheWindowIsTold()
+        {
+            var waits = new List<TimeSpan>();
+            var told = new List<TimeSpan>();
+            var gemini = """{"error":{"code":429,"message":"Quota exceeded. Please retry in 32.07s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"32s"}]}}""";
+            var service = new FakeAiService().Answer(HttpStatusCode.TooManyRequests, gemini).Answer(HttpStatusCode.TooManyRequests, gemini).Answer(HttpStatusCode.OK, GeminiOk);
+            var chat = Chat(AiVendor.Gemini, service, waits: waits);
+            chat.Waiting = new Told(told);
+
+            var answer = await chat.CompleteAsync("s", Turns);
+
+            Assert.Equal("Wednesday", answer);
+            Assert.Equal(3, service.Requests.Count);
+            Assert.Equal([TimeSpan.FromSeconds(33.07), TimeSpan.FromSeconds(33.07)], waits); // longer than the 15 seconds a hiccup is waited for: it used to be given up here
+            Assert.Equal(waits, told);
+        }
+
+        private sealed class Told(List<TimeSpan> list) : IProgress<TimeSpan>
+        {
+            public void Report(TimeSpan value) => list.Add(value);
+        }
+
+        [Fact]
+        public async Task TooManyRequests_WithNoTimeNamed_IsWaitedForLongerEachTime_AndGivenUpAfterEightWaits()
+        {
+            var waits = new List<TimeSpan>();
+            var service = new FakeAiService();
+            for (var i = 0; i < 9; i++)
+                service.Answer(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""");
+
+            var ex = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.OpenAI, service, waits: waits).CompleteAsync("s", Turns));
+
+            Assert.Equal(9, service.Requests.Count);
+            Assert.Equal([5.0, 10.0, 20.0, 40.0, 60.0, 60.0, 60.0, 60.0], waits.Select(w => w.TotalSeconds));
+            Assert.Contains("429", ex.Message);
+            Assert.Contains("slow down", ex.Message);
+        }
+
+        [Fact]
+        public async Task AKeyWithNoQuotaLeft_IsNotWaitedFor()
+        {
+            var waits = new List<TimeSpan>();
+            var service = new FakeAiService().Answer(HttpStatusCode.TooManyRequests, """{"error":{"message":"You exceeded your current quota.","type":"insufficient_quota","code":"insufficient_quota"}}""");
+
+            var ex = await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.OpenAI, service, waits: waits).CompleteAsync("s", Turns));
+
+            Assert.Contains("current quota", ex.Message);
+            Assert.Empty(waits);
+            Assert.Single(service.Requests);
+        }
+
+        [Fact]
+        public async Task TryingAKey_WaitsForTooManyRequestsTwiceAtMost()
+        {
+            var waits = new List<TimeSpan>();
+            var service = new FakeAiService();
+            for (var i = 0; i < 5; i++)
+                service.Answer(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""");
+
+            await Assert.ThrowsAsync<AiServiceException>(() => Chat(AiVendor.OpenAI, service, waits: waits).ListModelsAsync());
+
+            Assert.Equal(3, service.Requests.Count);
+            Assert.Equal(2, waits.Count);
+        }
+
+        [Fact]
+        public async Task StoppingWhileTheProgramWaitsForTooManyRequests_StopsAtOnce()
+        {
+            using var stop = new CancellationTokenSource();
+            var service = new FakeAiService().Answer(HttpStatusCode.TooManyRequests, """{"error":{"message":"slow down"}}""");
+            var chat = new CloudChat(AiVendor.OpenAI, Key, "some-model", new HttpClient(service), (_, cancel) =>
+            {
+                stop.Cancel(); // the person presses Stop while the program waits
+                return Task.Delay(Timeout.Infinite, cancel);
+            });
+
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => chat.CompleteAsync("s", Turns, stop.Token));
         }
 
         [Fact]

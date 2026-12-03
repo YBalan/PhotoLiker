@@ -737,10 +737,11 @@ namespace PhotoLikerUI
 
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
             SpeakersPanel.AutoSize = true;
-            SpeakersPanel.ColumnCount = 3;
+            SpeakersPanel.ColumnCount = 4;
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+            SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36)); // the button that plays an example of the voice
             SpeakersPanel.Dock = DockStyle.Top;
             scroll.Controls.Add(SpeakersPanel);
             group.Controls.Add(scroll, 0, 1);

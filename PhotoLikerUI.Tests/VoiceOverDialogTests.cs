@@ -3931,6 +3931,260 @@ public sealed class VoiceOverDialogTests : IDisposable
         }, seconds: 120);
     }
 
+    // ── An example of a voice, and a service that says "too many requests" ───────
+
+    [Fact]
+    public void BesideTheVoiceOfEachSpeaker_APlayButtonSaysTheFirstWordsOfTheSpeaker_AndPressedAgainItStops()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var played = new List<Pcm>();
+            dialog.PlayOverride = played.Add;
+
+            // One button for each speaker, in the column after the voice, with a tip
+            var buttons = new[] { dialog.SampleButtonOf(0)!, dialog.SampleButtonOf(1)! };
+            Assert.All(buttons, b => Assert.True(b.Enabled));
+            var voice0 = Ui.Controls<ComboBox>(dialog.SpeakersPanel).First(c => c.Name == "SpeakerVoice0");
+            Assert.Equal(3, dialog.SpeakersPanel.GetColumn(buttons[0]));
+            Assert.Equal(dialog.SpeakersPanel.GetRow(voice0), dialog.SpeakersPanel.GetRow(buttons[0]));
+            Assert.True(buttons[0].Left >= voice0.Right);
+            Assert.Equal(PlayGlyphOf(buttons[0]), buttons[0].Text);
+
+            Assert.True(await dialog.SampleAsync(0), dialog.StatusText);
+
+            // The voice of the first speaker said what that speaker says first, and it is what is played
+            Assert.Equal(["low: Привіт, це Лена."], doubles.Voices.Said);
+            var sound = Assert.Single(played);
+            Assert.Equal(24000, sound.SampleRate);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusSamplePlayingFormat, "Low"), dialog.StatusText);
+            Assert.Equal(0, dialog.SamplePlaying);
+            Assert.NotEqual(PlayGlyphOf(buttons[0]), buttons[0].Text); // a square while it plays
+
+            // The same button again: it stops
+            Assert.False(await dialog.SampleAsync(0));
+            Assert.Equal(-1, dialog.SamplePlaying);
+            Assert.Equal(PlayGlyphOf(buttons[0]), buttons[0].Text);
+            Assert.Single(played);
+
+            // And again, later: the example that was made is played at once, not made again (a service on the Internet charges for it)
+            Assert.True(await dialog.SampleAsync(0));
+            Assert.Equal(2, played.Count);
+            Assert.Single(doubles.Voices.Said);
+            dialog.StopSound();
+
+            // The other speaker has the other voice and says what it says
+            Assert.True(await dialog.SampleAsync(1));
+            Assert.Equal("high: Добрий день.", doubles.Voices.Said[1]);
+        }, seconds: 180);
+    }
+
+    private static string PlayGlyphOf(Button _) => ((char)0x25B6).ToString();
+
+    [Fact]
+    public void TheExample_IsSaidByTheVoiceThatWasPicked_InTheTranslation_AndNothingIsLeftBehind()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.PlayOverride = _ => { };
+            Ui.Controls<ComboBox>(dialog.SpeakersPanel).First(c => c.Name == "SpeakerVoice0").SelectedIndex = 2; // the second voice of the engine: "high"
+            dialog.Script!.Lines[0].Spoken = "Hello, this is Lena.";
+
+            Assert.True(await dialog.SampleAsync(0), dialog.StatusText);
+
+            Assert.Equal(["high: Hello, this is Lena."], doubles.Voices.Said);
+            Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), "PhotoLikerSample_*")); // the file of the example is not kept
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ThePlayButtonsOfTheVoices_AreLockedWhenThereIsNoVoice()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env(voices: new StandInVoices(noVoices: true));
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.Equal(2, dialog.SpeakersPanel.Controls.OfType<Button>().Count());
+            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.False(b.Enabled)); // no voice: nothing to hear
+            Assert.False(await dialog.SampleAsync(0)); // pressed all the same: it says so, and nothing happens
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoVoicesFormat, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    // A WAV of a third of a second (a tone), as the voice of a service answers
+    private static byte[] ServiceWav()
+    {
+        var wav = new MemoryStream();
+        WavFile.Write(wav, [.. Enumerable.Range(0, 8000).Select(i => 0.4f * (float)Math.Sin(2 * Math.PI * 220 * i / 24000.0))], 24000);
+        return wav.ToArray();
+    }
+
+    private static HttpResponseMessage TooManyRequests(int seconds) => new(HttpStatusCode.TooManyRequests)
+    {
+        Content = new StringContent("""{"error":{"message":"Rate limit reached"}}""", System.Text.Encoding.UTF8, "application/json"),
+        Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds)) },
+    };
+
+    [Fact]
+    public void AVoiceOfAService_ThatSaysTooManyRequests_IsWaitedFor_TheWindowSaysSo_AndTheLinesAreSaidInTheEnd()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var told = new List<string>();
+        var buttonsEnabled = new List<bool>();
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(TooManyRequests(1))) // the first line: asked to come back in a second
+            .Answer((_, _) =>
+            {
+                told.Add(window!.StatusText); // what the window says while the program waits
+                buttonsEnabled.AddRange(window.SpeakersPanel.Controls.OfType<Button>().Select(b => b.Enabled)); // the examples of the voices wait for the step to end
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) });
+            })
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) }));
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            Assert.Equal(3, internet.Requests.Count); // the first line twice, the second once
+            Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told)); // the second it asked for, and one more
+            Assert.Equal(2, buttonsEnabled.Count);
+            Assert.All(buttonsEnabled, enabled => Assert.False(enabled));
+            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.True(b.Enabled)); // and are there again when it has ended
+            Assert.True(File.Exists(dialog.Work!.VoicePath)); // the voice track is there
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheExampleOfAVoiceOfAService_IsMadeWithItsKey_AndStopAtTheWaitEndsIt()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) }))
+            .Answer((_, _) => Task.FromResult(TooManyRequests(60)));
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.PlayOverride = _ => { };
+
+            Assert.True(await dialog.SampleAsync(0), dialog.StatusText); // a short request, with the key of the service
+            var (address, body) = Assert.Single(internet.Requests);
+            Assert.Equal(CloudSpeechEngine.OpenAiSpeech, address.ToString());
+            Assert.Equal("Привіт, це Лена.", System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("input").GetString());
+            Assert.DoesNotContain("sk-test-openai", body);
+            dialog.StopSound();
+
+            // The second speaker's voice is asked to wait a minute: the person presses Stop and the window is free again
+            var sampling = dialog.SampleAsync(1);
+            Assert.True(await Ui.Until(() => dialog.StatusText == string.Format(VoiceOverStrings.StatusServiceBusyFormat, 61), 20000), dialog.StatusText);
+            Assert.True(dialog.IsRunning);
+            dialog.StopButton.PerformClick();
+            Assert.False(await sampling);
+
+            Assert.False(dialog.IsRunning);
+            Assert.Equal(VoiceOverStrings.StatusStopped, dialog.StatusText);
+            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.True(b.Enabled));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Translate_WithAServiceThatSaysTooManyRequests_WaitsAsLongAsItAsks_SaysSo_AndTranslatesInTheEnd()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var told = new List<string>();
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(TooManyRequests(1))) // asked to come back in a second
+            .Answer((_, _) =>
+            {
+                told.Add(window!.StatusText); // what the window says while the program waited
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"content":[{"type":"text","text":"[{\"id\":0,\"text\":\"Hello, this is Lena.\"},{\"id\":1,\"text\":\"Good day.\"}]"}],"stop_reason":"end_turn"}""", System.Text.Encoding.UTF8, "application/json") });
+            });
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.Claude, "sk-test-claude", "claude-test");
+        environment.Ai.Engine = AiVendor.Claude;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", TargetLanguage = "en" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(await dialog.TranslateAsync(), dialog.StatusText);
+
+            Assert.Equal(2, internet.Requests.Count); // the same group of lines, asked again
+            Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told));
+            Assert.Equal(["Hello, this is Lena.", "Good day."], dialog.Script!.Lines.Select(l => l.Spoken));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheAiButton_WithAServiceThatSaysTooManyRequests_WaitsAsLongAsItAsks_AlsoFromTheThreadOfTheCorrector()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var told = new List<string>();
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(TooManyRequests(1)))
+            .Answer((_, _) =>
+            {
+                told.Add(window!.StatusText);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"Привіт, це Олена.\\nДобрий день.\"},\"finish_reason\":\"stop\"}]}", System.Text.Encoding.UTF8, "application/json") });
+            });
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        environment.Ai.Engine = AiVendor.OpenAI;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", Glossary = "Olena = Lena", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(await dialog.FixAllAsync(), dialog.StatusText);
+
+            Assert.Equal(2, internet.Requests.Count);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told));
+            Assert.Equal(["Привіт, це Олена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+        }, seconds: 180);
+    }
+
     // ── Opening the project in FilmCraft ────────────────────────────────────────
 
     [Fact]

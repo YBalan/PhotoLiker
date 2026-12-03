@@ -84,6 +84,7 @@ namespace PhotoLikerUI
         public static string HintSpeakerName => T();
         public static string VoiceAuto => T();
         public static string HintSpeakerVoice => T();
+        public static string HintSpeakerSample => T();
         public static string NoVoices => T();
         public static string NoSpeakersYet => T();
         public static string GroupCorrections => T();
@@ -201,6 +202,9 @@ namespace PhotoLikerUI
         public static string StatusNoVoicesFormat => T();
         public static string StatusNoKeyFormat => T();
         public static string StatusVoicingFormat => T();
+        public static string StatusServiceBusyFormat => T();
+        public static string StatusSamplingFormat => T();
+        public static string StatusSamplePlayingFormat => T();
         public static string StatusTrack => T();
         public static string StatusVoicedFormat => T();
         public static string StatusVoicedOtherNameFormat => T();

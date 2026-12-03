@@ -261,10 +261,56 @@ public class CloudHearingTests
         var calls = 0;
         var handler = new StubHandler(_ => calls++ == 0 ? Json((HttpStatusCode)429, "{\"error\":{\"message\":\"slow down\"}}") : Json(HttpStatusCode.OK, Answer("Hi.", "english", ("Hi", 0, 0.4))));
 
-        var transcript = await Recognizer(handler).TranscribeAsync(Sound(folder, 2), "en", null, 4, null, CancellationToken.None);
+        var recognizer = Recognizer(handler);
+        var waits = new List<double>();
+        recognizer.Delay = (time, _) =>
+        {
+            waits.Add(time.TotalSeconds);
+            return Task.CompletedTask;
+        };
+        var told = new List<double>();
+        recognizer.Waiting = new SyncProgress(told.Add);
+
+        var transcript = await recognizer.TranscribeAsync(Sound(folder, 2), "en", null, 4, null, CancellationToken.None);
 
         Assert.Equal(2, handler.Requests.Count);
         Assert.Equal(["Hi."], transcript.Words.Select(w => w.Text));
+        Assert.Equal([5.0], waits); // no time was named: five seconds, and longer each time
+        Assert.Equal(waits, told); // the window is told
+    }
+
+    [Fact]
+    public async Task A_service_that_says_when_to_come_back_is_waited_for_that_long_and_a_key_with_no_quota_is_a_failure_at_once()
+    {
+        if (RealFfmpeg.Path is null)
+            return;
+
+        using var folder = new TempFolder();
+        var calls = 0;
+        var handler = new StubHandler(_ => calls++ == 0
+            ? new HttpResponseMessage((HttpStatusCode)429) { Content = new StringContent("{}", Encoding.UTF8, "application/json"), Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(20)) } }
+            : Json(HttpStatusCode.OK, Answer("Hi.", "english", ("Hi", 0, 0.4))));
+        var recognizer = Recognizer(handler);
+        var waits = new List<double>();
+        recognizer.Delay = (time, _) =>
+        {
+            waits.Add(time.TotalSeconds);
+            return Task.CompletedTask;
+        };
+
+        await recognizer.TranscribeAsync(Sound(folder, 2), "en", null, 4, null, CancellationToken.None);
+
+        Assert.Equal([21.0], waits);
+
+        var noQuota = new StubHandler(_ => Json((HttpStatusCode)429, "{\"error\":{\"message\":\"You exceeded your current quota\",\"code\":\"insufficient_quota\"}}"));
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => Recognizer(noQuota).TranscribeAsync(Sound(folder, 2), "en", null, 4, null, CancellationToken.None));
+        Assert.Contains("429", failure.Message);
+        Assert.Single(noQuota.Requests);
+    }
+
+    private sealed class SyncProgress(Action<double> report) : IProgress<TimeSpan>
+    {
+        public void Report(TimeSpan value) => report(value.TotalSeconds);
     }
 
     [Fact]

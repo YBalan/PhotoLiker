@@ -26,8 +26,6 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The bit rate of the MP3 that is sent (speech at 16 kHz: all that the service hears is kept).</summary>
         internal const int Kbps = 48;
 
-        private const int Attempts = 3;
-
         /// <summary>The key of the person, for the request of the service only.</summary>
         protected string ApiKey => apiKey;
 
@@ -132,14 +130,22 @@ namespace PhotoLiker.VoiceOver
             return (best + window / 2.0) / sampleRate;
         }
 
+        /// <summary>Told, each time the service says "too many requests", how long the program waits before it asks again (the window shows it, so that a long wait is not taken for a hang).</summary>
+        public IProgress<TimeSpan>? Waiting { get; set; }
+
+        /// <summary>How the program waits (a test does not).</summary>
+        internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
+
         /// <summary>
-        /// Sends a request and gives the answer of the service whatever it is: a service that is busy or has a hiccup (and a connection that fails) is asked again, up to three times; any other answer is the answer.
-        /// A service that cannot be reached, or does not answer in five minutes, is a failure of the hearing.
+        /// Sends a request and gives the answer of the service whatever it is: a service that is busy (it says "too many requests": waited for as long as it asks, up to eight times) or has a hiccup (and a connection
+        /// that fails) is asked again, up to three times; any other answer is the answer. A service that cannot be reached, or does not answer in five minutes, is a failure of the hearing.
         /// </summary>
         protected async Task<(HttpStatusCode Status, string Reason, string Body)> PostAsync(Func<HttpRequestMessage> request, CancellationToken cancellationToken)
         {
-            for (var attempt = 1; ; attempt++)
+            int hiccups = 0, crowded = 0;
+            while (true)
             {
+                TimeSpan wait;
                 try
                 {
                     using var message = request();
@@ -147,22 +153,42 @@ namespace PhotoLiker.VoiceOver
                     timeout.CancelAfter(TimeSpan.FromMinutes(5));
                     using var response = await http.SendAsync(message, timeout.Token).ConfigureAwait(false);
                     var body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
-                    var busy = response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError;
-                    if (response.IsSuccessStatusCode || !busy || attempt >= Attempts)
-                        return (response.StatusCode, response.ReasonPhrase ?? string.Empty, body);
+                    var answer = (response.StatusCode, response.ReasonPhrase ?? string.Empty, body);
+                    if (response.IsSuccessStatusCode)
+                        return answer;
+
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                    {
+                        if (crowded >= BusyService.MaxWaits || BusyService.WaitFor(response, body, crowded) is not { } busy)
+                            return answer;
+
+                        crowded++;
+                        wait = busy;
+                        Waiting?.Report(wait);
+                    }
+                    else if (response.StatusCode is HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError && ++hiccups < 3)
+                    {
+                        wait = TimeSpan.FromSeconds(hiccups);
+                    }
+                    else
+                    {
+                        return answer;
+                    }
                 }
                 catch (HttpRequestException ex)
                 {
-                    if (attempt >= Attempts)
+                    if (++hiccups >= 3)
                         throw new VoiceOverException("The transcription service could not be reached: " + Scrub(ex.Message), VoiceOverFailure.AnalysisFailed, ex);
+                    wait = TimeSpan.FromSeconds(hiccups);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    if (attempt >= Attempts)
+                    if (++hiccups >= 3)
                         throw new VoiceOverException("The transcription service did not answer in time.", VoiceOverFailure.AnalysisFailed);
+                    wait = TimeSpan.FromSeconds(hiccups);
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken).ConfigureAwait(false);
+                await Delay(wait, cancellationToken).ConfigureAwait(false);
             }
         }
 

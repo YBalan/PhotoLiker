@@ -94,6 +94,12 @@ namespace PhotoLikerUI
         {
             _playingRow = row;
             SetPlayGlyph(row, StopGlyph);
+            PlaySound(sound);
+        }
+
+        // Plays a sound (a line, or the example of a voice) and starts the timer that says when it is over
+        private void PlaySound(Pcm sound)
+        {
             if (PlayOverride is { } standIn)
             {
                 standIn(sound);
@@ -134,6 +140,13 @@ namespace PhotoLikerUI
                 var row = _playingRow;
                 _playingRow = -1;
                 SetPlayGlyph(row, PlayGlyph);
+            }
+
+            if (_sampleButton is { } button)
+            {
+                _sampleButton = null;
+                if (!button.IsDisposed)
+                    button.Text = PlayGlyph;
             }
         }
 

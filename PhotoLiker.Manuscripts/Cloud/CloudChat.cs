@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.Manuscripts.Cloud
 {
@@ -38,7 +39,8 @@ namespace PhotoLiker.Manuscripts.Cloud
     /// A conversation with an AI service over the Internet, one request and one answer at a time: a system text, the turns of the chat so far, and what comes back is the text the AI wrote. The three
     /// services have three ways to ask (OpenAI: Chat Completions; Gemini: generateContent; Claude: Messages); this class is the only place that knows them, and what is asked is the same for all.
     /// Only the addresses of the services are ever called (the key is not sent anywhere else), the key goes in a header and not in the address, and nothing is logged. A request that fails
-    /// because the service is busy is tried again, twice, after a wait it asks for or a short one.
+    /// because the service has a hiccup is tried again, twice, after a wait it asks for or a short one; one that is told "too many requests" (a key allows only so many a minute) is waited for as long as
+    /// the service asks, up to eight times (see <see cref="BusyService"/>).
     /// </summary>
     public sealed class CloudChat
     {
@@ -89,6 +91,9 @@ namespace PhotoLiker.Manuscripts.Cloud
         /// <summary>How long one request may take: <see cref="RequestTimeout"/> (a test makes it short).</summary>
         internal TimeSpan Timeout { get; init; } = RequestTimeout;
 
+        /// <summary>Told, each time the service says "too many requests", how long the program waits before it asks again (a window shows it, so that a long wait is not taken for a hang).</summary>
+        public IProgress<TimeSpan>? Waiting { get; set; }
+
         private string ServiceName => AiVendors.Name(_vendor);
 
         // ── Asking ──────────────────────────────────────────────────────────
@@ -109,7 +114,7 @@ namespace PhotoLiker.Manuscripts.Cloud
         /// <exception cref="AiServiceException">The service did not give a list (the key is not accepted, or the key can not list models).</exception>
         public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancel = default)
         {
-            var body = await SendAsync(ListRequest, cancel).ConfigureAwait(false);
+            var body = await SendAsync(ListRequest, cancel, maxWaits: 2).ConfigureAwait(false); // trying a key is not a job to wait minutes for
             return Read(body, ReadModels);
         }
 
@@ -219,9 +224,10 @@ namespace PhotoLiker.Manuscripts.Cloud
 
         // ── Sending, and trying again ───────────────────────────────────────
 
-        private async Task<string> SendAsync(Func<HttpRequestMessage> build, CancellationToken cancel)
+        private async Task<string> SendAsync(Func<HttpRequestMessage> build, CancellationToken cancel, int maxWaits = BusyService.MaxWaits)
         {
-            for (var attempt = 1; ; attempt++)
+            int hiccups = 0, crowded = 0;
+            while (true)
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
                 timeout.CancelAfter(Timeout);
@@ -229,12 +235,14 @@ namespace PhotoLiker.Manuscripts.Cloud
                 HttpStatusCode status;
                 string body;
                 TimeSpan? asked;
+                System.Net.Http.Headers.RetryConditionHeaderValue? retryAfter;
                 try
                 {
                     using var request = build();
                     using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseContentRead, timeout.Token).ConfigureAwait(false);
                     status = response.StatusCode;
-                    asked = response.Headers.RetryAfter is { } after ? after.Delta ?? (after.Date - DateTimeOffset.UtcNow) : null;
+                    retryAfter = response.Headers.RetryAfter;
+                    asked = retryAfter is { } after ? after.Delta ?? (after.Date - DateTimeOffset.UtcNow) : null;
                     body = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
@@ -249,8 +257,22 @@ namespace PhotoLiker.Manuscripts.Cloud
                 if ((int)status is >= 200 and < 300)
                     return body;
 
-                var wait = asked is { } given && given > TimeSpan.Zero ? given : TimeSpan.FromSeconds(attempt == 1 ? 2 : 6);
-                if (IsBusy(status) && attempt < MaximumAttempts && wait <= LongestWait)
+                // Too many requests for a minute (a long translation is a request for every few lines): the service says when to come back, and the text waits for that, as often as it takes,
+                // unless the key has no quota left at all (the credit is used up, the day's requests are) or the service wants more than two minutes
+                if ((int)status == 429)
+                {
+                    if (crowded >= maxWaits || BusyService.WaitFor(retryAfter, body, crowded) is not { } busy)
+                        throw new AiServiceException(Failure(status, body), status);
+
+                    crowded++;
+                    Waiting?.Report(busy);
+                    await _wait(busy, cancel).ConfigureAwait(false);
+                    continue;
+                }
+
+                // The service has a hiccup: asked again, twice, after a short wait (or the one it asks for, when that is not long)
+                var wait = asked is { } given && given > TimeSpan.Zero ? given : TimeSpan.FromSeconds(hiccups == 0 ? 2 : 6);
+                if (IsBusy(status) && ++hiccups < MaximumAttempts && wait <= LongestWait)
                 {
                     await _wait(wait, cancel).ConfigureAwait(false);
                     continue;

@@ -213,6 +213,8 @@ namespace PhotoLikerUI
             DoAllButton.Enabled = idle && haveVideo;
             StopButton.Enabled = !idle;
             ScriptGrid.ReadOnly = !idle;
+            foreach (var sample in SpeakersPanel.Controls.OfType<Button>())
+                sample.Enabled = idle && _voices.Count > 0;
 
             // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the time, the speaker and the button are not texts to edit
             if (idle)
@@ -581,7 +583,7 @@ namespace PhotoLikerUI
                 {
                     SpeakersPanel.RowCount = 1;
                     SpeakersPanel.Controls.Add(new Label { Text = VoiceOverStrings.NoSpeakersYet, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 0) }, 0, 0);
-                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 3);
+                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 4);
                     return;
                 }
 
@@ -619,9 +621,27 @@ namespace PhotoLikerUI
                     };
                     _toolTip.SetToolTip(voice, VoiceOverStrings.HintSpeakerVoice);
 
+                    // Beside the voice: a button that says an example with it
+                    var sample = new Button
+                    {
+                        Text = PlayGlyph,
+                        Name = $"SpeakerSample{speaker.Number}",
+                        Dock = DockStyle.Fill,
+                        Margin = new Padding(4, 2, 0, 2),
+                        Enabled = !IsRunning && _voices.Count > 0,
+                        FlatStyle = _dark ? FlatStyle.Flat : FlatStyle.Standard,
+                        BackColor = _dark ? ThemeManager.DarkBackAlt : SystemColors.Control,
+                        ForeColor = _dark ? ThemeManager.DarkFore : SystemColors.ControlText,
+                    };
+                    if (_dark)
+                        sample.FlatAppearance.BorderColor = ThemeManager.DarkBorder;
+                    sample.Click += async (_, _) => await SampleAsync(captured.Number);
+                    _toolTip.SetToolTip(sample, VoiceOverStrings.HintSpeakerSample);
+
                     SpeakersPanel.Controls.Add(label, 0, row);
                     SpeakersPanel.Controls.Add(name, 1, row);
                     SpeakersPanel.Controls.Add(voice, 2, row);
+                    SpeakersPanel.Controls.Add(sample, 3, row);
                     row++;
                 }
             }
@@ -1184,7 +1204,7 @@ namespace PhotoLikerUI
             Transcript transcript;
             if (cloud)
                 SetStatus(string.Format(VoiceOverStrings.StatusHearingCloudFormat, vendorName));
-            using (var recognizer = cloud ? CloudRecognizer(vendor, account!.ApiKey) : await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
+            using (var recognizer = cloud ? CloudRecognizer(vendor, account!.ApiKey, BusyProgress()) : await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
                 transcript = await work.TranscribeAsync(recognizer, settings.SourceLanguage, glossary, _env.Threads, Fraction(VoiceOverStrings.StatusHearingFormat), token);
 
             IReadOnlyList<SpeakerTurn> turns;
@@ -1198,12 +1218,14 @@ namespace PhotoLikerUI
         }
 
         // The transcription of OpenAI or of Gemini with the key of the person; the language it says it heard ("ukrainian") is given as the code of this program ("uk")
-        private IWordRecognizer CloudRecognizer(AiVendor vendor, string apiKey)
+        private IWordRecognizer CloudRecognizer(AiVendor vendor, string apiKey, IProgress<TimeSpan> busy)
         {
             string? CodeOf(string name) => SpeechLanguages.All.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Code;
-            return vendor == AiVendor.Gemini
+            CloudWordRecognizer recognizer = vendor == AiVendor.Gemini
                 ? new GeminiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf)
                 : new OpenAiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf);
+            recognizer.Waiting = busy; // a service that says "too many requests" is waited for, and the window says so
+            return recognizer;
         }
 
         /// <summary>Step 5: the lines in the language the voice speaks (all of them, or only the line at <paramref name="onlyLine"/>).</summary>
@@ -1257,7 +1279,7 @@ namespace PhotoLikerUI
             if (_env.Ai.Active is not { } account)
                 return null;
 
-            var chat = new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient);
+            var chat = new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient) { Waiting = BusyProgress() }; // "too many requests" is waited for, and the window says so
             return async (system, user, token) =>
             {
                 try
@@ -1299,6 +1321,8 @@ namespace PhotoLikerUI
                 SetStatus(string.Format(VoiceOverStrings.StatusVoicingFormat, Math.Min(count, (int)(fraction * count) + 1), count));
             });
             work.StoreAs = settings.AudioFormat; // the replicas and the voice track are kept as the audio file setting says
+            if (engine is CloudSpeechEngine cloud)
+                cloud.Waiting = BusyProgress(); // a service that says "too many requests" is waited for, and the window says so
             var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token);
 
             SetStatus(VoiceOverStrings.StatusTrack);

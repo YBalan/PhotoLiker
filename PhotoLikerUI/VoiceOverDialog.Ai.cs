@@ -268,7 +268,7 @@ namespace PhotoLikerUI
                 return _corrector = new StandInCorrector(standIn, code);
 
             if (account is not null)
-                return _corrector = new CloudCorrector(new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient), prompt);
+                return _corrector = new CloudCorrector(new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient) { Waiting = BusyProgress() }, prompt);
 
             var folder = _env.ModelsFolder;
             return _corrector = new LlmCorrector(ToolModels.TextFixer.PathIn(folder), ToolModels.TextFixerTokenizer.PathIn(folder), prompt);
