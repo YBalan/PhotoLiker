@@ -232,7 +232,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     }
 
     private (VoiceOverEnvironment Environment, Doubles Doubles) Env(Func<string, string, CancellationToken, Task<string>>? chat = null, IReadOnlyList<string>? people = null, bool declineModels = false, StandInVoices? voices = null, Func<IReadOnlyList<VoiceInfo>, Task<bool>>? piper = null,
-        Func<Task<bool>>? fixModel = null, Func<Task<bool>>? videoEngine = null, HttpMessageHandler? cloud = null)
+        Func<Task<bool>>? fixModel = null, Func<Task<bool>>? videoEngine = null, HttpMessageHandler? cloud = null, Func<Task<string?>>? speechModel = null)
     {
         var doubles = new Doubles(new StandInRecognizer(), new StandInDiarizer(), voices ?? new StandInVoices(), new StandInFilmCraft());
         var environment = new VoiceOverEnvironment
@@ -244,7 +244,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             ModelsFolder = _folder.File("models"),
             Ai = AiServiceSettings.Load(_folder.File("ai.json"), new MaskingProtector()),
             Ffmpeg = TestFfmpeg.Path,
-            EnsureSpeechModel = () => Task.FromResult<string?>(declineModels ? null : "whisper.bin"),
+            EnsureSpeechModel = speechModel ?? (() => Task.FromResult<string?>(declineModels ? null : "whisper.bin")),
             EnsureSpeakerModels = () => Task.FromResult<(string, string)?>(declineModels ? null : ("segmentation.onnx", "embedding.onnx")),
             EnsurePiper = piper,
             NewRecognizer = _ => doubles.Recognizer,
@@ -1536,7 +1536,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             }
 
             // And the two boxes of what the results are made as (each is in a field of its own, in a row of the group)
-            foreach (var box in new[] { dialog.VideoCodecCombo, dialog.AudioFormatCombo })
+            foreach (var box in new[] { dialog.VideoCodecCombo, dialog.AudioFormatCombo, dialog.HearWithCombo })
             {
                 var field = box.Parent!;
                 Assert.True(field.Right <= field.Parent!.Parent!.ClientSize.Width, $"the field of '{box.SelectedItem}' ends at {field.Right}, the column is {field.Parent.Parent.ClientSize.Width} wide");
@@ -3705,6 +3705,230 @@ public sealed class VoiceOverDialogTests : IDisposable
             Application.DoEvents();
             Assert.InRange(LinesOfInk(dialog, box), 2, 3);
         }, seconds: 180);
+    }
+
+    // ── Hearing the words with the key of OpenAI or of Gemini ───────────────────
+
+    // What OpenAI's transcription answers for the talk of the stand-in model (the same words, with the time of each, and their punctuation only in the text)
+    private const string OpenAiHeard = """{"task":"transcribe","language":"ukrainian","duration":2.0,"text":"Привіт, це Лена. Добрий день.","words":[{"word":"Привіт","start":0.1,"end":0.4},{"word":"це","start":0.45,"end":0.6},{"word":"Лена","start":0.65,"end":1.0},{"word":"Добрий","start":1.2,"end":1.5},{"word":"день","start":1.55,"end":1.9}]}""";
+
+    // What Gemini's transcription answers for the same talk: the words with the time of each as notes of the text, and the language it heard
+    private const string GeminiHeard = """{"id":"v1_x","status":"completed","steps":[{"id":"step_001","type":"model_output","content":[{"type":"text","text":"Привіт, це Лена. Добрий день.","language_code":"uk-UA","annotations":[{"type":"word_info","text":"Привіт","start_offset":"0.100s","end_offset":"0.400s"},{"type":"word_info","text":"це","start_offset":"0.450s","end_offset":"0.600s"},{"type":"word_info","text":"Лена","start_offset":"0.650s","end_offset":"1.000s"},{"type":"word_info","text":"Добрий","start_offset":"1.200s","end_offset":"1.500s"},{"type":"word_info","text":"день","start_offset":"1.550s","end_offset":"1.900s"}]}]}]}""";
+
+    [Fact]
+    public void TheHearWithChoice_IsOnTheHeadingOfStepOne_StartsOnThisComputer_AndIsKeptBetweenTwoUses()
+    {
+        var (environment, _) = Env();
+        Assert.False(File.Exists(SettingsFile));
+
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            Assert.Equal(["This computer", "OpenAI (needs a key)", "Gemini (needs a key)"], dialog.HearWithCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.Equal("This computer", dialog.HearWithCombo.SelectedItem!.ToString()); // nothing leaves the computer unless the person says so
+            Assert.True(dialog.HearWithCombo.Enabled);
+
+            // On the row of the heading "1. Hear the video", with its word before it, over the language box
+            var heading = dialog.HearWithCombo.Parent!.Parent!;
+            Assert.Equal(VoiceOverStrings.GroupHear, heading.Controls.OfType<Label>().Single().Text);
+            Assert.Equal(VoiceOverStrings.LabelHearWith, ((Label)dialog.HearWithCombo.Parent!.Controls[0]).Text);
+            Assert.True(heading.Controls.OfType<Label>().Single().Right <= dialog.HearWithCombo.Parent.Left);
+            Assert.True(dialog.HearWithCombo.PointToScreen(Point.Empty).Y + dialog.HearWithCombo.Height <= dialog.LanguageCombo.PointToScreen(Point.Empty).Y);
+            var group = heading.Parent!; // inside the group (the column of the steps does not grow to hold it)
+            Assert.True(dialog.HearWithCombo.PointToScreen(new Point(dialog.HearWithCombo.Width, 0)).X <= group.PointToScreen(new Point(group.Width, 0)).X);
+
+            dialog.HearWithCombo.SelectedIndex = 2;
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        Assert.Equal(HearingService.Gemini, VoiceOverSettings.Load(SettingsFile).HearWith);
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.Equal("Gemini (needs a key)", dialog.HearWithCombo.SelectedItem!.ToString());
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public void Hear_WithOpenAi_SendsTheSoundToTheService_WithTheKeyInTheHeader_AndMakesTheSameScript_WithNoWhisperModelAskedFor()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, OpenAiHeard);
+        var modelAsked = 0;
+        var (environment, doubles) = Env(cloud: internet, speechModel: () =>
+        {
+            modelAsked++;
+            return Task.FromResult<string?>("whisper.bin");
+        });
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.OpenAi, SourceLanguage = "auto" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.True(await dialog.ListenAsync(), dialog.StatusText);
+
+            var (address, body) = Assert.Single(internet.Requests);
+            Assert.Equal(OpenAiWordRecognizer.Address, address.ToString());
+            Assert.Contains("whisper-1", body);
+            Assert.DoesNotContain("sk-test-openai", body); // the key is in the header
+            Assert.Equal(0, doubles.Recognizer.Calls); // the model on this computer was not used
+            Assert.Equal(0, modelAsked); // and was not asked for (or downloaded)
+
+            // The words with their punctuation and the language as the program writes it: the script is the one the local model makes
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal("uk", dialog.Script.Language);
+            Assert.Equal(2, dialog.Script.Speakers.Count); // who speaks when is told on this computer
+            Assert.Equal(string.Format(VoiceOverStrings.StatusHeardFormat, 2, 2, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Hear_WithOpenAiAndNoKey_SaysSoAndSendsNothing()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet();
+        var (environment, doubles) = Env(cloud: internet);
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.OpenAi }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoKeyFormat, "OpenAI"), dialog.StatusText);
+            Assert.Empty(internet.Requests);
+            Assert.Equal(0, doubles.Recognizer.Calls);
+            Assert.True(dialog.ListenButton.Enabled); // the person can give a key and press it again
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void Hear_WithOpenAiThatRefusesTheKey_TellsWhatTheServiceSaid_WithoutTheKey_AndNothingIsHeard()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.Unauthorized, """{"error":{"message":"Incorrect API key provided: sk-test-openai."}}""");
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.OpenAi }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Contains("401", dialog.StatusText);
+            Assert.Contains("Incorrect API key", dialog.StatusText);
+            Assert.DoesNotContain("sk-test-openai", dialog.StatusText);
+            Assert.Null(dialog.Script);
+            Assert.Single(internet.Requests);
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void Hear_WithGemini_SendsTheSoundInTheRequest_WithTheGeminiKeyInTheHeader_AndMakesTheSameScript_WithNoWhisperModelAskedFor()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, GeminiHeard);
+        var modelAsked = 0;
+        var (environment, doubles) = Env(cloud: internet, speechModel: () =>
+        {
+            modelAsked++;
+            return Task.FromResult<string?>("whisper.bin");
+        });
+        environment.Ai.Set(AiVendor.Gemini, "AIza-test-gemini", "gemini-test");
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test"); // the key of the other service is not the one that is used
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.Gemini, SourceLanguage = "auto" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.True(await dialog.ListenAsync(), dialog.StatusText);
+
+            var (address, body) = Assert.Single(internet.Requests);
+            Assert.Equal(GeminiWordRecognizer.Address, address.ToString());
+            Assert.Contains(GeminiWordRecognizer.Model, body);
+            Assert.DoesNotContain("AIza-test-gemini", body); // the key is in the header
+            Assert.DoesNotContain("sk-test-openai", body);
+            Assert.Equal(0, doubles.Recognizer.Calls); // the model on this computer was not used
+            Assert.Equal(0, modelAsked); // and was not asked for (or downloaded)
+
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal("uk", dialog.Script.Language);
+            Assert.Equal(2, dialog.Script.Speakers.Count); // who speaks when is told on this computer
+            Assert.Equal(string.Format(VoiceOverStrings.StatusHeardFormat, 2, 2, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Hear_WithGeminiAndOnlyTheKeyOfOpenAI_SaysGeminiNeedsAKey_AndSendsNothing()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet();
+        var (environment, doubles) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.Gemini }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoKeyFormat, "Gemini"), dialog.StatusText);
+            Assert.Empty(internet.Requests);
+            Assert.Equal(0, doubles.Recognizer.Calls);
+            Assert.True(dialog.ListenButton.Enabled);
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void Hear_WithGeminiThatRefusesTheKey_TellsWhatTheServiceSaid_WithoutTheKey_AndNothingIsHeard()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.Forbidden, """{"error":{"code":403,"message":"API key not valid: AIza-test-gemini.","status":"PERMISSION_DENIED"}}""");
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.Gemini, "AIza-test-gemini", "gemini-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.Gemini, SourceLanguage = "uk" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Contains("403", dialog.StatusText);
+            Assert.Contains("API key not valid", dialog.StatusText);
+            Assert.DoesNotContain("AIza-test-gemini", dialog.StatusText);
+            Assert.Null(dialog.Script);
+            Assert.Single(internet.Requests);
+        }, seconds: 120);
     }
 
     // ── Opening the project in FilmCraft ────────────────────────────────────────

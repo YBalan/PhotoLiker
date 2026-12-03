@@ -193,7 +193,7 @@ namespace PhotoLikerUI
             AudioBox.Enabled = idle;
             OpenProjectButton.Enabled = idle && _work is not null && File.Exists(_work.ProjectPath);
             ListenButton.Enabled = idle && haveVideo;
-            LanguageCombo.Enabled = SpeakersNumeric.Enabled = NormalizeCheck.Enabled = idle;
+            LanguageCombo.Enabled = SpeakersNumeric.Enabled = NormalizeCheck.Enabled = HearWithCombo.Enabled = idle;
             NamesGrid.Enabled = AddPeopleButton.Enabled = idle;
             TranslateAllButton.Enabled = idle && haveScript;
             TranslateLineButton.Enabled = idle && haveScript && PickedLine >= 0;
@@ -1166,9 +1166,14 @@ namespace PhotoLikerUI
             var work = RequireWork();
             var settings = ReadSettings();
 
-            var speechModel = _env.EnsureSpeechModel is { } ensureSpeech ? await ensureSpeech() : null;
+            // Heard by OpenAI or Gemini: the key is needed, and the Whisper model is not (it is not asked for, nor downloaded)
+            var cloud = settings.HearWith != HearingService.Local;
+            var vendor = settings.HearWith == HearingService.Gemini ? AiVendor.Gemini : AiVendor.OpenAI;
+            var vendorName = vendor == AiVendor.Gemini ? "Gemini" : "OpenAI";
+            var account = cloud ? _env.Ai.Get(vendor) ?? throw new StepStop(string.Format(VoiceOverStrings.StatusNoKeyFormat, vendorName)) : null;
+            var speechModel = !cloud && _env.EnsureSpeechModel is { } ensureSpeech ? await ensureSpeech() : null;
             var speakerModels = _env.EnsureSpeakerModels is { } ensureSpeakers ? await ensureSpeakers() : null;
-            if ((_env.EnsureSpeechModel is not null && speechModel is null) || (_env.EnsureSpeakerModels is not null && speakerModels is null))
+            if ((!cloud && _env.EnsureSpeechModel is not null && speechModel is null) || (_env.EnsureSpeakerModels is not null && speakerModels is null))
                 throw new StepStop(VoiceOverStrings.StatusModelDeclined);
             token.ThrowIfCancellationRequested();
 
@@ -1177,7 +1182,9 @@ namespace PhotoLikerUI
 
             var glossary = Glossary.Parse(settings.Glossary);
             Transcript transcript;
-            using (var recognizer = await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
+            if (cloud)
+                SetStatus(string.Format(VoiceOverStrings.StatusHearingCloudFormat, vendorName));
+            using (var recognizer = cloud ? CloudRecognizer(vendor, account!.ApiKey) : await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
                 transcript = await work.TranscribeAsync(recognizer, settings.SourceLanguage, glossary, _env.Threads, Fraction(VoiceOverStrings.StatusHearingFormat), token);
 
             IReadOnlyList<SpeakerTurn> turns;
@@ -1188,6 +1195,15 @@ namespace PhotoLikerUI
             ShowScript(work.BuildScript(transcript, turns));
             await RefreshVoicesAsync();
             SetStatus(string.Format(VoiceOverStrings.StatusHeardFormat, _script!.Lines.Count, _script.Speakers.Count, SpeechLanguages.Describe(_script.Language)));
+        }
+
+        // The transcription of OpenAI or of Gemini with the key of the person; the language it says it heard ("ukrainian") is given as the code of this program ("uk")
+        private IWordRecognizer CloudRecognizer(AiVendor vendor, string apiKey)
+        {
+            string? CodeOf(string name) => SpeechLanguages.All.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Code;
+            return vendor == AiVendor.Gemini
+                ? new GeminiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf)
+                : new OpenAiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf);
         }
 
         /// <summary>Step 5: the lines in the language the voice speaks (all of them, or only the line at <paramref name="onlyLine"/>).</summary>

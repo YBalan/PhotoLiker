@@ -25,6 +25,19 @@ namespace PhotoLiker.VoiceOver
         H264,
     }
 
+    /// <summary>Where the words of the video are heard (step 2).</summary>
+    public enum HearingService
+    {
+        /// <summary>Whisper on this computer, with a model that is downloaded once. Nothing leaves the computer.</summary>
+        Local,
+
+        /// <summary>OpenAI's transcription, with the key of the person: the sound is sent over the Internet (see <see cref="OpenAiWordRecognizer"/>).</summary>
+        OpenAi,
+
+        /// <summary>Gemini's transcription, with the Gemini key of the person: the sound is sent over the Internet (see <see cref="GeminiWordRecognizer"/>).</summary>
+        Gemini,
+    }
+
     /// <summary>The kind of the audio file that is saved from the finished video.</summary>
     public enum AudioFileFormat
     {
@@ -84,6 +97,9 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The kind of the audio file that Save the audio offers first: MP3 (the usual) or WAV.</summary>
         public AudioFileFormat AudioFormat { get; set; } = AudioFileFormat.Mp3;
 
+        /// <summary>Where the words are heard: on this computer (the usual) or by OpenAI or Gemini, with the key of the person.</summary>
+        public HearingService HearWith { get; set; } = HearingService.Local;
+
         /// <summary>
         /// The quality of the picture of the finished video (the CRF of x264: lower is better and bigger; H.265 is made with <see cref="VideoRecoder.H265Crf"/> of this, which looks the same). Not in the window,
         /// but kept: change it in the file if 20 is not what you want.
@@ -123,6 +139,7 @@ namespace PhotoLiker.VoiceOver
             LoudnessLufs = double.IsFinite(LoudnessLufs) ? Math.Clamp(LoudnessLufs, -40, 0) : -14;
             VideoCodec = Enum.IsDefined(VideoCodec) ? VideoCodec : FinalVideoCodec.H265;
             AudioFormat = Enum.IsDefined(AudioFormat) ? AudioFormat : AudioFileFormat.Mp3;
+            HearWith = Enum.IsDefined(HearWith) ? HearWith : HearingService.Local;
             VideoCrf = Math.Clamp(VideoCrf, 10, 35);
             StepsWidth = Math.Clamp(StepsWidth, 0, 5000);
             SideWidth = Math.Clamp(SideWidth, 0, 5000);

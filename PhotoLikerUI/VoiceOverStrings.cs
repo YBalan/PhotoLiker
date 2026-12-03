@@ -48,6 +48,11 @@ namespace PhotoLikerUI
         public static string HintLanguage => T();
         public static string LabelSpeakers => T();
         public static string HintSpeakers => T();
+        public static string LabelHearWith => T();
+        public static string HearLocal => T();
+        public static string HearOpenAi => T();
+        public static string HearGemini => T();
+        public static string HintHearWith => T();
         public static string CheckNormalize => T();
         public static string HintNormalize => T();
         public static string Listen => T();
@@ -177,6 +182,7 @@ namespace PhotoLikerUI
         public static string StatusModelDeclined => T();
         public static string StatusSound => T();
         public static string StatusHearingFormat => T();
+        public static string StatusHearingCloudFormat => T();
         public static string StatusSpeakersFormat => T();
         public static string StatusScript => T();
         public static string StatusHeardFormat => T();

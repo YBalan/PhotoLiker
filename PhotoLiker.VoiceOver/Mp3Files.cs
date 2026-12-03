@@ -20,10 +20,10 @@ namespace PhotoLiker.VoiceOver
         public static bool Is(string? path) => path is not null && path.EndsWith(Extension, StringComparison.OrdinalIgnoreCase);
 
         /// <summary>
-        /// Writes <paramref name="wav"/> as <paramref name="mp3"/> (one channel, <see cref="Kbps"/>; made under another name and moved when whole). The WAV is not deleted.
+        /// Writes <paramref name="wav"/> as <paramref name="mp3"/> (one channel, <see cref="Kbps"/> unless <paramref name="kbps"/> says another; made under another name and moved when whole). The WAV is not deleted.
         /// </summary>
         /// <exception cref="VoiceOverException">ffmpeg could not do it (<see cref="VoiceOverFailure.SoundFailed"/>).</exception>
-        public static async Task EncodeAsync(string wav, string mp3, string? ffmpeg, CancellationToken cancellationToken)
+        public static async Task EncodeAsync(string wav, string mp3, string? ffmpeg, CancellationToken cancellationToken, int kbps = Kbps)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(mp3))!);
             var partial = mp3 + ".part.mp3";
@@ -31,7 +31,7 @@ namespace PhotoLiker.VoiceOver
             {
                 var result = await FfmpegRun.RunAsync(
                     ffmpeg,
-                    ["-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", wav, "-vn", "-ac", "1", "-c:a", "libmp3lame", "-b:a", Kbps + "k", "-f", "mp3", partial],
+                    ["-y", "-hide_banner", "-nostdin", "-loglevel", "error", "-i", wav, "-vn", "-ac", "1", "-c:a", "libmp3lame", "-b:a", kbps + "k", "-f", "mp3", partial],
                     cancellationToken).ConfigureAwait(false);
                 if (result.ExitCode != 0)
                     throw new VoiceOverException($"ffmpeg could not keep {Path.GetFileName(wav)} as MP3: " + FfmpegProcess.LastMessage(result.Messages, result.ExitCode), VoiceOverFailure.SoundFailed);

@@ -30,6 +30,7 @@ namespace PhotoLikerUI
         private readonly Label _infoLabel = new();
 
         // 1. Hear
+        internal readonly ComboBox HearWithCombo = new(); // where the words are heard: on this computer (Whisper), by OpenAI or by Gemini
         internal readonly ComboBox LanguageCombo = new();
         internal readonly NumericUpDown SpeakersNumeric = new() { Minimum = 0, Maximum = 8, Width = 56, TextAlign = HorizontalAlignment.Right, Margin = new Padding(0, 1, 6, 1) };
         internal readonly CheckBox NormalizeCheck = new();
@@ -393,7 +394,19 @@ namespace PhotoLikerUI
         private TableLayoutPanel BuildHear()
         {
             var group = Group(3);
-            group.Controls.Add(Heading(VoiceOverStrings.GroupHear), 0, 0);
+
+            // The heading and where the words are heard, on one row ("1. Hear the video with [This computer]"): a row of its own would not fit in the column
+            HearWithCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            HearWithCombo.Width = 150;
+            HearWithCombo.DropDownWidth = 200; // the list is as wide as its longest line, though the box is not
+            var heading = Line();
+            var title = Heading(VoiceOverStrings.GroupHear);
+            title.Margin = new Padding(0, 6, 8, 2);
+            heading.Controls.Add(title);
+            var hearWith = SideField(VoiceOverStrings.LabelHearWith, HearWithCombo, VoiceOverStrings.HintHearWith, 0);
+            hearWith.Margin = new Padding(0, 2, 0, 0);
+            heading.Controls.Add(hearWith);
+            group.Controls.Add(heading, 0, 0);
 
             LanguageCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             LanguageCombo.Width = 230;
@@ -865,6 +878,13 @@ namespace PhotoLikerUI
                 new Choice<AudioFileFormat>(AudioFileFormat.Mp3, "MP3"),
                 new Choice<AudioFileFormat>(AudioFileFormat.Wav, "WAV"),
             ]);
+
+            HearWithCombo.Items.AddRange(
+            [
+                new Choice<HearingService>(HearingService.Local, VoiceOverStrings.HearLocal),
+                new Choice<HearingService>(HearingService.OpenAi, VoiceOverStrings.HearOpenAi),
+                new Choice<HearingService>(HearingService.Gemini, VoiceOverStrings.HearGemini),
+            ]);
         }
 
         /// <summary>Puts the values of a settings file into the window.</summary>
@@ -887,6 +907,7 @@ namespace PhotoLikerUI
             OriginalTrackCheck.Checked = settings.KeepOriginalTrack;
             Select(VideoCodecCombo, settings.VideoCodec);
             Select(AudioFormatCombo, settings.AudioFormat);
+            Select(HearWithCombo, settings.HearWith);
             _videoCrf = settings.VideoCrf;
             _filmCraftPath = settings.FilmCraftPath;
             _stepsWidth = settings.StepsWidth;
@@ -962,6 +983,7 @@ namespace PhotoLikerUI
                 KeepOriginalTrack = OriginalTrackCheck.Checked,
                 VideoCodec = Pick(VideoCodecCombo, FinalVideoCodec.H265),
                 AudioFormat = Pick(AudioFormatCombo, AudioFileFormat.Mp3),
+                HearWith = Pick(HearWithCombo, HearingService.Local),
                 VideoCrf = _videoCrf,
                 FilmCraftPath = _filmCraftPath,
                 StepsWidth = _stepsWidth,

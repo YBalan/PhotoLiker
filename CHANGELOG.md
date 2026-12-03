@@ -15,13 +15,8 @@ Releases before 4.0.1, and the ones since that changed only tests, are not liste
 
 ## Unreleased
 
-- Added Computer voice: hears a video, AI-corrects each line beside a preview, translates and voices it, then makes the video, subtitles or a FilmCraft project.
-- Fixed Computer voice losing a translation when another language was picked: each language keeps its translation, and it is back in To say when picked again.
-- Changed Computer voice to name the replicas, the voice track and the FilmCraft project after the voice and its sex, as in voice.en.Ryan-male.wav.
-- Fixed an .mp4 that holds only sound: it now says it has no picture, not "At least one output file must be specified".
-- Fixed the picture of a video jumping each time the line of words under it appeared or went away.
-- Added a Tell the AI more box to Computer voice, so you can give the AI that corrects the lines more context or explain the problem.
-- Added Video codec (H.265 or H.264) and Audio file (MP3 or WAV) choices to Computer voice, for the video, the saved audio, the replicas and the voice track.
+- Added Computer voice: hears a video (here or by OpenAI or Gemini), AI-corrects, translates and voices each line, then makes the video, subtitles or a project.
+- Fixed the video player jumping when the line of words under it appears, and an .mp4 that holds only sound now says it has no picture.
 
 ## 4.7.17 - 2026-11-27
 
