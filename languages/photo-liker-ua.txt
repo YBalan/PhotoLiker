@@ -210,6 +210,7 @@ PhotoBookStrings.Contents = Зміст
 # ──────────── VideoLibStrings ────────────
 VideoLibStrings.FfmpegNotFound = ffmpeg не знайдено поруч із програмою (у її теці ffmpeg), тому відео прочитати неможливо.
 VideoLibStrings.UnreadableFormat = Відео не вдається прочитати: {0}
+VideoLibStrings.NoPictureFormat = У файлі немає картинки, лише звук ({0}), тож показувати нічого.
 VideoLibStrings.DateFromVideo = дата, записана у відео
 VideoLibStrings.DateFromFile = дата файлу (у відео немає дати, якій можна вірити)
 VideoLibStrings.DateNone = немає
@@ -2183,7 +2184,7 @@ VoiceOverStrings.StatusNoKeyFormat = Для {0} потрібен ключ: на�
 VoiceOverStrings.StatusVoicingFormat = Озвучую рядок {0} з {1}...
 VoiceOverStrings.StatusTrack = Збираю доріжку голосу...
 VoiceOverStrings.StatusVoicedFormat = Голос готовий (рядків: {0})
-VoiceOverStrings.StatusVoicedOtherNameFormat = Голос готовий (рядків: {0}). voice.wav відкрито в іншій програмі, тож доріжка — {1}.
+VoiceOverStrings.StatusVoicedOtherNameFormat = Голос готовий (рядків: {0}). Файл голосу відкрито в іншій програмі, тож доріжка — {1}.
 VoiceOverStrings.StatusNoVoiceTrack = Спершу озвучте: натисніть «Підготувати файли реплік».
 VoiceOverStrings.StatusFilmCraftMissing = FilmCraft не встановлено: завантажте його за посиланням «FilmCraft:» або натисніть «Знайти...», якщо він в іншому місці.
 VoiceOverStrings.StatusMakingVideoFormat = FilmCraft робить відео... {0}%

@@ -416,7 +416,12 @@ namespace PhotoLikerUI
             var generation = ++_stripGeneration;
             var catalog = VideoLibrary.Current;
             _speech = [];
-            _player?.SetCaption(null);
+            if (_player is { } shown)
+            {
+                shown.KeepCaptionRoom = false;
+                shown.SetCaption(null);
+            }
+
             if (file is null || !MediaKinds.IsVideo(file) || !_currentConfig.SupportVideo || catalog is null)
             {
                 if (_strip is { } hidden)
@@ -478,7 +483,11 @@ namespace PhotoLikerUI
             }
 
             if (generation == _stripGeneration && !IsDisposed)
+            {
                 _speech = speech;
+                if (_player is { } player && speech.Count > 0)
+                    player.KeepCaptionRoom = true; // the words come and go while it plays: the picture keeps its size
+            }
         }
 
         // The words said in a stretch of the shown video (milliseconds), as a line that fits over a picture; null when the speech was not read or nothing is said there

@@ -255,10 +255,14 @@ public class TranslatorTests
     {
         var script = Talk(Translator.GroupSize + 2);
         script.Lines[2].Text = "bacteria";
-        var progress = new List<double>();
+        var progress = new System.Collections.Concurrent.ConcurrentQueue<double>(); // Progress<T> reports on the thread pool, from several threads
 
-        await new Translator(Declining([], "bacteria")).TranslateAsync(script, "Ukrainian", "English", "en", [], new Progress<double>(progress.Add), CancellationToken.None);
-        await Task.Delay(50);
+        await new Translator(Declining([], "bacteria")).TranslateAsync(script, "Ukrainian", "English", "en", [], new Progress<double>(progress.Enqueue), CancellationToken.None);
+
+        // The reports come after the work is done, as late as the machine is busy: wait for the last one, not for a time
+        var end = Environment.TickCount64 + 10000;
+        while (Environment.TickCount64 < end && (progress.IsEmpty || progress.Max() < 1 - 1e-6))
+            await Task.Delay(20);
 
         Assert.Equal(1, progress.Max(), 6);
     }

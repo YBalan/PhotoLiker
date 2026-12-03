@@ -8,14 +8,45 @@ namespace PhotoLiker.VoiceOver
 {
     /// <summary>
     /// The work on one video: a folder (next to the video, or where the person says) in which every step leaves its file, so that a step that was done is not done again and the person can see and use what each made:
-    /// <c>audio.wav</c> (the sound), <c>transcript.json</c> (the words and their times), <c>speakers.json</c> (who speaks when), <c>script.json</c> (the lines, speakers, corrections, translation), <c>phrases\</c> (what the voice said, a file for
-    /// each line), <c>voice.wav</c> (the voice track), <c>subtitles.srt</c> and the video. This class knows those files and the order of the steps; the services that do the hearing, the voice and the video are given to it.
+    /// <c>original-audio.wav</c> (the sound of the video), <c>transcript.json</c> (the words and their times), <c>speakers.json</c> (who speaks when), <c>script.json</c> (the lines, speakers, corrections, translation).
+    /// What belongs to the language that the voice speaks has that language in its name, so that a video can be given a voice in a second language without the first being written over: <c>phrases\en\</c> (what the voice
+    /// said, a file for each line), <c>voice.en.wav</c> (the voice track), <c>subtitles.en.srt</c>, <c>name (voice).en.mp4</c> (and <c>.srt</c>, <c>.fcproj</c> of it). This class knows those files and the order of the steps; the
+    /// services that do the hearing, the voice and the video are given to it.
     /// </summary>
     public sealed class VoiceOverWork(string folder, string video, string? ffmpeg = null)
     {
         public string Folder { get; } = folder;
 
         public string Video { get; } = video;
+
+        // A folder of an earlier version has the sound as audio.wav: it is the same file, with the name that says what it is
+        private readonly bool _oldNamesTaken = TakeOldNames(folder);
+
+        private static bool TakeOldNames(string folder)
+        {
+            try
+            {
+                var old = Path.Combine(folder, "audio.wav");
+                var now = Path.Combine(folder, "original-audio.wav");
+                if (File.Exists(old) && !File.Exists(now))
+                    File.Move(old, now);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // it stays where it is: the sound is taken again the next time the words are heard
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The language that the voice speaks (its code, <c>en</c>, <c>uk</c>): the files of the voice, the subtitles, the replicas and the finished video have it in their names. Empty, when it is not known, is <c>und</c>
+        /// there (see <see cref="LanguageTag"/>).
+        /// </summary>
+        public string Language { get; set; } = string.Empty;
+
+        /// <summary>The language in the names of the files (<see cref="LanguageTag(string?)"/> of <see cref="Language"/>).</summary>
+        private string Tag => LanguageTag(Language);
 
         /// <summary>The file that remembers the alternative audio of the video (its path), in the work folder.</summary>
         public string AlternativeAudioFile => Path.Combine(Folder, "alternative-audio.txt");
@@ -57,7 +88,8 @@ namespace PhotoLiker.VoiceOver
         /// <summary>Where the sound is taken from: the alternative audio when there is one, else the video.</summary>
         public string SoundSource => AlternativeAudio ?? Video;
 
-        public string AudioPath => Path.Combine(Folder, "audio.wav");
+        /// <summary>The sound of the video (or of the alternative audio), the original that the words are heard in: it does not depend on the language of the voice.</summary>
+        public string AudioPath => Path.Combine(Folder, "original-audio.wav");
 
         public string TranscriptPath => Path.Combine(Folder, "transcript.json");
 
@@ -65,16 +97,17 @@ namespace PhotoLiker.VoiceOver
 
         public string ScriptPath => Path.Combine(Folder, "script.json");
 
-        public string PhrasesFolder => Path.Combine(Folder, "phrases");
+        /// <summary>What the voice said, a file for each line, for the language of the voice (<c>phrases\en</c>).</summary>
+        public string PhrasesFolder => Path.Combine(Folder, "phrases", Tag);
 
         public string VoicePath
         {
             get
             {
-                // Normally voice.wav. When another program had it open the last time the track was made, the track has a name of its own (voice (2).wav, ...) and the newest of them is the track
+                // Normally voice.en.wav. When another program had it open the last time the track was made, the track has a name of its own (voice.en (2).wav, ...) and the newest of them is the track
                 if (Directory.Exists(Folder))
                 {
-                    var newest = Directory.EnumerateFiles(Folder, "voice*.wav").Where(f => VoiceFile.IsMatch(Path.GetFileName(f))).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
+                    var newest = VoiceFiles().OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
                     if (newest is not null)
                         return newest;
                 }
@@ -83,14 +116,19 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
-        /// <summary>The usual name of the voice track.</summary>
-        public string CanonicalVoicePath => Path.Combine(Folder, "voice.wav");
+        /// <summary>The usual name of the voice track: <c>voice.en.wav</c>.</summary>
+        public string CanonicalVoicePath => Path.Combine(Folder, $"voice.{Tag}.wav");
 
-        private static readonly System.Text.RegularExpressions.Regex VoiceFile = new(@"^voice( \(\d+\))?\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // The voice tracks of this language that are in the folder (the usual name, and the ones with a number)
+        private IEnumerable<string> VoiceFiles() =>
+            Directory.EnumerateFiles(Folder, $"voice.{Tag}*.wav").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),
+                $@"^voice\.{System.Text.RegularExpressions.Regex.Escape(Tag)}( \(\d+\))?\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
-        public string SubtitlesPath => Path.Combine(Folder, "subtitles.srt");
+        /// <summary>The subtitles that the voice made (timed by where its phrases are), for the language of the voice: <c>subtitles.en.srt</c>.</summary>
+        public string SubtitlesPath => Path.Combine(Folder, $"subtitles.{Tag}.srt");
 
-        public string OutputPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice).mp4");
+        /// <summary>The finished video, for the language of the voice: <c>Birthday (voice).en.mp4</c>.</summary>
+        public string OutputPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)." + Tag + ".mp4");
 
         /// <summary>The folder the work of a video is kept in when the person does not say: next to the video, named after it.</summary>
         public static string DefaultFolder(string video) =>
@@ -244,6 +282,7 @@ namespace PhotoLiker.VoiceOver
         public async Task<IReadOnlyList<string?>> SpeakAsync(Script script, IVoiceEngine engine, IReadOnlyDictionary<int, VoiceInfo> voices, double speed, IProgress<double>? progress, CancellationToken cancellationToken)
         {
             Directory.CreateDirectory(PhrasesFolder);
+            TakeOldPhrases();
             var files = new List<string?>();
             var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (var i = 0; i < script.Lines.Count; i++)
@@ -292,6 +331,31 @@ namespace PhotoLiker.VoiceOver
             return files;
         }
 
+        // A folder of an earlier version has the phrases in phrases\ itself, whatever the language was. A phrase is named by what it was made of (its text, voice and pace), so one that is still wanted is still right:
+        // they are moved into the folder of this language, and the ones that are not wanted are deleted with the rest below
+        private void TakeOldPhrases()
+        {
+            var old = Path.Combine(Folder, "phrases");
+            if (!Directory.Exists(old))
+                return;
+
+            foreach (var file in Directory.EnumerateFiles(old, "*.wav").ToList())
+            {
+                try
+                {
+                    var target = Path.Combine(PhrasesFolder, Path.GetFileName(file));
+                    if (File.Exists(target))
+                        AtomicFile.TryDelete(file);
+                    else
+                        File.Move(file, target);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // it stays where it is: it is made again
+                }
+            }
+        }
+
         // A file of a phrase is named by the place of its line and by what it was made of (the engine, the voice, the pace and the text), so that a line that is not changed is not said again
         private string PhrasePath(int lineIndex, string engineId, string voiceKey, double speed, string text) =>
             Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{Hash(engineId, voiceKey, speed, text)}.wav");
@@ -329,7 +393,7 @@ namespace PhotoLiker.VoiceOver
             return Convert.ToHexString(bytes)[..10].ToLowerInvariant();
         }
 
-        /// <summary>Step 7: the voice track (<c>voice.wav</c>, the length of the video) and the subtitles (<c>subtitles.srt</c>, timed by where the phrases are).</summary>
+        /// <summary>Step 7: the voice track (<c>voice.en.wav</c>, the length of the video) and the subtitles (<c>subtitles.en.srt</c>, timed by where the phrases are).</summary>
         public async Task<IReadOnlyList<PlacedPhrase>> BuildTrackAsync(Script script, IReadOnlyList<string?> phrases, double videoSeconds, VoiceTrackOptions options, IProgress<double>? progress, CancellationToken cancellationToken)
         {
             // The track is made in a file of its own and then put in place: a program that has the old track open (a player that was used to hear it) must not make the step fail
@@ -353,8 +417,8 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>
-        /// Puts the new voice track where the track is: over <c>voice.wav</c> (tried a few times: a virus scanner may hold a new file for a moment). When another program keeps the old one open (it cannot be written over
-        /// then) the new track is <c>voice (2).wav</c>, or the next number that can be had, and is the track from then on; the old files are deleted when they can be.
+        /// Puts the new voice track where the track is: over <c>voice.en.wav</c> (tried a few times: a virus scanner may hold a new file for a moment). When another program keeps the old one open (it cannot be written over
+        /// then) the new track is <c>voice.en (2).wav</c>, or the next number that can be had, and is the track from then on; the old files are deleted when they can be. The tracks of other languages are not touched.
         /// </summary>
         private void PutVoiceTrackInPlace(string temporary)
         {
@@ -368,7 +432,7 @@ namespace PhotoLiker.VoiceOver
                 placed = string.Empty;
                 for (var number = 2; number < 100 && placed.Length == 0; number++)
                 {
-                    var other = Path.Combine(Folder, $"voice ({number}).wav");
+                    var other = Path.Combine(Folder, $"voice.{Tag} ({number}).wav");
                     try
                     {
                         AtomicFile.Replace(temporary, other);
@@ -385,7 +449,7 @@ namespace PhotoLiker.VoiceOver
             }
 
             // Only the new track is left (a file that another program has open stays: it is not the track any more, because this one is newer)
-            foreach (var old in Directory.EnumerateFiles(Folder, "voice*.wav").Where(f => VoiceFile.IsMatch(Path.GetFileName(f)) && !string.Equals(f, placed, StringComparison.OrdinalIgnoreCase)))
+            foreach (var old in VoiceFiles().Where(f => !string.Equals(f, placed, StringComparison.OrdinalIgnoreCase)).ToList())
                 AtomicFile.TryDelete(old);
         }
 
@@ -401,6 +465,7 @@ namespace PhotoLiker.VoiceOver
         /// </summary>
         public async Task MakeVideoAsync(FilmCraftMaker maker, VoiceOverSettings settings, string languageCode, bool withSubtitles, IProgress<double>? progress, IProgress<string>? note, CancellationToken cancellationToken, string? originalLanguage = null)
         {
+            Language = languageCode; // the voice, the subtitles and the video of this language
             RequireFile(VoicePath);
 
             // The sound that becomes the second track is looked for before the video is made: a sound that is gone is not found out after a long wait
@@ -417,10 +482,8 @@ namespace PhotoLiker.VoiceOver
                 await maker.MakeAsync(OptionsOf(ConvertedVideoPath, settings, languageCode, withSubtitles), progress, cancellationToken).ConfigureAwait(false);
             }
 
-            // FilmCraft writes the subtitles beside the video as "name (voice).srt": the language is put into the name, the way players and YouTube are given a file of subtitles ("name (voice).en.srt")
-            var sidecar = Path.ChangeExtension(OutputPath, ".srt");
-            if (withSubtitles && File.Exists(sidecar))
-                File.Move(sidecar, OutputSubtitlesPath(languageCode), overwrite: true);
+            // FilmCraft writes the subtitles beside the video, with the name of the video ("name (voice).en.srt"): the language is in the name of the video, which is the way players and YouTube are given
+            // a file of subtitles
 
             // FilmCraft writes one sound track (the new voice): the original goes after it as the second, to switch to in a player
             if (original is not null)
@@ -437,7 +500,7 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The name that the subtitles are given when they are exported: the name of the video and the language, <c>Birthday.ua.srt</c>.</summary>
         public string SubtitlesFileName(string languageCode) => Path.GetFileNameWithoutExtension(Video) + "." + LanguageTag(languageCode) + ".srt";
 
-        /// <summary>Where the subtitles of the finished video are written (beside it, with the language in the name): <c>Birthday (voice).ua.srt</c>.</summary>
+        /// <summary>Where the subtitles of the finished video are written (beside it, with the name of the video, which has the language in it): <c>Birthday (voice).uk.srt</c>.</summary>
         public string OutputSubtitlesPath(string languageCode) => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)." + LanguageTag(languageCode) + ".srt");
 
         /// <summary>Copies the subtitles that were made (<c>subtitles.srt</c>, timed by the voice) to <paramref name="target"/>.</summary>
@@ -465,7 +528,7 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>Where the FilmCraft project of this video is saved (see <see cref="SaveProjectAsync"/>).</summary>
-        public string ProjectPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)" + FilmCraftLocator.ProjectExtension);
+        public string ProjectPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)." + Tag + FilmCraftLocator.ProjectExtension);
 
         /// <summary>
         /// The FilmCraft project of the finished video (the video, the voice, the sound of the video as the settings say, the subtitles) saved as a file in the folder, so that it can be opened in FilmCraft and
@@ -473,6 +536,7 @@ namespace PhotoLiker.VoiceOver
         /// </summary>
         public async Task SaveProjectAsync(FilmCraftMaker maker, VoiceOverSettings settings, string languageCode, bool withSubtitles, CancellationToken cancellationToken)
         {
+            Language = languageCode;
             RequireFile(VoicePath);
             await maker.SaveProjectAsync(OptionsOf(VideoForFilmCraft, settings, languageCode, withSubtitles), ProjectPath, cancellationToken).ConfigureAwait(false);
         }

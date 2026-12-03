@@ -16,6 +16,8 @@ Releases before 4.0.1, and the ones since that changed only tests, are not liste
 ## Unreleased
 
 - Added Computer voice: hears a video, AI-corrects each line beside a preview, translates and voices it, then makes the video, subtitles or a FilmCraft project.
+- Fixed an .mp4 that holds only sound: it now says it has no picture, not "At least one output file must be specified".
+- Fixed the picture of a video jumping each time the line of words under it appeared or went away.
 
 ## 4.7.17 - 2026-11-27
 

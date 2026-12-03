@@ -117,17 +117,24 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
     [Fact]
     public void The_files_of_the_work_are_in_one_folder_named_after_the_video()
     {
-        var work = new VoiceOverWork(VoiceOverWork.DefaultFolder(@"D:\Videos\Birthday.mp4"), @"D:\Videos\Birthday.mp4");
+        var work = new VoiceOverWork(VoiceOverWork.DefaultFolder(@"D:\Videos\Birthday.mp4"), @"D:\Videos\Birthday.mp4") { Language = "uk" };
 
         Assert.Equal(@"D:\Videos\Birthday voice-over", work.Folder);
-        Assert.Equal(@"D:\Videos\Birthday voice-over\audio.wav", work.AudioPath);
+
+        // What belongs to the video as it is (its sound, the words, who speaks, the script) does not depend on the language of the voice
+        Assert.Equal(@"D:\Videos\Birthday voice-over\original-audio.wav", work.AudioPath);
         Assert.Equal(@"D:\Videos\Birthday voice-over\transcript.json", work.TranscriptPath);
         Assert.Equal(@"D:\Videos\Birthday voice-over\speakers.json", work.SpeakersPath);
         Assert.Equal(@"D:\Videos\Birthday voice-over\script.json", work.ScriptPath);
-        Assert.Equal(@"D:\Videos\Birthday voice-over\voice.wav", work.VoicePath);
-        Assert.Equal(@"D:\Videos\Birthday voice-over\subtitles.srt", work.SubtitlesPath);
-        Assert.Equal(@"D:\Videos\Birthday voice-over\Birthday (voice).mp4", work.OutputPath);
-        Assert.Equal(@"D:\Videos\Birthday voice-over\Birthday (voice).fcproj", work.ProjectPath);
+
+        // What the voice makes has the language it speaks in its name
+        Assert.Equal(@"D:\Videos\Birthday voice-over\phrases\uk", work.PhrasesFolder);
+        Assert.Equal(@"D:\Videos\Birthday voice-over\voice.uk.wav", work.VoicePath);
+        Assert.Equal(@"D:\Videos\Birthday voice-over\subtitles.uk.srt", work.SubtitlesPath);
+        Assert.Equal(@"D:\Videos\Birthday voice-over\Birthday (voice).uk.mp4", work.OutputPath);
+        Assert.Equal(@"D:\Videos\Birthday voice-over\Birthday (voice).uk.fcproj", work.ProjectPath);
+        Assert.Equal(Path.ChangeExtension(work.OutputPath, ".srt"), work.OutputSubtitlesPath("uk")); // where FilmCraft puts the subtitles beside the video: they have the same name
+        Assert.Contains(".und.", new VoiceOverWork(@"D:\w", @"D:\Birthday.mp4").VoicePath); // a language that is not known is und
 
         // The subtitles have the language in their names (the code of the language: Ukrainian is uk)
         Assert.Equal("Birthday.uk.srt", work.SubtitlesFileName("uk"));
@@ -213,7 +220,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         using var folder = new TempFolder();
         var video = folder.File("v.mp4");
         File.WriteAllText(video, "video");
-        var work = new VoiceOverWork(folder.File("work"), video);
+        var work = new VoiceOverWork(folder.File("work"), video) { Language = "en" };
         Directory.CreateDirectory(work.Folder);
         File.WriteAllText(work.VoicePath, "voice");
         var imported = new List<int>();
@@ -255,8 +262,13 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         File.WriteAllText(video, "video");
         var work = new VoiceOverWork(folder.File("work"), video);
         Directory.CreateDirectory(work.Folder);
-        File.WriteAllText(work.VoicePath, "voice");
-        File.WriteAllText(work.SubtitlesPath, "cues");
+        foreach (var language in new[] { "uk", "en" }) // a voice and its subtitles in two languages
+        {
+            work.Language = language;
+            File.WriteAllText(work.VoicePath, "voice " + language);
+            File.WriteAllText(work.SubtitlesPath, "cues");
+        }
+
         FilmCraftMaker Maker() => new(() => new FakeServer((method, p) =>
         {
             if (method == "initialize")
@@ -277,20 +289,85 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
 
         await work.MakeVideoAsync(Maker(), new VoiceOverSettings(), "uk", true, null, null, CancellationToken.None);
 
+        // The video has the language in its name, and so have the subtitles that FilmCraft writes beside it (the name of the video with .srt)
+        Assert.Equal(Path.Combine(work.Folder, "Birthday (voice).uk.mp4"), work.OutputPath);
         Assert.Equal(Path.Combine(work.Folder, "Birthday (voice).uk.srt"), work.OutputSubtitlesPath("uk"));
         Assert.Equal("the subtitles", File.ReadAllText(work.OutputSubtitlesPath("uk")));
-        Assert.False(File.Exists(Path.ChangeExtension(work.OutputPath, ".srt"))); // not the name without the language
+        Assert.False(File.Exists(Path.Combine(work.Folder, "Birthday (voice).srt"))); // not the name without the language
 
-        // Made again in another language: the file of that language, and the one from before is left alone
+        // Made again in another language: the files of that language, and the ones from before are left alone
         await work.MakeVideoAsync(Maker(), new VoiceOverSettings(), "en", true, null, null, CancellationToken.None);
+        Assert.Equal(Path.Combine(work.Folder, "Birthday (voice).en.mp4"), work.OutputPath);
         Assert.True(File.Exists(work.OutputSubtitlesPath("en")));
         Assert.True(File.Exists(work.OutputSubtitlesPath("uk")));
+        Assert.True(File.Exists(Path.Combine(work.Folder, "Birthday (voice).uk.mp4")));
 
         // No subtitles asked for: none are written
         File.Delete(work.OutputSubtitlesPath("en"));
         await work.MakeVideoAsync(Maker(), new VoiceOverSettings(), "en", false, null, null, CancellationToken.None);
         Assert.False(File.Exists(work.OutputSubtitlesPath("en")));
         Assert.False(File.Exists(Path.ChangeExtension(work.OutputPath, ".srt")));
+    }
+
+    [Fact]
+    public async Task A_second_language_does_not_write_over_the_first_the_voice_the_replicas_and_the_subtitles_are_kept_apart()
+    {
+        using var folder = new TempFolder();
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+        var engine = new ToneEngine();
+        var script = TwoSpeakers();
+        var voices = VoiceOverWork.ChooseVoices(script, await engine.VoicesAsync("en", CancellationToken.None));
+
+        work.Language = "uk";
+        var first = await work.SpeakAsync(script, engine, voices, 1, null, CancellationToken.None);
+        await work.BuildTrackAsync(script, first, 6, new VoiceTrackOptions(), null, CancellationToken.None);
+        var ukrainian = (work.VoicePath, work.SubtitlesPath, work.PhrasesFolder);
+
+        work.Language = "en";
+        Assert.False(File.Exists(work.VoicePath)); // nothing is made in English yet: the Ukrainian files are not taken for it
+        var second = await work.SpeakAsync(script, engine, voices, 1, null, CancellationToken.None);
+        await work.BuildTrackAsync(script, second, 8, new VoiceTrackOptions(), null, CancellationToken.None);
+
+        Assert.Equal(["subtitles.en.srt", "subtitles.uk.srt", "voice.en.wav", "voice.uk.wav"], Directory.EnumerateFiles(work.Folder).Select(Path.GetFileName).Where(n => n!.StartsWith("voice.") || n.StartsWith("subtitles.")).Order().ToList());
+        Assert.Equal(6.0, WavFile.Read(ukrainian.VoicePath).Seconds, 2); // the Ukrainian track is as it was
+        Assert.Equal(8.0, WavFile.Read(work.VoicePath).Seconds, 2);
+        Assert.NotEqual(ukrainian.PhrasesFolder, work.PhrasesFolder);
+        Assert.All(first.Where(f => f is not null), f => Assert.True(File.Exists(f))); // the replicas of Ukrainian were not cleared away by saying English
+        Assert.Equal("voice.uk.wav", Path.GetFileName(ukrainian.VoicePath));
+    }
+
+    [Fact]
+    public async Task A_folder_of_an_earlier_version_keeps_its_sound_and_its_replicas_under_the_new_names()
+    {
+        using var folder = new TempFolder();
+        var video = folder.File("v.mp4");
+        var engine = new ToneEngine();
+        var script = TwoSpeakers();
+        var voices = VoiceOverWork.ChooseVoices(script, await engine.VoicesAsync("en", CancellationToken.None));
+
+        // A folder of the earlier version: the sound is audio.wav and the replicas stand in phrases\ itself (made here in another folder, whose names are the same, then put there)
+        var old = folder.File("work");
+        Directory.CreateDirectory(Path.Combine(old, "phrases"));
+        File.WriteAllText(Path.Combine(old, "audio.wav"), "the sound");
+        var made = (await new VoiceOverWork(folder.File("made"), video) { Language = "uk" }.SpeakAsync(script, engine, voices, 1, null, CancellationToken.None)).Select(f => f!).ToList();
+        foreach (var file in made)
+            File.Copy(file, Path.Combine(old, "phrases", Path.GetFileName(file)));
+        File.WriteAllText(Path.Combine(old, "phrases", "0099-notwanted.wav"), "a line that is not in the script any more");
+
+        // This version opens it: the sound has the name that says what it is, with what it held
+        var work = new VoiceOverWork(old, video) { Language = "uk" };
+        Assert.False(File.Exists(Path.Combine(old, "audio.wav")));
+        Assert.Equal("the sound", File.ReadAllText(work.AudioPath));
+        Assert.EndsWith("original-audio.wav", work.AudioPath);
+
+        // The replicas are taken into the folder of the language and are not said again; the one that is not wanted is cleared away
+        engine.Said.Clear();
+        var phrases = await work.SpeakAsync(script, engine, voices, 1, null, CancellationToken.None);
+        Assert.Empty(engine.Said);
+        Assert.Equal(made.Select(Path.GetFileName), phrases.Select(f => Path.GetFileName(f!)));
+        Assert.All(phrases, f => Assert.Equal(work.PhrasesFolder, Path.GetDirectoryName(f)));
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(old, "phrases"), "*.wav")); // none are left in the old place
+        Assert.False(File.Exists(Path.Combine(work.PhrasesFolder, "0099-notwanted.wav")));
     }
 
     [Fact]
@@ -390,7 +467,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
     {
         using var folder = new TempFolder();
         Directory.CreateDirectory(folder.File("work"));
-        WavFile.Write(folder.File("work\\audio.wav"), new float[16000], 16000);
+        WavFile.Write(folder.File("work\\original-audio.wav"), new float[16000], 16000);
         var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
         var recognizer = new FakeRecognizer();
 
@@ -432,7 +509,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
     {
         using var folder = new TempFolder();
         Directory.CreateDirectory(folder.File("work"));
-        WavFile.Write(folder.File("work\\audio.wav"), new float[16000], 16000);
+        WavFile.Write(folder.File("work\\original-audio.wav"), new float[16000], 16000);
         var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
 
         var failure = await Assert.ThrowsAsync<VoiceOverException>(() => work.TranscribeAsync(new Throwing(new InvalidOperationException("model is broken")), "auto", [], 1, null, CancellationToken.None));
@@ -644,7 +721,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
     public async Task A_voice_track_that_another_program_has_open_is_not_a_failure_the_new_track_has_another_name()
     {
         using var folder = new TempFolder();
-        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4")) { Language = "en" };
         var engine = new ToneEngine();
         var script = TwoSpeakers();
         var phrases = await work.SpeakAsync(script, engine, VoiceOverWork.ChooseVoices(script, await engine.VoicesAsync("en", CancellationToken.None)), 1, null, CancellationToken.None);
@@ -659,7 +736,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         {
             await work.BuildTrackAsync(script, phrases, 8, new VoiceTrackOptions(), null, CancellationToken.None);
 
-            Assert.Equal(Path.Combine(work.Folder, "voice (2).wav"), work.VoicePath); // the new track, which is the track now
+            Assert.Equal(Path.Combine(work.Folder, "voice.en (2).wav"), work.VoicePath); // the new track, which is the track now
             Assert.Equal(8.0, WavFile.Read(work.VoicePath).Seconds, 2);
             Assert.Equal(6.0, WavFile.Read(work.CanonicalVoicePath).Seconds, 2); // the old one was not touched
             Assert.False(File.Exists(Path.Combine(work.Folder, "voice.part.wav"))); // nothing is left half done
@@ -667,7 +744,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
             // Made again with the old one still open: the next name that is free, and the one before it is deleted
             await work.BuildTrackAsync(script, phrases, 7, new VoiceTrackOptions(), null, CancellationToken.None);
             Assert.Equal(7.0, WavFile.Read(work.VoicePath).Seconds, 2);
-            Assert.Equal(["voice (2).wav", "voice.wav"], Directory.EnumerateFiles(work.Folder, "voice*.wav").Select(Path.GetFileName).Order().ToList());
+            Assert.Equal(["voice.en (2).wav", "voice.en.wav"], Directory.EnumerateFiles(work.Folder, "voice*.wav").Select(Path.GetFileName).Order().ToList());
         }
         finally
         {
@@ -679,14 +756,14 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         await work.BuildTrackAsync(script, phrases, 9, new VoiceTrackOptions(), null, CancellationToken.None);
         Assert.Equal(work.CanonicalVoicePath, work.VoicePath);
         Assert.Equal(9.0, WavFile.Read(work.VoicePath).Seconds, 2);
-        Assert.Equal(["voice.wav"], Directory.EnumerateFiles(work.Folder, "voice*.wav").Select(Path.GetFileName).ToList());
+        Assert.Equal(["voice.en.wav"], Directory.EnumerateFiles(work.Folder, "voice*.wav").Select(Path.GetFileName).ToList());
     }
 
     [Fact]
     public async Task A_track_that_fails_leaves_the_old_track_alone_and_no_half_made_file()
     {
         using var folder = new TempFolder();
-        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4")) { Language = "en" };
         var engine = new ToneEngine();
         var script = TwoSpeakers();
         var phrases = await work.SpeakAsync(script, engine, VoiceOverWork.ChooseVoices(script, await engine.VoicesAsync("en", CancellationToken.None)), 1, null, CancellationToken.None);
@@ -697,7 +774,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => work.BuildTrackAsync(script, phrases, 9, new VoiceTrackOptions(), null, stop.Token));
 
         Assert.Equal(6.0, WavFile.Read(work.VoicePath).Seconds, 2);
-        Assert.Equal(["voice.wav"], Directory.EnumerateFiles(work.Folder, "voice*.wav").Select(Path.GetFileName).ToList());
+        Assert.Equal(["voice.en.wav"], Directory.EnumerateFiles(work.Folder, "voice*.wav").Select(Path.GetFileName).ToList());
     }
 
     // ── The video: converted when FilmCraft cannot read it ──────────────
@@ -710,7 +787,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
 
         using var folder = new TempFolder();
         var video = RealFfmpeg.MakeVideo(folder.Path, "old.mp4", 2, null)!; // MPEG-4 part 2
-        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path);
+        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path) { Language = "en" };
         Directory.CreateDirectory(work.Folder);
         WavFile.Write(work.VoicePath, new float[24000], 24000);
         var seen = new List<string>();
@@ -794,7 +871,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         using var folder = new TempFolder();
         var (conversation, truth) = await Speech.ConversationAsync(folder.Path, Talk);
         var video = RealFfmpeg.MakeVideo(folder.Path, "talk.mp4", truth[^1].End + 1, conversation)!; // an MPEG-4 part 2 video: FilmCraft will not read it
-        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path);
+        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path) { Language = "en" };
 
         // 1-4: hear
         await work.ExtractSoundAsync(normalize: true, CancellationToken.None);

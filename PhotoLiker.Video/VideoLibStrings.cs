@@ -9,6 +9,7 @@ namespace PhotoLiker.Video
 
         public static string FfmpegNotFound => T();
         public static string UnreadableFormat => T();
+        public static string NoPictureFormat => T();
         public static string DateFromVideo => T();
         public static string DateFromFile => T();
         public static string DateNone => T();

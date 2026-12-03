@@ -36,6 +36,25 @@ internal static class RealFfmpeg
         public void Dispose() => Ffmpeg.ExecutableOverride = _before;
     }
 
+    /// <summary>An .mp4 of <paramref name="seconds"/> seconds with a sound track and no picture at all (what a microphone recorded). Returns null where there is no ffmpeg.</summary>
+    internal static string? MakeSoundOnly(string folder, string name, int seconds = 2)
+    {
+        if (Path is null)
+            return null;
+
+        Directory.CreateDirectory(folder);
+        var file = System.IO.Path.Combine(folder, name);
+        var start = new ProcessStartInfo(Path) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100", "-t", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:a", "aac", file })
+            start.ArgumentList.Add(argument);
+        using var process = Process.Start(start)!;
+        var messages = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0 || !File.Exists(file))
+            throw new InvalidOperationException("ffmpeg could not make the test sound: " + messages);
+        return file;
+    }
+
     /// <summary>
     /// A video of <paramref name="seconds"/> seconds, 320x240, with a sound, in <paramref name="folder"/>. <paramref name="recorded"/> is the date the
     /// container says (UTC text, "2012-03-04T05:06:07Z"), or none. Returns null where there is no ffmpeg.

@@ -77,6 +77,7 @@ namespace PhotoLikerUI
 
             var preview = _env.NewPreview?.Invoke() ?? new VideoPlayerPanel { Compact = true };
             preview.View.Dock = DockStyle.Fill;
+            preview.KeepCaptionRoom = true; // a line comes and goes with the words: the picture is not to jump with it
             preview.Failed += (message, _) =>
             {
                 if (!IsDisposed)

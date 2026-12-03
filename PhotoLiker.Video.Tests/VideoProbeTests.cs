@@ -6,7 +6,7 @@ namespace PhotoLiker.Video.Tests;
 public class VideoProbeTests
 {
     private const string CanonAvi = """
-        Input #0, avi, from 'Y:\OldFotik\!Videos\!!Златка\!Video\MVI_4069.AVI':
+        Input #0, avi, from 'MVI_4069.AVI':
           Metadata:
             creation_time   : 2010-05-01 16:49:25
           Duration: 00:00:47.67, start: 0.000000, bitrate: 14900 kb/s
@@ -16,7 +16,7 @@ public class VideoProbeTests
         """;
 
     private const string AndroidMp4 = """
-        Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'D:\Downloads\VID_20231202_143606.mp4':
+        Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'VID_20231202_143606.mp4':
           Metadata:
             major_brand     : mp42
             minor_version   : 0
@@ -134,6 +134,59 @@ public class VideoProbeTests
             """;
 
         Assert.Null(VideoProbe.Parse(music));
+    }
+
+    // What ffmpeg printed for a microphone recording kept in an .mp4: it read the file well, there is only sound in it
+    private const string SoundOnlyMp4 = """
+        Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'microphone.mp4':
+          Metadata:
+            major_brand     : isom
+            minor_version   : 512
+            compatible_brands: isomiso2mp41
+          Duration: 00:10:01.70, start: 0.000000, bitrate: 79 kb/s
+          Stream #0:0[0x1]: Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 69 kb/s (default)
+              Metadata:
+                handler_name    : SoundHandler
+                vendor_id       : [0][0][0][0]
+        At least one output file must be specified
+        """;
+
+    [Fact]
+    public void AFileWithOnlySoundInIt_IsNotAVideo_AndSaysSo_NotWhatFfmpegSaysAtTheEnd()
+    {
+        Assert.Null(VideoProbe.Parse(SoundOnlyMp4));
+
+        var why = VideoProbe.Explain(SoundOnlyMp4);
+
+        Assert.Equal(string.Format(VideoLibStrings.NoPictureFormat, "aac, 44100 Hz, stereo"), why);
+        Assert.Contains("only sound", why);
+        Assert.DoesNotContain("output file", why); // ffmpeg's closing line, which is the same for every file read this way
+    }
+
+    [Fact]
+    public void ASoundWithACoverPicture_SaysItHasNoPicture_TooAndAVideoStillIsAVideo()
+    {
+        const string music = """
+            Input #0, mp3, from 'song.mp3':
+              Duration: 00:03:30.00, start: 0.025057, bitrate: 320 kb/s
+              Stream #0:0: Audio: mp3, 44100 Hz, stereo, fltp, 320 kb/s
+              Stream #0:1: Video: mjpeg (Baseline), yuvj420p(pc, bt470bg/unknown/unknown), 500x500 [SAR 1:1 DAR 1:1], 90k tbr, 90k tbn (attached pic)
+            At least one output file must be specified
+            """;
+
+        Assert.Equal(string.Format(VideoLibStrings.NoPictureFormat, "mp3, 44100 Hz, stereo"), VideoProbe.Explain(music));
+        Assert.NotNull(VideoProbe.Parse(CanonAvi)); // a file with a picture and a sound is read, there is nothing to explain
+    }
+
+    [Theory]
+    [InlineData("Y:\\x.avi: Invalid data found when processing input")]
+    [InlineData("")]
+    public void AnythingElseThatIsNotAVideo_SaysWhatFfmpegSaidLast(string text)
+    {
+        var why = VideoProbe.Explain(text);
+
+        Assert.Equal(string.Format(VideoLibStrings.UnreadableFormat, text), why);
+        Assert.DoesNotContain("only sound", why);
     }
 
     [Fact]

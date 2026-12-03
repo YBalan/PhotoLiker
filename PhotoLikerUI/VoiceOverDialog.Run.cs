@@ -66,7 +66,22 @@ namespace PhotoLikerUI
 
         internal Script? Script => _script;
 
-        internal VoiceOverWork? Work => _work;
+        internal VoiceOverWork? Work
+        {
+            get
+            {
+                SyncWorkLanguage();
+                return _work;
+            }
+        }
+
+        // The files of the voice, the subtitles, the replicas and the finished video have the language of the voice in their names: the work is told which language that is now, whenever it is asked for
+        // (the language is picked in the window, or comes from the video that was heard)
+        private void SyncWorkLanguage()
+        {
+            if (_work is not null)
+                _work.Language = SubtitleLanguage();
+        }
 
         internal IReadOnlyList<Correction> Proposals => _proposals;
 
@@ -160,6 +175,7 @@ namespace PhotoLikerUI
 
         private void UpdateEnabled()
         {
+            SyncWorkLanguage();
             var idle = !IsRunning;
             var haveVideo = _video is not null;
             var haveScript = _script is { Lines.Count: > 0 };
@@ -359,6 +375,7 @@ namespace PhotoLikerUI
                 folder = VoiceOverWork.DefaultFolder(_video);
             if (_work is null || _work.Folder != folder || _work.Video != _video)
                 _work = new VoiceOverWork(folder, _video, _env.Ffmpeg);
+            SyncWorkLanguage();
             return _work;
         }
 
@@ -642,6 +659,10 @@ namespace PhotoLikerUI
                 return;
 
             await RefreshVoicesAsync();
+
+            // Another language is another set of files (the voice, the subtitles, the video): what can be done with them is what the folder has for it
+            if (!IsDisposed)
+                UpdateEnabled();
         }
 
         /// <summary>Lists the voices of the engine that is picked for the language of the voice, and gives each speaker's box the list.</summary>

@@ -224,6 +224,7 @@ PhotoBookStrings.Contents = Contents
 # ──────────── VideoLibStrings ────────────
 VideoLibStrings.FfmpegNotFound = ffmpeg was not found next to the program (in its ffmpeg folder), so videos cannot be read.
 VideoLibStrings.UnreadableFormat = The video cannot be read: {0}
+VideoLibStrings.NoPictureFormat = The file has no picture, only sound ({0}), so there is nothing to show.
 VideoLibStrings.DateFromVideo = the date written in the video
 VideoLibStrings.DateFromFile = the date of the file (the video has no date that can be believed)
 VideoLibStrings.DateNone = none
@@ -2197,7 +2198,7 @@ VoiceOverStrings.StatusNoKeyFormat = {0} needs a key: press AI services...
 VoiceOverStrings.StatusVoicingFormat = Saying line {0} of {1}...
 VoiceOverStrings.StatusTrack = Putting the voice track together...
 VoiceOverStrings.StatusVoicedFormat = The voice is ready ({0} lines)
-VoiceOverStrings.StatusVoicedOtherNameFormat = The voice is ready ({0} lines). voice.wav is open in another program, so the track is {1}.
+VoiceOverStrings.StatusVoicedOtherNameFormat = The voice is ready ({0} lines). The voice file is open in another program, so the track is {1}.
 VoiceOverStrings.StatusNoVoiceTrack = Make the voice first: press Prepare replicas files.
 VoiceOverStrings.StatusFilmCraftMissing = FilmCraft is not installed: download it from the FilmCraft: link, or press Find... if it is somewhere else.
 VoiceOverStrings.StatusMakingVideoFormat = FilmCraft is making the video... {0}%

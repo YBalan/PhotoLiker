@@ -98,8 +98,28 @@ namespace PhotoLikerUI
             text ??= string.Empty;
             if (_caption.Text != text)
                 _caption.Text = text;
-            if (_caption.Visible != (text.Length > 0))
-                _caption.Visible = text.Length > 0;
+
+            // The line is docked under the picture: while it comes and goes the picture is made smaller and bigger by its height, and the engine draws it again each time (it jumped)
+            var show = text.Length > 0 || _keepCaptionRoom;
+            if (_caption.Visible != show)
+                _caption.Visible = show;
+        }
+
+        private bool _keepCaptionRoom;
+
+        /// <summary>
+        /// The line under the picture keeps its place when nothing is said (it is empty then), so that the picture keeps its size while the video goes on. For a video whose words are known (a line comes and goes
+        /// all the time); a video with no captions is shown without the line.
+        /// </summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool KeepCaptionRoom
+        {
+            get => _keepCaptionRoom;
+            set
+            {
+                _keepCaptionRoom = value;
+                SetCaption(_caption.Text);
+            }
         }
 
         /// <summary>Marks places on the slider (the moments a search found), or none; <paramref name="spoken"/> are the places among them that were found in what is said (teal ticks).</summary>
