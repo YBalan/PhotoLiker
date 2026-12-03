@@ -84,6 +84,9 @@ internal sealed class StandInFilmCraft : IMcpChannel
     /// <summary>How many files each import was given.</summary>
     public List<int> Imported { get; } = [];
 
+    /// <summary>The files that were imported, in the order they were given (the video, the voice, ...).</summary>
+    public List<string> ImportedFiles { get; } = [];
+
     /// <summary>A real video to write as the finished one (a copy of it) instead of the pretend one: for what is done to the finished video afterwards.</summary>
     public string? FinishedVideo { get; set; }
 
@@ -102,6 +105,7 @@ internal sealed class StandInFilmCraft : IMcpChannel
             {
                 var count = message["params"]!["arguments"]!["paths"]!.AsArray().Count; // the video and the voice, and the sound recorded separately when there is one
                 Imported.Add(count);
+                ImportedFiles.AddRange(message["params"]!["arguments"]!["paths"]!.AsArray().Select(path => path!.GetValue<string>()));
                 text = "{\"errors\":[],\"items\":[" + string.Join(',', Enumerable.Range(1, count)) + "]}";
             }
             else
@@ -254,9 +258,14 @@ public sealed class VoiceOverDialogTests : IDisposable
         return (environment, doubles);
     }
 
-    private VoiceOverDialog Create(string? video, VoiceOverEnvironment environment, bool dark = false, VoiceOverSettings? settings = null)
+    // The finished video of these tests is a pretend one (FilmCraft is in memory and writes a few words, or a copy of a tiny video), which is H.264 at best: the codec of the windows made here is H.264, as the
+    // finished video they make is, unless a test says another (the ones that are about the codec do). The replicas and the voice track are WAV (the tests read them as WAV), unless a test says MP3 (the ones that are about it do)
+    private VoiceOverDialog Create(string? video, VoiceOverEnvironment environment, bool dark = false, VoiceOverSettings? settings = null, FinalVideoCodec codec = FinalVideoCodec.H264, AudioFileFormat audio = AudioFileFormat.Wav)
     {
-        (settings ?? new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram() }).Save(SettingsFile);
+        settings ??= new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram() };
+        settings.VideoCodec = codec;
+        settings.AudioFormat = audio;
+        settings.Save(SettingsFile);
         return new VoiceOverDialog(video, dark, SettingsFile, environment)
         {
             AskVideoPath = video is null ? (_, _, _) => null : null, // a window without a video asks for one when it opens: nobody answers
@@ -1526,6 +1535,13 @@ public sealed class VoiceOverDialogTests : IDisposable
                 Assert.True(control.Right <= row.Parent!.ClientSize.Width, $"'{control.Text}' ends at {control.Right}, the column is {row.Parent.ClientSize.Width} wide");
             }
 
+            // And the two boxes of what the results are made as (each is in a field of its own, in a row of the group)
+            foreach (var box in new[] { dialog.VideoCodecCombo, dialog.AudioFormatCombo })
+            {
+                var field = box.Parent!;
+                Assert.True(field.Right <= field.Parent!.Parent!.ClientSize.Width, $"the field of '{box.SelectedItem}' ends at {field.Right}, the column is {field.Parent.Parent.ClientSize.Width} wide");
+            }
+
             await Task.CompletedTask;
         });
     }
@@ -2281,7 +2297,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.True(dialog.AiNotesBox.Enabled);
             Assert.True(dialog.AiNotesBox.Multiline);
             Assert.Equal("", dialog.AiNotesBox.Text);
-            Assert.Equal(VoiceOverStrings.PlaceholderAiNotes, dialog.AiNotesBox.PlaceholderText);
+            Assert.Equal(VoiceOverStrings.PlaceholderAiNotes, dialog.AiNotesBox.Hint);
             Assert.Equal(SpeechCorrection.MaximumNotes, dialog.AiNotesBox.MaxLength);
             var boxTop = dialog.AiNotesBox.PointToScreen(Point.Empty).Y;
             Assert.True(boxTop > dialog.AiLineButton.PointToScreen(Point.Empty).Y + dialog.AiLineButton.Height - 1); // under the buttons
@@ -3323,7 +3339,7 @@ public sealed class VoiceOverDialogTests : IDisposable
         var asked = new List<(string Title, string Filter, string Folder, string Name)>();
         var saved = _folder.File("for youtube.wav");
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }), async form =>
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
             dialog.AskAudioSavePath = (title, filter, folder, name) =>
@@ -3367,7 +3383,328 @@ public sealed class VoiceOverDialogTests : IDisposable
         Assert.Contains("*.mp3", offer.Filter);
         Assert.Contains("*.flac", offer.Filter);
         Assert.Equal(Path.GetDirectoryName(video), offer.Folder);
-        Assert.Equal("talk.uk.wav", offer.Name); // the name of the video and the language of the voice
+        Assert.Equal("talk.uk.mp3", offer.Name); // the name of the video and the language of the voice, and the kind of file that is the usual
+        Assert.StartsWith("MP3", offer.Filter); // which is offered first
+    }
+
+    // ── What the results are made as: H.265 or H.264, MP3 or WAV ─────────────────────
+
+    [Fact]
+    public void TheVideoCodecAndTheAudioFile_AreChosenInTheVideoGroup_StartAsH265AndMp3_AndAreKeptBetweenTwoUses()
+    {
+        var (environment, _) = Env();
+        Assert.False(File.Exists(SettingsFile)); // a first use: nothing was chosen yet
+
+        // Nothing kept: the usual ones, in the group of the finished video, between its sound and the subtitles
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            Assert.Equal("H.265", dialog.VideoCodecCombo.SelectedItem!.ToString());
+            Assert.Equal("MP3", dialog.AudioFormatCombo.SelectedItem!.ToString());
+            Assert.Equal(["H.265", "H.264"], dialog.VideoCodecCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.Equal(["MP3", "WAV"], dialog.AudioFormatCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.True(dialog.VideoCodecCombo.Enabled && dialog.AudioFormatCombo.Enabled);
+
+            var group = dialog.BurnCheck.Parent!.Parent;
+            var formats = dialog.VideoCodecCombo.Parent!.Parent!;
+            Assert.Same(group, formats.Parent);
+            Assert.Same(formats, dialog.AudioFormatCombo.Parent!.Parent); // side by side
+            Assert.True(dialog.OriginalCombo.Parent!.Parent!.Top < formats.Top && formats.Top < dialog.BurnCheck.Parent!.Top);
+            Assert.Equal(VoiceOverStrings.LabelVideoCodec, ((Label)dialog.VideoCodecCombo.Parent!.Controls[0]).Text); // the words are beside the box
+            Assert.Equal(VoiceOverStrings.LabelAudioFormat, ((Label)dialog.AudioFormatCombo.Parent!.Controls[0]).Text);
+            Assert.True(dialog.VideoCodecCombo.Parent!.Controls[0].Right <= dialog.VideoCodecCombo.Left && dialog.AudioFormatCombo.Parent!.Controls[0].Right <= dialog.AudioFormatCombo.Left);
+
+            dialog.VideoCodecCombo.SelectedIndex = 1;
+            dialog.AudioFormatCombo.SelectedIndex = 1;
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        var kept = VoiceOverSettings.Load(SettingsFile);
+        Assert.Equal((FinalVideoCodec.H264, AudioFileFormat.Wav), (kept.VideoCodec, kept.AudioFormat));
+        kept.VideoCrf = 18; // a quality that was written in the file by hand
+        kept.Save(SettingsFile);
+
+        // The next use shows them as they were left, and a quality that is not in the window is not lost by closing it
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.Equal("H.264", dialog.VideoCodecCombo.SelectedItem!.ToString());
+            Assert.Equal("WAV", dialog.AudioFormatCombo.SelectedItem!.ToString());
+
+            dialog.VideoCodecCombo.SelectedIndex = 0;
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        var again = VoiceOverSettings.Load(SettingsFile);
+        Assert.Equal((FinalVideoCodec.H265, AudioFileFormat.Wav, 18), (again.VideoCodec, again.AudioFormat, again.VideoCrf));
+    }
+
+    [Fact]
+    public void MakeVideo_WithH265_MakesTheVideoH265_AndWithH264_LeavesItAsFilmCraftWroteIt()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var finished = TestFfmpeg.MakeMp4(_folder.Path, "finished.mp4", "2020-01-01T00:00:00Z", seconds: 2, sound: true); // what FilmCraft would write: H.264
+        Assert.Contains("Video: h264", TestFfmpeg.Describe(finished));
+        var (environment, doubles) = Env();
+        doubles.Film.FinishedVideo = finished;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, codec: FinalVideoCodec.H265), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync());
+            Assert.Equal("H.265", dialog.VideoCodecCombo.SelectedItem!.ToString());
+
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+
+            var streams = TestFfmpeg.Describe(dialog.Work!.OutputPath);
+            Assert.Contains("Video: hevc", streams); // the picture was made H.265 ...
+            Assert.Single(Regex.Matches(streams, "Audio:")); // ... and the sound is there
+            Assert.Equal(string.Format(VoiceOverStrings.StatusDoneFormat, dialog.Work.OutputPath), dialog.StatusText);
+            Assert.False(File.Exists(dialog.Work.OutputPath + ".h265.part.mp4"));
+
+            // Chosen again in the window, for the next video
+            dialog.VideoCodecCombo.SelectedIndex = 1;
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+            Assert.Contains("Video: h264", TestFfmpeg.Describe(dialog.Work.OutputPath));
+        }, seconds: 240);
+    }
+
+    [Fact]
+    public void MakeVideo_WhenFfmpegCannotMakeItH265_SaysSo_AndTheVideoFilmCraftWroteStays()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env(); // FilmCraft writes a pretend video: not one that ffmpeg can read
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, codec: FinalVideoCodec.H265), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync());
+
+            Assert.False(await dialog.MakeVideoAsync());
+
+            Assert.Contains("H.265", dialog.StatusText);
+            Assert.Equal("a pretend video", File.ReadAllText(dialog.Work!.OutputPath)); // what FilmCraft wrote is still there
+            Assert.True(dialog.MakeVideoButton.Enabled); // and the window is ready for another go
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void SaveAudio_OffersTheKindOfFileTheSettingSays_FirstAndUnderItsName_AndTheOneThatIsPickedIsMade()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var finished = TestFfmpeg.MakeMp4(_folder.Path, "finished.mp4", "2020-01-01T00:00:00Z", seconds: 2, sound: true);
+        var (environment, doubles) = Env();
+        doubles.Film.FinishedVideo = finished;
+        var asked = new List<(string Filter, string Name)>();
+        var saved = _folder.File("picked.mp3"); // MP3 is picked in the window of saving though the setting is WAV: what is picked is made
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute, AudioFormat = AudioFileFormat.Wav }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.AskAudioSavePath = (_, filter, _, name) =>
+            {
+                asked.Add((filter, name));
+                return saved;
+            };
+            Assert.True(await dialog.VoiceAsync());
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+
+            Assert.Equal("WAV", dialog.AudioFormatCombo.SelectedItem!.ToString());
+            Assert.True(await dialog.SaveAudioAsync(), dialog.StatusText);
+            Assert.Contains("Audio: mp3", TestFfmpeg.Describe(saved));
+
+            dialog.AudioFormatCombo.SelectedIndex = 0; // MP3: chosen in the window, no need to close it
+            Assert.True(await dialog.SaveAudioAsync(), dialog.StatusText);
+        }, seconds: 240);
+
+        Assert.Equal(2, asked.Count);
+        Assert.Equal("talk.uk.wav", asked[0].Name);
+        Assert.StartsWith("WAV", asked[0].Filter);
+        Assert.Contains("*.mp3", asked[0].Filter);
+        Assert.Equal("talk.uk.mp3", asked[1].Name);
+        Assert.StartsWith("MP3", asked[1].Filter);
+        Assert.Contains("*.wav", asked[1].Filter);
+    }
+
+    // ── The replicas and the voice track kept as MP3 ────────────────────────────
+
+    [Fact]
+    public void WithMp3_TheVoiceKeepsTheReplicasAndTheTrackAsMp3_TheVideoIsMadeWithTheTrack_AndTheLineIsPlayedFromItsMp3()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        var label = string.Empty;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            var work = dialog.Work!;
+            label = work.VoiceLabel;
+            Assert.Equal(2, Directory.GetFiles(work.PhrasesFolder, "*.mp3").Length); // a replica for each line, as MP3
+            Assert.Equal(2, Directory.GetFiles(work.PhrasesFolder).Length); // and no WAV, no half made file
+            Assert.Equal($"voice.uk.{label}.mp3", Path.GetFileName(work.VoicePath));
+            Assert.Equal(work.CanonicalVoicePath, work.VoicePath);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText); // the track has the name that is the usual one: nothing is said about another name
+            Assert.True(dialog.MakeVideoButton.Enabled);
+
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+            Assert.Contains(work.VoicePath, doubles.Film.ImportedFiles); // FilmCraft was given the MP3 track
+
+            // The line is played from its MP3: decoded, with the rate and the length of what the voice said
+            var played = new List<Pcm>();
+            dialog.PlayOverride = played.Add;
+            var line = dialog.Script!.Lines[0];
+            dialog.PlayLine(0);
+            var voice = Assert.Single(played);
+            Assert.Equal(24000, voice.SampleRate);
+            Assert.InRange(voice.Seconds, 0.04 * line.ToSay.Trim().Length - 0.06, 0.04 * line.ToSay.Trim().Length + 0.06);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusPlayingVoiceFormat, 1), dialog.StatusText);
+        }, seconds: 240);
+
+        // The next use finds the MP3 track and can make the video with it, with no voice said again
+        var (second, again) = Env();
+        Ui.Run(() => Create(video, second, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal($"voice.uk.{label}.mp3", Path.GetFileName(dialog.Work!.VoicePath));
+            Assert.True(dialog.MakeVideoButton.Enabled);
+            Assert.Empty(again.Voices.Said);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ChangingTheAudioFileToWav_KeepsWhatTheVoiceSaid_AndMakesTheTrackWav_AndBackAgain()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            var work = dialog.Work!;
+            Assert.EndsWith(".mp3", work.VoicePath);
+            Assert.Equal(2, doubles.Voices.Said.Count);
+            var replicas = Directory.GetFiles(work.PhrasesFolder).Order().ToList();
+
+            // Chosen in the window: the replicas that are there are right as they are (nothing is said again), the track is made again as WAV, and the MP3 track is gone
+            dialog.AudioFormatCombo.SelectedIndex = 1;
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(2, doubles.Voices.Said.Count);
+            Assert.Equal(replicas, Directory.GetFiles(work.PhrasesFolder).Order().ToList());
+            Assert.EndsWith(".wav", work.VoicePath);
+            Assert.Single(Directory.GetFiles(work.Folder, "voice.*"));
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
+
+            // A line that is corrected is said again, and kept as the setting says now (WAV)
+            dialog.Script!.Lines[1].Text = "Інший текст.";
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(3, doubles.Voices.Said.Count);
+            Assert.Single(Directory.GetFiles(work.PhrasesFolder, "*.wav"));
+            Assert.Single(Directory.GetFiles(work.PhrasesFolder, "*.mp3"));
+
+            // And back to MP3
+            dialog.AudioFormatCombo.SelectedIndex = 0;
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.EndsWith(".mp3", work.VoicePath);
+            Assert.Equal(3, doubles.Voices.Said.Count);
+        }, seconds: 300);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+
+    // How many lines of words are drawn in the text area of a box (as the window paints them): the rows that have something other than the background in them, counted by the groups they come in
+    private static int LinesOfInk(Form window, Control box)
+    {
+        using var bitmap = new Bitmap(window.Width, window.Height);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            var context = graphics.GetHdc();
+            PrintWindow(window.Handle, context, 2);
+            graphics.ReleaseHdc(context);
+        }
+
+        var corner = box.PointToScreen(Point.Empty);
+        var left = corner.X - window.Left;
+        var top = corner.Y - window.Top;
+        var lines = 0;
+        var inside = false;
+        for (var y = 3; y < box.ClientSize.Height - 3; y++)
+        {
+            var ink = false;
+            for (var x = 3; x < box.ClientSize.Width - 25 && !ink; x++) // not the scroll bar at the right
+            {
+                var pixel = bitmap.GetPixel(left + x, top + y);
+                ink = Math.Abs(pixel.R - box.BackColor.R) + Math.Abs(pixel.G - box.BackColor.G) + Math.Abs(pixel.B - box.BackColor.B) > 90;
+            }
+
+            if (ink && !inside)
+                lines++;
+            inside = ink;
+        }
+
+        return lines;
+    }
+
+    [Fact]
+    public void TheHintOfTheAiNotesBox_IsWrappedAtTheWords_InsteadOfBeingCutOffOnOneLine_AndGoesWhenSomethingIsTyped()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Roomy(Create(video, environment)), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var box = dialog.AiNotesBox;
+            Assert.Equal(VoiceOverStrings.PlaceholderAiNotes, box.Hint);
+            Assert.Equal("", box.PlaceholderText); // the placeholder of a text box is one line cut with "...": it is not used
+            Assert.True(VoiceOverStrings.PlaceholderAiNotes.Length > 100); // a sentence that says what to write, not a few words
+
+            // As narrow as the column of the script can be made: the hint goes on to the next lines instead of ending in "..."
+            box.Dock = DockStyle.None;
+            box.Width = 330;
+            dialog.Refresh();
+            Application.DoEvents();
+            Assert.InRange(LinesOfInk(dialog, box), 2, 3); // all of it is there: it fits the three lines of the box
+
+            // Typed words take its place (and are one line: nothing of the hint is left under them)
+            box.Text = "More context";
+            dialog.Refresh();
+            Application.DoEvents();
+            Assert.Equal(1, LinesOfInk(dialog, box));
+
+            // Cleared: it is back
+            box.Text = "";
+            dialog.Refresh();
+            Application.DoEvents();
+            Assert.InRange(LinesOfInk(dialog, box), 2, 3);
+        }, seconds: 180);
     }
 
     // ── Opening the project in FilmCraft ────────────────────────────────────────

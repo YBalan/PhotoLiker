@@ -157,10 +157,10 @@ public class SecondAudioTrackTests
         Directory.CreateDirectory(work.Folder);
         File.Copy(Tone(folder, "voice-of-work.wav", 300, 3), work.VoicePath);
 
-        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { Original = OriginalSound.Mute }, "en", false, null, null, CancellationToken.None, "uk");
+        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Mute }, "en", false, null, null, CancellationToken.None, "uk");
         Assert.Single(AudioLines(work.OutputPath));
 
-        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None, "uk");
+        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None, "uk");
 
         var audio = AudioLines(work.OutputPath);
         Assert.Equal(2, audio.Count);
@@ -185,7 +185,7 @@ public class SecondAudioTrackTests
         work.SetAlternativeAudio(Tone(folder, "mic.wav", 220, 3, amplitude: 0.6f)); // the loud recording
 
         // The sound of the video is taken away from the mix, and the recording is the original that is kept
-        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None, "uk");
+        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None, "uk");
 
         Assert.Equal(2, AudioLines(work.OutputPath).Count);
         RealFfmpeg.Execute("-i", work.OutputPath, "-map", "0:a:1", "-ac", "1", "-ar", "16000", folder.File("second.wav"));
@@ -204,7 +204,7 @@ public class SecondAudioTrackTests
         work.SetAlternativeAudio(folder.File("mic.wav")); // not there
         var imported = new List<int>();
 
-        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => work.MakeVideoAsync(Maker(video, imported), new VoiceOverSettings { Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => work.MakeVideoAsync(Maker(video, imported), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None));
 
         Assert.Equal(VoiceOverFailure.NotReady, failure.Reason);
         Assert.Empty(imported); // FilmCraft was not asked for anything

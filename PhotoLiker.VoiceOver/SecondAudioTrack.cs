@@ -24,7 +24,7 @@ namespace PhotoLiker.VoiceOver
             if (!File.Exists(original))
                 throw new VoiceOverException($"The sound {original} is not there.", VoiceOverFailure.SoundFailed);
 
-            var length = await DurationAsync(video, cancellationToken).ConfigureAwait(false);
+            var length = await DurationAsync(ffmpeg, video, cancellationToken).ConfigureAwait(false);
             var partial = video + ".tracks.part.mp4";
             var known = !string.IsNullOrWhiteSpace(originalLanguage);
             var arguments = new List<string>
@@ -73,7 +73,7 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>How long the video is, in seconds (ffmpeg says it when it is given a file and nothing to make); null when it does not.</summary>
-        private async Task<double?> DurationAsync(string video, CancellationToken cancellationToken)
+        internal static async Task<double?> DurationAsync(string? ffmpeg, string video, CancellationToken cancellationToken)
         {
             var result = await FfmpegRun.RunAsync(ffmpeg, ["-hide_banner", "-nostdin", "-i", video], cancellationToken).ConfigureAwait(false);
             if (DurationLine().Match(result.Messages) is not { Success: true } match)

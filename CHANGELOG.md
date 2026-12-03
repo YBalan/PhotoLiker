@@ -21,6 +21,7 @@ Releases before 4.0.1, and the ones since that changed only tests, are not liste
 - Fixed an .mp4 that holds only sound: it now says it has no picture, not "At least one output file must be specified".
 - Fixed the picture of a video jumping each time the line of words under it appeared or went away.
 - Added a Tell the AI more box to Computer voice, so you can give the AI that corrects the lines more context or explain the problem.
+- Added Video codec (H.265 or H.264) and Audio file (MP3 or WAV) choices to Computer voice, for the video, the saved audio, the replicas and the voice track.
 
 ## 4.7.17 - 2026-11-27
 

@@ -60,7 +60,7 @@ namespace PhotoLikerUI
                 if (VoiceOverWork.ChooseVoices(script, _voices).TryGetValue(line.Speaker, out var chosen)
                     && work.PhraseOf(row, line, engineId, chosen, settings.Speed) is { } file)
                 {
-                    sound = Read(() => WavFile.Read(file));
+                    sound = Read(() => Mp3Files.Read(file, _env.Ffmpeg)); // a WAV is read, an MP3 is decoded (a fifth of a second)
                     voice = sound is not null;
                 }
 
@@ -84,7 +84,7 @@ namespace PhotoLikerUI
             {
                 return read();
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or VoiceOverException)
             {
                 return null;
             }

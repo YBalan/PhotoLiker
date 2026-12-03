@@ -11,6 +11,9 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The endings of the files that can be made, the usual one first.</summary>
         public static IReadOnlyList<string> Extensions { get; } = [".wav", ".mp3", ".flac"];
 
+        /// <summary>The ending of the file of a kind that the settings offer (<c>.mp3</c>, <c>.wav</c>).</summary>
+        public static string Extension(AudioFileFormat format) => format == AudioFileFormat.Wav ? ".wav" : ".mp3";
+
         /// <summary>
         /// Writes the first sound track of <paramref name="video"/> to <paramref name="target"/>; its ending says the kind of file (<c>.wav</c> keeps everything, <c>.mp3</c> is much smaller, <c>.flac</c> keeps everything in half the size).
         /// The file is made under another name and moved when whole. The sound has the sample rate and the channels the video has.

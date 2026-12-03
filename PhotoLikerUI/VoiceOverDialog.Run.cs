@@ -205,7 +205,7 @@ namespace PhotoLikerUI
             AiCombo.Enabled = idle;
             AiNotesBox.Enabled = idle && haveVideo; // the notes are of a video: there is none to keep them with before one is opened
             VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
-            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = idle;
+            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = VideoCodecCombo.Enabled = AudioFormatCombo.Enabled = idle;
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
             ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
@@ -1010,8 +1010,8 @@ namespace PhotoLikerUI
         // ── The audio for YouTube ───────────────────────────────────────────
 
         /// <summary>
-        /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file where the person says (WAV, MP3 or FLAC; named after the video with the language of the voice,
-        /// <c>Birthday.en.wav</c>): YouTube Studio takes it as the audio of another language of the video. Returns whether it was saved.
+        /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file where the person says (MP3 or WAV as the setting says, or FLAC; named after the video with the language
+        /// of the voice, <c>Birthday.en.mp3</c>): YouTube Studio takes it as the audio of another language of the video. Returns whether it was saved.
         /// </summary>
         internal async Task<bool> SaveAudioAsync()
         {
@@ -1025,8 +1025,12 @@ namespace PhotoLikerUI
             }
 
             var folder = Path.GetDirectoryName(Path.GetFullPath(work.Video)) ?? string.Empty;
-            var name = work.AudioFileName(SubtitleLanguage());
-            const string filter = "WAV (*.wav)|*.wav|MP3 (*.mp3)|*.mp3|FLAC (*.flac)|*.flac";
+            // The kind of file that the settings say is offered first (and its ending is the one that is added to a name typed without one)
+            var format = Pick(AudioFormatCombo, AudioFileFormat.Mp3);
+            var name = work.AudioFileName(SubtitleLanguage(), format);
+            var filter = format == AudioFileFormat.Wav
+                ? "WAV (*.wav)|*.wav|MP3 (*.mp3)|*.mp3|FLAC (*.flac)|*.flac"
+                : "MP3 (*.mp3)|*.mp3|WAV (*.wav)|*.wav|FLAC (*.flac)|*.flac";
             string? target;
             if (AskAudioSavePath is { } prompt)
             {
@@ -1034,7 +1038,7 @@ namespace PhotoLikerUI
             }
             else
             {
-                using var dialog = new SaveFileDialog { Title = VoiceOverStrings.SaveAudioTitle, Filter = filter, InitialDirectory = Directory.Exists(folder) ? folder : string.Empty, FileName = name, DefaultExt = "wav", AddExtension = true, OverwritePrompt = true };
+                using var dialog = new SaveFileDialog { Title = VoiceOverStrings.SaveAudioTitle, Filter = filter, InitialDirectory = Directory.Exists(folder) ? folder : string.Empty, FileName = name, DefaultExt = AudioExporter.Extension(format).TrimStart('.'), AddExtension = true, OverwritePrompt = true };
                 target = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
             }
 
@@ -1278,6 +1282,7 @@ namespace PhotoLikerUI
                 SetFraction(fraction);
                 SetStatus(string.Format(VoiceOverStrings.StatusVoicingFormat, Math.Min(count, (int)(fraction * count) + 1), count));
             });
+            work.StoreAs = settings.AudioFormat; // the replicas and the voice track are kept as the audio file setting says
             var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token);
 
             SetStatus(VoiceOverStrings.StatusTrack);
@@ -1312,8 +1317,16 @@ namespace PhotoLikerUI
                 SetFraction(fraction);
                 SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, (int)Math.Round(fraction * 100)));
             });
+            // FilmCraft writes H.264; the picture is made H.265 after it (that has a percentage of its own)
+            var recoding = new Progress<double>(fraction =>
+            {
+                if (IsDisposed)
+                    return;
+                SetFraction(fraction);
+                SetStatus(string.Format(VoiceOverStrings.StatusRecodingFormat, (int)Math.Round(fraction * 100)));
+            });
             SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, 0));
-            await work.MakeVideoAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, progress, note, token, _script is { Language.Length: > 0 } ? _script.Language : null);
+            await work.MakeVideoAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, progress, note, token, _script is { Language.Length: > 0 } ? _script.Language : null, recoding);
             SavedPath = work.OutputPath;
             SetStatus(string.Format(VoiceOverStrings.StatusDoneFormat, work.OutputPath));
         }

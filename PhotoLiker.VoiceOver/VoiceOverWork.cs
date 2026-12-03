@@ -54,6 +54,14 @@ namespace PhotoLiker.VoiceOver
         /// </summary>
         public string VoiceLabel { get; set; } = string.Empty;
 
+        /// <summary>
+        /// What the voice's files are kept as: the phrases it says (the replicas) and the voice track. MP3 is a fourth of the size of WAV; it costs a little time to make and to read back (see <see cref="Mp3Files"/>).
+        /// A file of the other kind that is already there is used as it is, so that a change of this does not say everything again; the next phrases and the next track are kept as this says.
+        /// </summary>
+        public AudioFileFormat StoreAs { get; set; } = AudioFileFormat.Wav;
+
+        private string StoredExtension => StoreAs == AudioFileFormat.Mp3 ? Mp3Files.Extension : ".wav";
+
         // What the voice track and the project of a language and a voice are called after: "en.Ryan-male" (the language, then the voice)
         private string TagAndVoice => VoiceLabel.Length > 0 ? Tag + "." + VoiceLabel : Tag;
 
@@ -158,13 +166,13 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
-        /// <summary>The usual name of the voice track: <c>voice.en.Ryan-male.wav</c> (the language, then the voice that says the lines; <c>voice.en.wav</c> while the voice is not known).</summary>
-        public string CanonicalVoicePath => Path.Combine(Folder, $"voice.{TagAndVoice}.wav");
+        /// <summary>The usual name of the voice track: <c>voice.en.Ryan-male.wav</c>, or <c>.mp3</c> as <see cref="StoreAs"/> says (the language, then the voice that says the lines; <c>voice.en.wav</c> while the voice is not known).</summary>
+        public string CanonicalVoicePath => Path.Combine(Folder, $"voice.{TagAndVoice}{StoredExtension}");
 
         // The voice tracks of this language and voice that are in the folder (the usual name, and the ones with a number): the tracks of another voice are another voice's
         private IEnumerable<string> VoiceFiles() =>
-            Directory.EnumerateFiles(Folder, $"voice.{TagAndVoice}*.wav").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),
-                $@"^voice\.{System.Text.RegularExpressions.Regex.Escape(TagAndVoice)}( \(\d+\))?\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
+            Directory.EnumerateFiles(Folder, $"voice.{TagAndVoice}*").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),
+                $@"^voice\.{System.Text.RegularExpressions.Regex.Escape(TagAndVoice)}( \(\d+\))?\.(wav|mp3)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
         /// <summary>The subtitles that the voice made (timed by where its phrases are), for the language of the voice: <c>subtitles.en.srt</c>.</summary>
         public string SubtitlesPath => Path.Combine(Folder, $"subtitles.{Tag}.srt");
@@ -318,62 +326,122 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>
-        /// Step 6: the voice says every line. A line that has the same text, voice and pace as when it was last said is not said again (its file is kept), so that a change of one line costs one line.
-        /// Returns the file of each line (null for a line that has nothing to say).
+        /// Step 6: the voice says every line. A line that has the same text, voice and pace as when it was last said is not said again (its file is kept, whether it is a WAV or an MP3), so that a change of one line
+        /// costs one line. Returns the file of each line (null for a line that has nothing to say). With <see cref="StoreAs"/> MP3 the phrase is made into an MP3 while the voice says the next one.
         /// </summary>
+        /// <exception cref="VoiceOverException">A phrase could not be said (<see cref="VoiceOverFailure.VoiceFailed"/>), or could not be kept as MP3 (the same: the files that were made are kept).</exception>
         public async Task<IReadOnlyList<string?>> SpeakAsync(Script script, IVoiceEngine engine, IReadOnlyDictionary<int, VoiceInfo> voices, double speed, IProgress<double>? progress, CancellationToken cancellationToken)
         {
             Directory.CreateDirectory(PhrasesFolder);
             TakeOldPhrases();
             var files = new List<string?>();
             var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            for (var i = 0; i < script.Lines.Count; i++)
+            var storing = new List<Task>();
+            using var gate = new SemaphoreSlim(Math.Max(1, Math.Min(4, Environment.ProcessorCount / 2)));
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report((double)i / Math.Max(1, script.Lines.Count));
-                var line = script.Lines[i];
-                var text = line.ToSay.Trim();
-                if (text.Length == 0)
+                for (var i = 0; i < script.Lines.Count; i++)
                 {
-                    files.Add(null);
-                    continue;
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report((double)i / Math.Max(1, script.Lines.Count));
+                    var line = script.Lines[i];
+                    var text = line.ToSay.Trim();
+                    if (text.Length == 0)
+                    {
+                        files.Add(null);
+                        continue;
+                    }
+
+                    if (!voices.TryGetValue(line.Speaker, out var voice))
+                        throw new VoiceOverException($"There is no voice for {script.LabelOf(line.Speaker)}.", VoiceOverFailure.VoiceFailed);
+
+                    var stem = PhraseStem(i, engine.Id, voice, speed, text);
+                    var path = PhraseFileOf(stem);
+                    if (path is null)
+                    {
+                        path = stem + StoredExtension;
+                        var partial = stem + ".part.wav";
+                        try
+                        {
+                            await engine.SynthesizeAsync(text, voice, speed, partial, cancellationToken).ConfigureAwait(false);
+                            if (StoreAs == AudioFileFormat.Mp3)
+                                storing.Add(StoreAsMp3Async(partial, path, gate, cancellationToken)); // the next phrase is said meanwhile
+                            else
+                                AtomicFile.Replace(partial, path);
+                        }
+                        catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
+                        {
+                            throw new VoiceOverException($"Line {i + 1} could not be said: {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+                        }
+                        finally
+                        {
+                            if (StoreAs != AudioFileFormat.Mp3)
+                                AtomicFile.TryDelete(partial);
+                        }
+                    }
+
+                    keep.Add(path);
+                    files.Add(path);
                 }
-
-                if (!voices.TryGetValue(line.Speaker, out var voice))
-                    throw new VoiceOverException($"There is no voice for {script.LabelOf(line.Speaker)}.", VoiceOverFailure.VoiceFailed);
-
-                var path = PhrasePath(i, engine.Id, voice, speed, text);
-                keep.Add(path);
-                if (!File.Exists(path) || new FileInfo(path).Length < 100)
+            }
+            finally
+            {
+                // What is being made into MP3 is finished (or stopped) before this ends: nothing is left running, and no half made file is left. The first thing that went wrong in it is told after the loop
+                await Task.WhenAll(storing.Select(async task =>
                 {
-                    var partial = path + ".part.wav";
                     try
                     {
-                        await engine.SynthesizeAsync(text, voice, speed, partial, cancellationToken).ConfigureAwait(false);
-                        AtomicFile.Replace(partial, path);
+                        await task.ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
+                    catch
                     {
-                        throw new VoiceOverException($"Line {i + 1} could not be said: {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+                        // told below
                     }
-                    finally
-                    {
-                        AtomicFile.TryDelete(partial);
-                    }
-                }
-
-                files.Add(path);
+                })).ConfigureAwait(false);
             }
+
+            foreach (var failed in storing.Where(t => t.IsFaulted))
+                throw failed.Exception!.InnerException ?? failed.Exception;
+            cancellationToken.ThrowIfCancellationRequested();
 
             // What these voices said before for lines that have changed (or are gone) is not needed now; what another voice said stays (the person may go back to that voice: nothing is said again),
             // and so does a file of a name that is not a phrase's of this version (it is not wanted: the earlier version named them by the hash alone)
             var said = voices.Values.Select(v => v.FileLabel).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var old in Directory.EnumerateFiles(PhrasesFolder, "*.wav").Where(f => !keep.Contains(f) && !OfAnotherVoice(f, said)))
+            foreach (var old in Directory.EnumerateFiles(PhrasesFolder).Where(f => IsSoundFile(f) && !keep.Contains(f) && !OfAnotherVoice(f, said)))
                 AtomicFile.TryDelete(old);
 
             progress?.Report(1);
             return files;
         }
+
+        // A phrase that the voice has said, kept as MP3: the WAV it wrote is made into the MP3 (at most a few at a time), and the WAV is deleted. Two phrases or more may be at it at once; ffmpeg takes its time to start
+        private async Task StoreAsMp3Async(string partial, string mp3, SemaphoreSlim gate, CancellationToken cancellationToken)
+        {
+            try
+            {
+                // The WAV is deleted whatever happens, also when the stop comes while the phrase waits for its turn
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    await Mp3Files.EncodeAsync(partial, mp3, ffmpeg, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            }
+            catch (VoiceOverException ex)
+            {
+                throw new VoiceOverException($"{Path.GetFileName(mp3)} could not be kept as MP3 (choose WAV for the audio files to skip this): {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+            }
+            finally
+            {
+                AtomicFile.TryDelete(partial);
+            }
+        }
+
+        private static bool IsSoundFile(string file) =>
+            file.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) || file.EndsWith(Mp3Files.Extension, StringComparison.OrdinalIgnoreCase);
 
         // A folder of an earlier version has the phrases in phrases\ itself, whatever the language was. A phrase is named by what it was made of (its text, voice and pace), so one that is still wanted is still right:
         // they are moved into the folder of this language, and the ones that are not wanted are deleted with the rest below
@@ -400,12 +468,25 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
-        // A file of a phrase is named by the place of its line, the voice that said it (its name and sex: 0003-Ryan-male-ab12cd34ef.wav) and by what it was made of (the engine, the voice, the pace and the text,
-        // as a hash), so that a line that is not changed is not said again
-        private string PhrasePath(int lineIndex, string engineId, VoiceInfo voice, double speed, string text) =>
-            Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{voice.FileLabel}-{Hash(engineId, voice.Key, speed, text)}.wav");
+        // A file of a phrase is named by the place of its line, the voice that said it (its name and sex: 0003-Ryan-male-ab12cd34ef.wav, or .mp3) and by what it was made of (the engine, the voice, the pace and the text,
+        // as a hash), so that a line that is not changed is not said again. The name without the ending is the stem
+        private string PhraseStem(int lineIndex, string engineId, VoiceInfo voice, double speed, string text) =>
+            Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{voice.FileLabel}-{Hash(engineId, voice.Key, speed, text)}");
 
-        private static readonly System.Text.RegularExpressions.Regex PhraseName = new(@"^\d{4}-(?<voice>.+)-[0-9a-f]{10}\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // The file that is there for a stem: of the kind that is asked for (StoreAs), else of the other kind (a phrase that was said before the choice was changed is still right)
+        private string? PhraseFileOf(string stem)
+        {
+            foreach (var extension in StoreAs == AudioFileFormat.Mp3 ? new[] { Mp3Files.Extension, ".wav" } : new[] { ".wav", Mp3Files.Extension })
+            {
+                var file = stem + extension;
+                if (File.Exists(file) && new FileInfo(file).Length >= 100)
+                    return file;
+            }
+
+            return null;
+        }
+
+        private static readonly System.Text.RegularExpressions.Regex PhraseName = new(@"^\d{4}-(?<voice>.+)-[0-9a-f]{10}\.(wav|mp3)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
         // A phrase that a voice other than these said (by its name): kept, it is that voice's
         private static bool OfAnotherVoice(string file, HashSet<string> voices) =>
@@ -433,8 +514,7 @@ namespace PhotoLiker.VoiceOver
             if (text.Length == 0)
                 return null;
 
-            var path = PhrasePath(lineIndex, engineId, voice, speed, text);
-            return File.Exists(path) && new FileInfo(path).Length >= 100 ? path : null;
+            return PhraseFileOf(PhraseStem(lineIndex, engineId, voice, speed, text));
         }
 
         /// <summary>
@@ -462,15 +542,35 @@ namespace PhotoLiker.VoiceOver
             // The track is made in a file of its own and then put in place: a program that has the old track open (a player that was used to hear it) must not make the step fail
             Directory.CreateDirectory(Folder);
             var temporary = Path.Combine(Folder, "voice.part.wav");
+            var temporaryMp3 = Path.Combine(Folder, "voice.part.mp3");
             IReadOnlyList<PlacedPhrase> placed;
             try
             {
                 placed = await VoiceTrack.BuildAsync(script, phrases, temporary, options, videoSeconds, ffmpeg, progress, cancellationToken).ConfigureAwait(false);
-                PutVoiceTrackInPlace(temporary);
+                if (StoreAs == AudioFileFormat.Mp3)
+                {
+                    // The track is written as a WAV (the sound as it is mixed) and kept as an MP3: FilmCraft reads it with the voice where it is in time, as it does the WAV
+                    try
+                    {
+                        await Mp3Files.EncodeAsync(temporary, temporaryMp3, ffmpeg, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (VoiceOverException ex)
+                    {
+                        throw new VoiceOverException($"The voice track could not be kept as MP3 (choose WAV for the audio files to skip this): {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+                    }
+
+                    AtomicFile.TryDelete(temporary);
+                    PutVoiceTrackInPlace(temporaryMp3);
+                }
+                else
+                {
+                    PutVoiceTrackInPlace(temporary);
+                }
             }
             catch
             {
                 AtomicFile.TryDelete(temporary);
+                AtomicFile.TryDelete(temporaryMp3);
                 throw;
             }
 
@@ -480,12 +580,14 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>
-        /// Puts the new voice track where the track is: over <c>voice.en.wav</c> (tried a few times: a virus scanner may hold a new file for a moment). When another program keeps the old one open (it cannot be written over
+        /// Puts the new voice track where the track is: over <c>voice.en.wav</c> (or <c>.mp3</c>; tried a few times: a virus scanner may hold a new file for a moment). When another program keeps the old one open (it cannot be written over
         /// then) the new track is <c>voice.en (2).wav</c>, or the next number that can be had, and is the track from then on; the old files are deleted when they can be. The tracks of other languages are not touched.
         /// </summary>
         private void PutVoiceTrackInPlace(string temporary)
         {
-            var placed = CanonicalVoicePath;
+            var extension = Path.GetExtension(temporary); // the kind of the track that was made
+            var named = Path.Combine(Folder, $"voice.{TagAndVoice}{extension}");
+            var placed = named;
             try
             {
                 AtomicFile.Replace(temporary, placed);
@@ -495,7 +597,7 @@ namespace PhotoLiker.VoiceOver
                 placed = string.Empty;
                 for (var number = 2; number < 100 && placed.Length == 0; number++)
                 {
-                    var other = Path.Combine(Folder, $"voice.{TagAndVoice} ({number}).wav");
+                    var other = Path.Combine(Folder, $"voice.{TagAndVoice} ({number}){extension}");
                     try
                     {
                         AtomicFile.Replace(temporary, other);
@@ -508,7 +610,7 @@ namespace PhotoLiker.VoiceOver
                 }
 
                 if (placed.Length == 0)
-                    throw new VoiceOverException($"The voice track could not be written: {Path.GetFileName(CanonicalVoicePath)} is open in another program (a player? FilmCraft?). Close it and try again.", VoiceOverFailure.FileInUse, ex);
+                    throw new VoiceOverException($"The voice track could not be written: {Path.GetFileName(named)} is open in another program (a player? FilmCraft?). Close it and try again.", VoiceOverFailure.FileInUse, ex);
             }
 
             // Only the new track is left (a file that another program has open stays: it is not the track any more, because this one is newer)
@@ -523,10 +625,11 @@ namespace PhotoLiker.VoiceOver
 
         /// <summary>
         /// Step 8: the finished video, by FilmCraft. A video that FilmCraft has no decoder for is converted to H.264 first (once; the converted file is kept in the folder) and the work is done with that;
-        /// <paramref name="note"/> hears when that happens. When <see cref="VoiceOverSettings.KeepOriginalTrack"/> is set the original sound is put into the finished video as a second audio track
+        /// <paramref name="note"/> hears when that happens. FilmCraft writes H.264; when <see cref="VoiceOverSettings.VideoCodec"/> is H.265 the picture is made H.265 after it (see <see cref="VideoRecoder"/>; <paramref name="recoding"/>
+        /// hears how far that is, 0 to 1). When <see cref="VoiceOverSettings.KeepOriginalTrack"/> is set the original sound is put into the finished video as a second audio track
         /// (<paramref name="originalLanguage"/> is the language it is in, null when that is not known).
         /// </summary>
-        public async Task MakeVideoAsync(FilmCraftMaker maker, VoiceOverSettings settings, string languageCode, bool withSubtitles, IProgress<double>? progress, IProgress<string>? note, CancellationToken cancellationToken, string? originalLanguage = null)
+        public async Task MakeVideoAsync(FilmCraftMaker maker, VoiceOverSettings settings, string languageCode, bool withSubtitles, IProgress<double>? progress, IProgress<string>? note, CancellationToken cancellationToken, string? originalLanguage = null, IProgress<double>? recoding = null)
         {
             Language = languageCode; // the voice, the subtitles and the video of this language
             RequireFile(VoicePath);
@@ -547,6 +650,20 @@ namespace PhotoLiker.VoiceOver
 
             // FilmCraft writes the subtitles beside the video, with the name of the video ("name (voice).en.srt"): the language is in the name of the video, which is the way players and YouTube are given
             // a file of subtitles
+
+            // FilmCraft wrote the picture H.264 (at a high quality when it is to be H.265); H.265 is made from it. A video that was stopped half way is not a video; one that ffmpeg could not make H.265 stays what FilmCraft wrote
+            if (settings.VideoCodec == FinalVideoCodec.H265)
+            {
+                try
+                {
+                    await new VideoRecoder(ffmpeg).ToH265Async(OutputPath, settings.VideoCrf, recoding, cancellationToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    AtomicFile.TryDelete(OutputPath);
+                    throw;
+                }
+            }
 
             // FilmCraft writes one sound track (the new voice): the original goes after it as the second, to switch to in a player
             if (original is not null)
@@ -578,6 +695,9 @@ namespace PhotoLiker.VoiceOver
 
         /// <summary>The name that the audio is offered under when it is saved: the name of the video and the language of the voice, <c>Birthday.en.wav</c>.</summary>
         public string AudioFileName(string languageCode, string extension = ".wav") => Path.GetFileNameWithoutExtension(Video) + "." + LanguageTag(languageCode) + extension;
+
+        /// <summary>The name the audio is offered under, with the ending of the kind of file that is asked for (<c>Birthday.en.mp3</c>).</summary>
+        public string AudioFileName(string languageCode, AudioFileFormat format) => AudioFileName(languageCode, AudioExporter.Extension(format));
 
         /// <summary>
         /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file, for the audio of another language of the video in YouTube Studio
@@ -627,7 +747,7 @@ namespace PhotoLiker.VoiceOver
             OriginalGainDb = settings.Original == OriginalSound.Lower ? settings.OriginalDb : null,
             LoudnessLufs = settings.LoudnessLufs < 0 ? settings.LoudnessLufs : null,
             BurnSubtitles = settings.BurnSubtitles,
-            Crf = settings.VideoCrf,
+            Crf = VideoRecoder.FilmCraftCrf(settings.VideoCrf, settings.VideoCodec),
         };
 
         private static void RequireFile(string path)

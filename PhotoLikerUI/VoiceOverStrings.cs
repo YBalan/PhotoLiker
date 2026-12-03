@@ -127,6 +127,10 @@ namespace PhotoLikerUI
         public static string HintOriginal => T();
         public static string LabelLoudness => T();
         public static string HintLoudness => T();
+        public static string LabelVideoCodec => T();
+        public static string HintVideoCodec => T();
+        public static string LabelAudioFormat => T();
+        public static string HintAudioFormat => T();
         public static string CheckBurn => T();
         public static string HintBurn => T();
         public static string CheckOriginalTrack => T();
@@ -197,6 +201,7 @@ namespace PhotoLikerUI
         public static string StatusNoVoiceTrack => T();
         public static string StatusFilmCraftMissing => T();
         public static string StatusMakingVideoFormat => T();
+        public static string StatusRecodingFormat => T();
         public static string StatusSavingProject => T();
         public static string StatusProjectSavedFormat => T();
         public static string StatusConverting => T();
