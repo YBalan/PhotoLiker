@@ -153,7 +153,7 @@ public class SecondAudioTrackTests
         using var folder = new TempFolder();
         var video = RealFfmpeg.MakeVideo(folder.Path, "Birthday.mp4", 3, Tone(folder, "sound.wav", 440, 3, amplitude: 0.6f), "libx264")!;
         var finished = RealFfmpeg.MakeVideo(folder.Path, "finished.mp4", 3, Tone(folder, "voice.wav", 300, 3, amplitude: 0.05f), "libx264")!;
-        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path);
+        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path) { Language = "en" };
         Directory.CreateDirectory(work.Folder);
         File.Copy(Tone(folder, "voice-of-work.wav", 300, 3), work.VoicePath);
 
@@ -179,7 +179,7 @@ public class SecondAudioTrackTests
         using var folder = new TempFolder();
         var video = RealFfmpeg.MakeVideo(folder.Path, "Birthday.mp4", 3, Tone(folder, "sound.wav", 440, 3, amplitude: 0.05f), "libx264")!; // a quiet sound
         var finished = RealFfmpeg.MakeVideo(folder.Path, "finished.mp4", 3, Tone(folder, "voice.wav", 300, 3), "libx264")!;
-        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path);
+        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path) { Language = "en" };
         Directory.CreateDirectory(work.Folder);
         File.Copy(Tone(folder, "voice-of-work.wav", 300, 3), work.VoicePath);
         work.SetAlternativeAudio(Tone(folder, "mic.wav", 220, 3, amplitude: 0.6f)); // the loud recording

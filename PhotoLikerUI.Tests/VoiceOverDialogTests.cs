@@ -193,6 +193,9 @@ internal sealed class StandInPreview : Panel, IVideoPreview
 
     public void SetCaption(string? text) => Caption = text;
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool KeepCaptionRoom { get; set; }
+
     public void RaiseTime(long at) => TimeChanged?.Invoke(at);
 
     public void RaiseFailure(string message, bool engineProblem) => Failed?.Invoke(message, engineProblem);
@@ -401,7 +404,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal(VoiceOverStrings.StatusModelDeclined, dialog.StatusText);
             Assert.Equal(0, doubles.Recognizer.Calls);
             Assert.Null(dialog.Script);
-            Assert.False(File.Exists(Path.Combine(VoiceOverWork.DefaultFolder(video), "audio.wav")));
+            Assert.False(File.Exists(Path.Combine(VoiceOverWork.DefaultFolder(video), "original-audio.wav")));
             Assert.True(dialog.ListenButton.Enabled);
         });
     }
@@ -679,6 +682,101 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Contains("Olena", asked.Single());
             Assert.Equal("EN: Привіт, це Лена.", Script.Load(dialog.Work!.ScriptPath)!.Lines[0].Spoken);
             Assert.Equal(string.Format(VoiceOverStrings.StatusTranslatedFormat, 2, "English (en)"), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    // The language of the voice is picked by the text of its place in the box ("German (de)")
+    private static void PickVoiceLanguage(VoiceOverDialog dialog, string code) =>
+        dialog.VoiceLanguageCombo.SelectedItem = dialog.VoiceLanguageCombo.Items.Cast<object>().First(item => item.ToString()!.EndsWith($"({code})", StringComparison.Ordinal));
+
+    private static Task<string> InLanguageOf(string system, string user)
+    {
+        var prefix = system.Contains("into German") ? "DE: " : "EN: ";
+        var items = JsonSerializer.Deserialize<List<Dictionary<string, JsonElement>>>(user)!;
+        return Task.FromResult(JsonSerializer.Serialize(items.Select(i => new { id = i["id"].GetInt32(), text = prefix + i["text"].GetString() })));
+    }
+
+    [Fact]
+    public void PickingALanguageThatWasTranslatedBefore_ShowsItInToSay_AndNothingIsAskedOrLost()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var asked = 0;
+        var (environment, _) = Env(chat: (system, user, token) =>
+        {
+            asked++;
+            return InLanguageOf(system, user);
+        });
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", TargetLanguage = "en" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.TranslateAsync(), dialog.StatusText);
+            Assert.Equal(["EN: Привіт, це Лена.", "EN: Добрий день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Spoken"].Value!));
+
+            // Another language that has not been translated: To say is empty (the lines are said as they were heard), and the English is not lost
+            PickVoiceLanguage(dialog, "de");
+            Assert.Equal(["", ""], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Spoken"].Value!));
+            Assert.Equal(string.Format(VoiceOverStrings.StatusSpokenNoneFormat, "German (de)"), dialog.StatusText);
+            Assert.Equal("de", dialog.Script!.SpokenLanguage);
+            Assert.Equal("EN: Привіт, це Лена.", Script.Load(dialog.Work!.ScriptPath)!.Lines[0].OtherSpoken!["en"]); // kept in the file too
+
+            Assert.True(await dialog.TranslateAsync(), dialog.StatusText);
+            Assert.Equal(["DE: Привіт, це Лена.", "DE: Добрий день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Spoken"].Value!));
+            Assert.Equal(2, asked);
+
+            // The English comes back in To say, and the service is not asked again
+            PickVoiceLanguage(dialog, "en");
+            Assert.Equal(["EN: Привіт, це Лена.", "EN: Добрий день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Spoken"].Value!));
+            Assert.Equal(string.Format(VoiceOverStrings.StatusSpokenBackFormat, "English (en)", 2), dialog.StatusText);
+            Assert.Equal("EN: Привіт, це Лена.", Script.Load(dialog.Work!.ScriptPath)!.Lines[0].Spoken);
+
+            PickVoiceLanguage(dialog, "de");
+            Assert.Equal(["DE: Привіт, це Лена.", "DE: Добрий день."], dialog.Script.Lines.Select(l => l.Spoken));
+
+            // The language of the video itself: nothing to translate, the lines are said as they were heard; and both translations are still there
+            dialog.VoiceLanguageCombo.SelectedIndex = 0;
+            Assert.Equal(["", ""], dialog.Script.Lines.Select(l => l.Spoken));
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script.Lines.Select(l => l.ToSay));
+            Assert.Equal(VoiceOverStrings.StatusSameLanguage, dialog.StatusText);
+            Assert.Equal(["DE: Привіт, це Лена.", "EN: Привіт, це Лена."], [dialog.Script.Lines[0].OtherSpoken!["de"], dialog.Script.Lines[0].OtherSpoken!["en"]]);
+
+            PickVoiceLanguage(dialog, "en");
+            Assert.Equal(["EN: Привіт, це Лена.", "EN: Добрий день."], dialog.Script.Lines.Select(l => l.Spoken));
+            Assert.Equal(2, asked); // nothing was asked after the two translations
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void OpeningAVideoAgain_ShowsTheTranslationInTheLanguageThatIsPicked_NotTheOneItWasGivenLast()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        using var _ = TestFfmpeg.Use();
+        var (first, _) = Env(chat: (system, user, token) => InLanguageOf(system, user));
+        Ui.Run(() => Create(video, first, settings: new VoiceOverSettings { Engine = "tone", TargetLanguage = "en" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.TranslateAsync(), dialog.StatusText);
+        }, seconds: 180);
+
+        // Another time the window is set to German: the English of the file is not what the voice would say, and it is not lost
+        var (second, _) = Env();
+        Ui.Run(() => Create(video, second, settings: new VoiceOverSettings { Engine = "tone", TargetLanguage = "de" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal("de", dialog.Script!.SpokenLanguage);
+            Assert.Equal(["", ""], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Spoken"].Value!));
+            Assert.Equal("EN: Привіт, це Лена.", dialog.Script.Lines[0].OtherSpoken!["en"]);
+
+            PickVoiceLanguage(dialog, "en");
+            Assert.Equal(["EN: Привіт, це Лена.", "EN: Добрий день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Spoken"].Value!));
         }, seconds: 180);
     }
 
@@ -988,7 +1086,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal(["file.newSequenceFromClip", "timeline.place", "timeline.setTrack", "captions.import", "file.exportMedia"], doubles.Film.Commands);
             Assert.Equal(string.Format(VoiceOverStrings.StatusDoneFormat, dialog.Work.OutputPath), dialog.StatusText);
             Assert.Equal("pretend subtitles", File.ReadAllText(dialog.Work.OutputSubtitlesPath("uk"))); // "talk (voice).uk.srt": the language of the voice is in the name
-            Assert.False(File.Exists(Path.ChangeExtension(dialog.Work.OutputPath, ".srt")));
+            Assert.False(File.Exists(Path.Combine(dialog.Work.Folder, "talk (voice).srt"))); // not the name without the language
+            Assert.EndsWith("talk (voice).uk.mp4", dialog.Work.OutputPath);
         }, seconds: 180);
     }
 
@@ -1098,7 +1197,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     }
 
     [Fact]
-    public void TheAiServicesAndTranslateButtons_AreInTheRowOfTheAiButtons_AndTheVoiceButtonSaysWhatItPrepares()
+    public void TheAiServicesAndTranslateButtons_AreInTheRowOfTheAiButtons_AndTheVoiceButtonIsCalledGenerateVoice()
     {
         var (environment, _) = Env();
         Ui.Run(() => Create(null, environment), async form =>
@@ -1130,7 +1229,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.NotEqual(VoiceOverStrings.HintTranslate, VoiceOverStrings.HintTranslateAll);
             Assert.True(dialog.TranslateLineButton.Image!.Width * dialog.TranslateLineButton.Image.Height > 0);
 
-            Assert.Equal("Prepare replicas files", dialog.VoiceButton.Text);
+            Assert.Equal("Generate Voice", dialog.VoiceButton.Text);
             Assert.Equal(VoiceOverStrings.Voice, dialog.VoiceButton.Text);
 
             // Right after the button that prepares the replicas: the button that opens their folder
@@ -2689,7 +2788,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     // ── The folder of the replicas, and a track that is open in a player ────────
 
     [Fact]
-    public void OpenFolderAfterPrepareReplicasFiles_OpensTheFolderOfTheReplicas_EvenBeforeAnythingIsInIt()
+    public void OpenFolderAfterGenerateVoice_OpensTheFolderOfTheReplicas_EvenBeforeAnythingIsInIt()
     {
         var video = Video();
         if (video is null)
@@ -2710,7 +2809,7 @@ public sealed class VoiceOverDialogTests : IDisposable
 
             Assert.Equal([dialog.Work.PhrasesFolder], opened);
             Assert.True(Directory.Exists(dialog.Work.PhrasesFolder));
-            Assert.EndsWith("phrases", dialog.Work.PhrasesFolder);
+            Assert.EndsWith(Path.Combine("phrases", VoiceOverWork.LanguageTag(dialog.SubtitleLanguage())), dialog.Work.PhrasesFolder); // the replicas of the language of the voice
 
             // After the replicas are made it is the folder with their files
             Assert.True(await dialog.ListenAsync());
@@ -2723,7 +2822,110 @@ public sealed class VoiceOverDialogTests : IDisposable
     }
 
     [Fact]
-    public void PrepareReplicasFiles_WorksWhenAPlayerHasTheVoiceTrackOpen_TheNewTrackHasAnotherName()
+    public void ASecondLanguage_GetsItsOwnVoiceSubtitlesAndVideo_AndTheFirstOnesAreLeftAlone()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        string folder = string.Empty;
+        var label = string.Empty;
+        var (first, _) = Env();
+        var (second, _) = Env();
+        using var _ = TestFfmpeg.Use();
+
+        // Made in Ukrainian
+        Ui.Run(() => Create(video, first, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute, TargetLanguage = "uk" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+
+            folder = dialog.Work!.Folder;
+            label = dialog.Work.VoiceLabel;
+            Assert.StartsWith("Low-male", label); // the voice that says the lines: its name and sex
+            Assert.Equal($"voice.uk.{label}.wav", Path.GetFileName(dialog.Work.VoicePath));
+            Assert.Equal("subtitles.uk.srt", Path.GetFileName(dialog.Work.SubtitlesPath));
+            Assert.Equal("talk (voice).uk.mp4", Path.GetFileName(dialog.Work.OutputPath));
+            Assert.True(dialog.ExportSubtitlesButton.Enabled && dialog.SaveAudioButton.Enabled && dialog.OpenProjectButton.Enabled == File.Exists(dialog.Work.ProjectPath));
+        }, seconds: 180);
+
+        // The same video, voiced in English: nothing of Ukrainian is taken for it, and the Ukrainian files are still there afterwards
+        Ui.Run(() => Create(video, second, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute, TargetLanguage = "en" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal($"voice.en.{label}.wav", Path.GetFileName(dialog.Work!.VoicePath));
+            Assert.False(dialog.MakeVideoButton.Enabled, "there is no English voice yet");
+            Assert.False(dialog.ExportSubtitlesButton.Enabled);
+            Assert.False(dialog.SaveAudioButton.Enabled);
+
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+            Assert.True(dialog.MakeVideoButton.Enabled && dialog.ExportSubtitlesButton.Enabled && dialog.SaveAudioButton.Enabled);
+        }, seconds: 180);
+
+        var names = Directory.EnumerateFiles(folder).Select(Path.GetFileName).Order().ToList();
+        foreach (var expected in new[] { $"voice.uk.{label}.wav", $"voice.en.{label}.wav", "subtitles.uk.srt", "subtitles.en.srt", "talk (voice).uk.mp4", "talk (voice).en.mp4", "talk (voice).uk.srt", "talk (voice).en.srt", "original-audio.wav" })
+            Assert.Contains(expected, names);
+        Assert.DoesNotContain(names, n => n is "voice.wav" or "subtitles.srt" or "audio.wav");
+        Assert.True(Directory.Exists(Path.Combine(folder, "phrases", "uk")) && Directory.Exists(Path.Combine(folder, "phrases", "en")));
+    }
+
+    [Fact]
+    public void TheReplicas_TheVoiceTrackAndTheProject_AreNamedAfterTheVoice_AndAnotherVoiceMakesAnotherOfEach()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), TargetLanguage = "uk" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            // The first speaker is given the voice "Low" (a man's), the second "High" (a woman's)
+            Assert.Equal("Low-male+High-female", dialog.Work!.VoiceLabel);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            var work = dialog.Work;
+            Assert.Equal("voice.uk.Low-male+High-female.wav", Path.GetFileName(work.VoicePath));
+            Assert.Matches(@"^0001-Low-male-[0-9a-f]{10}\.wav$", Path.GetFileName(Directory.GetFiles(work.PhrasesFolder, "0001-*.wav").Single()));
+            Assert.Matches(@"^0002-High-female-[0-9a-f]{10}\.wav$", Path.GetFileName(Directory.GetFiles(work.PhrasesFolder, "0002-*.wav").Single()));
+            Assert.True(await dialog.SaveProjectAsync(), dialog.StatusText);
+            Assert.Equal("talk (voice).uk.Low-male+High-female.fcproj", Path.GetFileName(work.ProjectPath));
+            Assert.True(File.Exists(work.ProjectPath));
+            var firstTrack = work.VoicePath;
+            var firstProject = work.ProjectPath;
+
+            // Both speakers get "High": it is another voice, which has no track and no project yet (the buttons say so), and what the first said is not lost
+            foreach (var number in new[] { 0, 1 })
+                Ui.Controls<ComboBox>(dialog.SpeakersPanel).First(c => c.Name == $"SpeakerVoice{number}").SelectedIndex = 2;
+            Assert.Equal("High-female", dialog.Work!.VoiceLabel);
+            Assert.False(dialog.MakeVideoButton.Enabled, "no voice track for this voice yet");
+            Assert.False(dialog.OpenProjectButton.Enabled, "no project for this voice yet");
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.True(await dialog.SaveProjectAsync(), dialog.StatusText);
+
+            Assert.Equal("voice.uk.High-female.wav", Path.GetFileName(work.VoicePath));
+            Assert.Equal("talk (voice).uk.High-female.fcproj", Path.GetFileName(work.ProjectPath));
+            Assert.True(File.Exists(firstTrack) && File.Exists(firstProject)); // the first voice's are as they were
+            Assert.True(dialog.MakeVideoButton.Enabled && dialog.OpenProjectButton.Enabled);
+            var names = Directory.GetFiles(work.PhrasesFolder).Select(Path.GetFileName).ToList();
+            Assert.Contains(names, n => n!.StartsWith("0001-Low-male-")); // what the first voice said is kept for going back to it
+            Assert.Contains(names, n => n!.StartsWith("0001-High-female-"));
+
+            // Back to the first voice: its track and its project are the ones that the buttons use again, and nothing has to be said again
+            Ui.Controls<ComboBox>(dialog.SpeakersPanel).First(c => c.Name == "SpeakerVoice0").SelectedIndex = 1;
+            Assert.Equal("Low-male+High-female", dialog.Work.VoiceLabel);
+            Assert.Equal(firstTrack, dialog.Work.VoicePath);
+            Assert.True(dialog.MakeVideoButton.Enabled && dialog.OpenProjectButton.Enabled);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void GenerateVoice_WorksWhenAPlayerHasTheVoiceTrackOpen_TheNewTrackHasAnotherName()
     {
         var video = Video();
         if (video is null)
@@ -2744,8 +2946,9 @@ public sealed class VoiceOverDialogTests : IDisposable
             {
                 Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
 
-                Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedOtherNameFormat, 2, "voice (2).wav"), dialog.StatusText);
-                Assert.Equal("voice (2).wav", Path.GetFileName(dialog.Work.VoicePath));
+                var other = $"voice.{VoiceOverWork.LanguageTag(dialog.SubtitleLanguage())}.{dialog.Work.VoiceLabel} (2).wav";
+                Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedOtherNameFormat, 2, other), dialog.StatusText);
+                Assert.Equal(other, Path.GetFileName(dialog.Work.VoicePath));
                 Assert.True(dialog.MakeVideoButton.Enabled); // the video is made from the new track
                 Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
             }
@@ -2754,7 +2957,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.True(await dialog.VoiceAsync());
             Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
             Assert.Equal(track, dialog.Work.VoicePath);
-            Assert.False(File.Exists(Path.Combine(dialog.Work.Folder, "voice (2).wav")));
+            Assert.False(File.Exists(Path.Combine(dialog.Work.Folder, $"voice.{VoiceOverWork.LanguageTag(dialog.SubtitleLanguage())}.{dialog.Work.VoiceLabel} (2).wav")));
         }, seconds: 180);
     }
 

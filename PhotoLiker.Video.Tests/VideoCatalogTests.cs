@@ -132,6 +132,66 @@ public sealed class VideoCatalogTests : IDisposable
     }
 
     [Fact]
+    public async Task AnMp4WithOnlySound_IsUnreadableAsAVideo_AndTheFailureSaysThereIsNoPicture()
+    {
+        if (RealFfmpeg.Path is null) return;
+        var file = RealFfmpeg.MakeSoundOnly(_root, "camera.mp4")!;
+
+        using var _ = RealFfmpeg.Use(RealFfmpeg.Path);
+        using var catalog = VideoCatalog.Open(_root, DbFile);
+
+        var record = await catalog.GetAsync(file);
+
+        Assert.Null(record.Info);
+        Assert.Contains("only sound", record.Failure);
+        Assert.DoesNotContain("At least one output file", record.Failure);
+        var thrown = await Assert.ThrowsAsync<InvalidDataException>(() => catalog.GetPosterAsync(file)); // what the viewer shows in its status line
+        Assert.Equal(record.Failure, thrown.Message);
+    }
+
+    [Fact]
+    public async Task AFailureKeptWithTheOldWords_IsReadAgainOnce_ButAVideoThatWasReadWell_IsNot()
+    {
+        if (RealFfmpeg.Path is null) return;
+        var sound = RealFfmpeg.MakeSoundOnly(_root, "camera.mp4")!;
+        var video = RealFfmpeg.MakeVideo(_root, "clip.mp4")!;
+
+        using (RealFfmpeg.Use(RealFfmpeg.Path))
+        using (var catalog = VideoCatalog.Open(_root, DbFile))
+        {
+            await catalog.GetAsync(sound);
+            await catalog.GetAsync(video);
+        }
+
+        // The catalog of a program that was made before: version 1, and the failure has what ffmpeg said last
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={DbFile};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE videos SET probe_version = 1, failure = CASE WHEN failure IS NULL THEN NULL ELSE 'The video cannot be read: At least one output file must be specified' END";
+            Assert.Equal(2, command.ExecuteNonQuery());
+        }
+
+        // Without ffmpeg only what the catalog keeps can be answered: the video that was read well is (version 1 is good enough for it), the failure needs ffmpeg and finds none
+        using (RealFfmpeg.Use(Missing))
+        using (var offline = VideoCatalog.Open(_root, DbFile))
+        {
+            Assert.Equal(3.0, (await offline.GetAsync(video)).Info!.DurationSeconds, 0.3);
+            await Assert.ThrowsAsync<FileNotFoundException>(() => offline.GetAsync(sound));
+        }
+
+        using (RealFfmpeg.Use(RealFfmpeg.Path))
+        using (var catalog = VideoCatalog.Open(_root, DbFile))
+        {
+            Assert.Contains("only sound", (await catalog.GetAsync(sound)).Failure);
+        }
+
+        using (RealFfmpeg.Use(Missing))
+        using (var again = VideoCatalog.Open(_root, DbFile))
+            Assert.Contains("only sound", (await again.GetAsync(sound)).Failure); // now kept with the new words (version 2): no ffmpeg is needed
+    }
+
+    [Fact]
     public async Task WithNoFfmpeg_ReadingFails_AndNothingIsRemembered()
     {
         var file = Path.Combine(_root, "clip.mp4");

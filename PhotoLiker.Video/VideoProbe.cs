@@ -16,7 +16,26 @@ namespace PhotoLiker.Video
         public static async Task<VideoInfo> ReadAsync(string path, CancellationToken cancellationToken = default)
         {
             var result = await Ffmpeg.RunAsync(["-hide_banner", "-nostdin", "-i", path], Timeout, cancellationToken);
-            return Parse(result.Messages) ?? throw new InvalidDataException(string.Format(VideoLibStrings.UnreadableFormat, LastMessage(result.Messages)));
+            return Parse(result.Messages) ?? throw new InvalidDataException(Explain(result.Messages));
+        }
+
+        /// <summary>
+        /// Why a text with no video in it is not a video. A file that ffmpeg read well and that holds only sound (a recording of a microphone in an .mp4, a song) says so: the last line ffmpeg prints
+        /// for every file read this way is "At least one output file must be specified", which says nothing about the file. For any other text it is the last thing ffmpeg said.
+        /// </summary>
+        internal static string Explain(string text)
+        {
+            var lines = text.Split('\n').Select(l => l.Trim()).ToList();
+            if (lines.Any(l => DurationLine().IsMatch(l)))
+            {
+                foreach (var line in lines)
+                {
+                    if (StreamLine().Match(line) is { Success: true } stream && stream.Groups["kind"].Value == "Audio")
+                        return string.Format(VideoLibStrings.NoPictureFormat, AudioOf(stream.Groups["details"].Value));
+                }
+            }
+
+            return string.Format(VideoLibStrings.UnreadableFormat, LastMessage(text));
         }
 
         /// <summary>The facts in the text ffmpeg printed for a file; null if it printed no video in it.</summary>

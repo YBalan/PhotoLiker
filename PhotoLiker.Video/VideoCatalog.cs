@@ -17,7 +17,7 @@ namespace PhotoLiker.Video
     public sealed partial class VideoCatalog : IDisposable
     {
         /// <summary>Raised when the way a video is read changes so that what was kept of it is wrong: it is read again when it is next asked for.</summary>
-        public const int ProbeVersion = 1;
+        public const int ProbeVersion = 2;
 
         private const int SchemaVersion = 1;
 
@@ -75,7 +75,7 @@ namespace PhotoLiker.Video
             var modified = file.LastWriteTimeUtc.Ticks;
             var now = DateTime.Now;
 
-            if (Lookup(relative) is { } kept && kept.Length == length && kept.ModifiedTicks == modified && kept.ProbeVersion == ProbeVersion)
+            if (Lookup(relative) is { } kept && kept.Length == length && kept.ModifiedTicks == modified && IsCurrent(kept))
                 return Dated(kept.Record, file, now);
 
             VideoInfo? info = null;
@@ -138,6 +138,10 @@ namespace PhotoLiker.Video
             public long Length => Record.Length;
             public long ModifiedTicks => Record.ModifiedTicks;
         }
+
+        // Version 2 changed only what a read that failed says (a file with sound and no picture now says so; before, it kept the last line of ffmpeg). What was read well stays as it is, so that
+        // a folder of thousands of videos is not read again for it; a failure is read again, once, to get the new words
+        private static bool IsCurrent(Kept kept) => kept.ProbeVersion == ProbeVersion || (kept.ProbeVersion == 1 && kept.Record.Info is not null);
 
         // The date rules can change without the file being read again: the date inside the video is kept as it was written, the rest is worked out
         private static VideoRecord Dated(VideoRecord record, FileInfo file, DateTime now) =>

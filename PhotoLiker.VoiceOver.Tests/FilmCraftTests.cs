@@ -561,7 +561,7 @@ public class RealFilmCraftTests
         var sound = folder.File("old.wav");
         WavFile.Write(sound, [.. Enumerable.Range(0, 44100 * 3).Select(i => (float)(0.3 * Math.Sin(2 * Math.PI * 330 * i / 44100.0)))], 44100);
         var video = RealFfmpeg.MakeVideo(folder.Path, "Birthday.mp4", 3, sound, "libx264")!;
-        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path);
+        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path) { Language = "uk" };
         Directory.CreateDirectory(work.Folder);
         WavFile.Write(work.VoicePath, [.. Enumerable.Range(0, 24000 * 3).Select(i => 0.05f * (float)Math.Sin(2 * Math.PI * 200 * i / 24000.0))], 24000);
         File.WriteAllText(work.SubtitlesPath, "1\r\n00:00:00,500 --> 00:00:02,000\r\nHello there.\r\n\r\n");
@@ -569,8 +569,9 @@ public class RealFilmCraftTests
         await work.MakeVideoAsync(FilmCraftMaker.For(Program), new VoiceOverSettings(), "uk", true, null, null, CancellationToken.None);
 
         Assert.True(new FileInfo(work.OutputPath).Length > 5_000);
-        Assert.Contains("Hello there.", File.ReadAllText(work.OutputSubtitlesPath("uk"))); // Birthday (voice).uk.srt
-        Assert.False(File.Exists(Path.ChangeExtension(work.OutputPath, ".srt"))); // not the name without the language
+        Assert.Contains("Hello there.", File.ReadAllText(work.OutputSubtitlesPath("uk"))); // Birthday (voice).uk.srt: the name of the video, which has the language in it
+        Assert.EndsWith("Birthday (voice).uk.mp4", work.OutputPath);
+        Assert.False(File.Exists(Path.Combine(work.Folder, "Birthday (voice).srt"))); // not the name without the language
     }
 
     [Fact]

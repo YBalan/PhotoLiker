@@ -37,7 +37,10 @@ namespace PhotoLikerUI
         /// <summary>Marks places on the slider (the starts of the lines).</summary>
         void SetMarks(IReadOnlyList<long>? places, IReadOnlyList<long>? spoken = null);
 
-        /// <summary>What is said in the video just now, in a line under the picture; none hides the line.</summary>
+        /// <summary>What is said in the video just now, in a line under the picture; none hides the line (empties it, when <see cref="KeepCaptionRoom"/> is set).</summary>
         void SetCaption(string? text);
+
+        /// <summary>The line under the picture keeps its room when it is empty, so that the picture does not change its size each time a line begins or ends.</summary>
+        bool KeepCaptionRoom { get; set; }
     }
 }

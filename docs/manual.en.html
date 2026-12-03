@@ -1397,7 +1397,7 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     makes a quiet recording louder before it is heard. The program takes the <strong>sound</strong> out of the video, writes down the <strong>words with their times</strong> (Whisper, the same speech model as the
     search of speech, run on this computer), finds <strong>who speaks when</strong> (the pyannote segmentation model and the WeSpeaker speaker model, run on the processor, no Python) and puts them together as a
     <strong>script</strong>: a line for each thing a speaker says. The first time it asks to download the models (Whisper small, 465 MB, if the search of speech has not; the speaker models, 6 MB and 27 MB).
-    Each step leaves a file in the work folder (<code>audio.wav</code>, <code>transcript.json</code>, <code>speakers.json</code>, <code>script.json</code>) that you can read and use elsewhere.
+    Each step leaves a file in the work folder (<code>original-audio.wav</code>, <code>transcript.json</code>, <code>speakers.json</code>, <code>script.json</code>) that you can read and use elsewhere.
   </li>
   <li>
     <strong>Correct the script.</strong> Click a line's <em>Said</em> (what the model heard) or <em>To say</em> (what the voice will say, empty: the same as <em>Said</em>) and edit it; a line with no text is not said.
@@ -1429,10 +1429,16 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     or <strong>Google Gemini</strong> speech (a key is needed, and the text of each line goes to the service). Each speaker gets a voice of their own. <em>Speed</em> is how fast they speak.
   </li>
   <li>
-    <strong>Prepare replicas files.</strong> Every line is said (a sound file for each replica, in the <code>phrases</code> folder; the <em>Open folder</em> button right after it opens that folder) and the phrases are laid on one voice track the length of the video: a phrase begins where its line does, is sped up by a third at most to fit before the next
-    one, and the next one waits when it is still too long. The <strong>subtitles</strong> (<code>subtitles.srt</code>) are timed by the voice. A line that was said and has not changed is not said again, so
-    correcting one line costs one line. The voice track is <code>voice.wav</code>; when a program has it open (a player that was used to hear it) the new track is saved as <code>voice (2).wav</code>
+    <strong>Generate Voice.</strong> Every line is said (a sound file for each replica, in the <code>phrases\en</code> folder, <code>en</code> being the language of the voice; the <em>Open folder</em> button right after it opens that folder) and the phrases are laid on one voice track the length of the video: a phrase begins where its line does, is sped up by a third at most to fit before the next
+    one, and the next one waits when it is still too long. The <strong>subtitles</strong> (<code>subtitles.en.srt</code>) are timed by the voice. A line that was said and has not changed is not said again, so
+    correcting one line costs one line. The voice track is <code>voice.en.Ryan-male.wav</code> (the language, then the voice that says the lines: its name and whether it is a man's or a woman's; speakers with different voices are joined by a plus, <code>voice.en.Low-male+High-female.wav</code>); when a program has it open (a player that was used to hear it) the new track is saved as <code>voice.en.Ryan-male (2).wav</code>
     instead, and the status line says so.
+    Everything the voice makes has the <strong>language of the voice</strong> in its name (<code>subtitles.en.srt</code>, the replicas in <code>phrases\en</code>, the finished video
+    <code>name (voice).en.mp4</code>), and the voice track, the FilmCraft project and the replicas have the <strong>voice</strong> in it too (<code>voice.en.Ryan-male.wav</code>, <code>name (voice).en.Ryan-male.fcproj</code>,
+    <code>0003-Ryan-male-&lt;hash&gt;.wav</code>), so a video can be given a voice in a second language without the first being written over: pick the other language in <em>Voice speaks</em> (or another voice for a speaker)
+    and the buttons show what is made
+    for that one; the replicas of the voice you leave are kept, so going back to it says nothing again. What belongs to the video as it is has no language in its name: the sound of the video (<code>original-audio.wav</code>), the words (<code>transcript.json</code>), who speaks
+    (<code>speakers.json</code>) and the script (<code>script.json</code>: the lines, and each line's translations into every language it was given, so picking a language again brings its translation back into <em>To say</em>).
   </li>
   <li>
     <strong>Set the sound and the subtitles.</strong> <em>Sound of the video</em> is <strong>taken away</strong> at first (the new voice is all there is); it can be kept, or <strong>lowered</strong> (by so many dB: the
@@ -1442,7 +1448,7 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     untouched, into the finished video as a <strong>second audio track</strong> after the new voice: a player plays the voice unless it is told otherwise, and in VLC, Media Player or MPC-HC you switch to the original in the
     audio track menu; the two tracks are named by their language (<code>English</code>, <code>Original (Ukrainian)</code>). A website or a phone may play only the first track, and YouTube takes other languages as audio
     files that are added to the video in YouTube Studio, not as a track inside it (an upload with two tracks was not tried). FilmCraft writes one sound track, so the program adds the second to the video it wrote, with ffmpeg
-    (the picture and the voice are copied, not encoded again); the FilmCraft project file does not have it. <em>Export subtitles (.srt)...</em> saves a copy of the subtitles that <em>Prepare replicas files</em> made (timed by the voice) where you say, named after the video with the
+    (the picture and the voice are copied, not encoded again); the FilmCraft project file does not have it. <em>Export subtitles (.srt)...</em> saves a copy of the subtitles that <em>Generate Voice</em> made (timed by the voice) where you say, named after the video with the
     language of the voice in the name (<code>Birthday.en.srt</code>, <code>Birthday.uk.srt</code>), ready to give to a player or to YouTube. The subtitles that are written beside the finished video have the
     language in their name too (<code>Birthday (voice).en.srt</code>).
   </li>
@@ -1450,11 +1456,11 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     <strong>FilmCraft.</strong> The name <em>FilmCraft:</em> is a <strong>link</strong> to the page of the free open source video editor on GitHub, where it is downloaded from; beside it is where the program was found
     (<em>Find...</em> if it is somewhere else). <em>Make the video</em> hands the video, the voice track and the subtitles to FilmCraft through its MCP server (no window opens):
     the voice is put on a track of its own, the sound of the video is treated as set above, the subtitles go on as captions, and the video is written as H.264 with the loudness made even.
-    <em>Save the FilmCraft project file</em> puts the same project, without making the video, into a <strong>FilmCraft project file</strong> (<code>name (voice).fcproj</code> in the work folder) that you open in
+    <em>Save the FilmCraft project file</em> puts the same project, without making the video, into a <strong>FilmCraft project file</strong> (<code>name (voice).en.fcproj</code> in the work folder) that you open in
     FilmCraft to go on there: cut, add titles, music or effects. <em>Open in FilmCraft</em>, right beside it, does that for you: Windows does not know the files of FilmCraft, so it starts the window program of
     FilmCraft (<code>filmcraft.exe</code>, beside <code>filmcraft-cli.exe</code>) with the project file as its argument. The project points at the video and the voice track in the work folder, so leave them where they are; the loudness and the drawing in of the
     subtitles are settings of FilmCraft's export. FilmCraft cannot read some old kinds of video (DivX, DV, interlaced H.264): the program converts the video to H.264 once (<code>video-h264.mp4</code> in the work
-    folder) and goes on with that. The video is <code>name (voice).mp4</code> in the work folder, and the status line says where.
+    folder) and goes on with that. The video is <code>name (voice).en.mp4</code> in the work folder, and the status line says where.
     <em>Save the audio for YouTube...</em>, beside <em>Make the video</em> (it is on once the video is made), saves the sound of the finished video (the new voice, with the original sound under it as set above) as a sound file
     of the same length: <code>.wav</code> keeps everything, <code>.mp3</code> is much smaller, <code>.flac</code> keeps everything in half the size; it is named after the video with the language of the voice
     (<code>Birthday.en.wav</code>). YouTube Studio takes such a file as the audio of another language of a video (<em>multi-language audio</em>: it asks for sound only, about as long as the video, and not every channel
@@ -1463,7 +1469,7 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
 </ol>
 
 <div class="tip"><p><strong>Do everything</strong> does the steps that are not done yet, one after the other, and stops at the first that does not go; <strong>Stop</strong> ends what is running. A voice or a
-translation you did not like: change the line or the voice and press <em>Prepare replicas files</em> again, only what changed is said again.</p></div>
+translation you did not like: change the line or the voice and press <em>Generate Voice</em> again, only what changed is said again.</p></div>
 
 <p>The values of the window are <strong>remembered</strong> for the next video.</p>
 

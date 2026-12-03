@@ -8,6 +8,42 @@ namespace PhotoLiker.VoiceOver
     {
         /// <summary>How the voice is kept in a file of settings: the engine and the voice, so that the same name of two engines is not mixed up.</summary>
         public string Key => $"{Engine}:{Id}";
+
+        /// <summary>"male" or "female" when the engine says whether the voice is a man's or a woman's, else empty.</summary>
+        public string Sex => Gender is null ? string.Empty : Gender.Contains("female", StringComparison.OrdinalIgnoreCase) ? "female" : Gender.Contains("male", StringComparison.OrdinalIgnoreCase) ? "male" : string.Empty;
+
+        /// <summary>
+        /// The name of the voice alone, as it is fit for a name of a file: what the title says without the size of its model ("Ryan (63 MB)" is "Ryan"), the name of the model after a dash ("Lada - Ukrainian TTS" is "Lada")
+        /// and the "Microsoft" in front of the voices of Windows.
+        /// </summary>
+        public string ShortName
+        {
+            get
+            {
+                var name = Title;
+                if (name.IndexOf(" - ", StringComparison.Ordinal) is > 0 and var dash)
+                    name = name[..dash];
+                name = System.Text.RegularExpressions.Regex.Replace(name, @"\s*\([^)]*\)\s*$", string.Empty).Trim();
+                if (name.StartsWith("Microsoft ", StringComparison.OrdinalIgnoreCase))
+                    name = name["Microsoft ".Length..];
+                name = ForFileName(name);
+                return name.Length > 0 ? name : ForFileName(Id) is { Length: > 0 } id ? id : "voice";
+            }
+        }
+
+        /// <summary>
+        /// The voice as it is written in the names of the files it makes: its name and, when the engine says, its sex: <c>Ryan-male</c>, <c>Zira-female</c>, <c>Alloy</c> (a service that does not say). Two voices of
+        /// one script are told apart by it, and a person sees which voice a file was made with.
+        /// </summary>
+        public string FileLabel => Sex.Length > 0 ? ShortName + "-" + Sex : ShortName;
+
+        // No character a name of a file cannot have, nor the ones this program puts between the parts of a name (a plus joins the voices of a script, brackets are for the number of a track)
+        private static string ForFileName(string text)
+        {
+            var bad = Path.GetInvalidFileNameChars().Concat(new[] { '+', '(', ')' }).ToHashSet();
+            var clean = new string([.. text.Where(c => !bad.Contains(c))]);
+            return System.Text.RegularExpressions.Regex.Replace(clean, @"\s+", " ").Trim(' ', '.');
+        }
     }
 
     /// <summary>Something that says a text with a voice and writes it as a WAV file: Piper on the processor, the voices of Windows, a speech service of the Internet. A test gives its own.</summary>
