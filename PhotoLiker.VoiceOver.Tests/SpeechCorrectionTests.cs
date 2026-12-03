@@ -51,6 +51,64 @@ public class SpeechCorrectionTests
         Assert.Contains("Lviv; Kyiv (also heard as Kiev).", text);
     }
 
+    [Fact]
+    public void What_the_person_wrote_about_the_recording_is_in_the_instructions_after_the_names_and_the_rules_are_kept()
+    {
+        var glossary = Glossary.Parse("Zlata = Zlato");
+
+        var text = SpeechCorrection.SystemText("Ukrainian", glossary, "Two languages mixed.\nThe girl is Zlata, a child of five.");
+
+        Assert.Contains("tells you more about it", text);
+        Assert.EndsWith("What they wrote:\nTwo languages mixed.\nThe girl is Zlata, a child of five.", text); // the last thing the AI reads, word for word
+        Assert.True(text.IndexOf("These names and terms", StringComparison.Ordinal) < text.IndexOf("tells you more about it", StringComparison.Ordinal));
+        Assert.Contains("answer with the corrected text only", text); // said again, so that a note cannot ask for a translation
+        Assert.Contains("Answer with the corrected text only", text);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  \r\n\t ")]
+    public void Nothing_written_changes_nothing_in_the_instructions(string? notes)
+    {
+        Assert.Equal(SpeechCorrection.SystemText("English", []), SpeechCorrection.SystemText("English", [], notes));
+        Assert.DoesNotContain("tells you more about it", SpeechCorrection.SystemText("English", [], notes));
+    }
+
+    [Fact]
+    public void The_notes_are_cleaned_line_ends_made_the_same_and_blank_space_taken_off()
+    {
+        Assert.Equal("one\ntwo\n\nthree", SpeechCorrection.CleanNotes("  \r\none\r\ntwo\r\n\r\nthree\r  \n"));
+        Assert.Equal(string.Empty, SpeechCorrection.CleanNotes(null));
+        Assert.Equal(string.Empty, SpeechCorrection.CleanNotes(" \n "));
+    }
+
+    [Fact]
+    public void Notes_longer_than_the_most_are_cut_and_not_through_a_pair_of_surrogates()
+    {
+        var cut = SpeechCorrection.CleanNotes(new string('a', SpeechCorrection.MaximumNotes + 300));
+        Assert.Equal(SpeechCorrection.MaximumNotes, cut.Length);
+
+        // The last character that fits is the first half of a letter that is two characters long: it is left out
+        var text = new string('a', SpeechCorrection.MaximumNotes - 1) + "\U0001F600" + "b";
+        var cleaned = SpeechCorrection.CleanNotes(text);
+        Assert.Equal(SpeechCorrection.MaximumNotes - 1, cleaned.Length);
+        Assert.All(cleaned, c => Assert.False(char.IsSurrogate(c)));
+
+        // Short notes are not touched
+        Assert.Equal("short", SpeechCorrection.CleanNotes("short"));
+        Assert.Equal(1500, SpeechCorrection.MaximumNotes);
+    }
+
+    [Fact]
+    public void The_notes_that_are_given_to_the_model_have_the_same_limit_whatever_is_passed()
+    {
+        var text = SpeechCorrection.SystemText("English", [], new string('x', 5000));
+
+        var written = text[(text.IndexOf("What they wrote:\n", StringComparison.Ordinal) + "What they wrote:\n".Length)..];
+        Assert.Equal(SpeechCorrection.MaximumNotes, written.Length);
+    }
+
     [Theory]
     [InlineData("uk", "знайшов")]
     [InlineData("ua", "знайшов")]

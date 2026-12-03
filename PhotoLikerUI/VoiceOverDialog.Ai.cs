@@ -11,7 +11,7 @@ namespace PhotoLikerUI
 {
     /// <summary>
     /// The AI buttons of the script: one corrects the line that is picked, the other all the lines. It is the AI of the Scan manuscripts window: a language model on this computer (<see cref="LlmCorrector"/>), or an
-    /// AI service the person gave a key for (<see cref="CloudCorrector"/>), told what a recording that is written down gets wrong (<see cref="SpeechCorrection"/>) and the names and terms of the video. What it
+    /// AI service the person gave a key for (<see cref="CloudCorrector"/>), told what a recording that is written down gets wrong (<see cref="SpeechCorrection"/>), the names and terms of the video, and what the person wrote about it in the notes box (more context, or the problem). What it
     /// answers is not taken as it is but word by word (<see cref="TextFixer"/>), so that it changes the words that are heard wrong and nothing else. Ctrl+Z (in the script) takes the changes of the last
     /// correction back, whichever made it: the AI or the names and terms.
     /// </summary>
@@ -78,6 +78,41 @@ namespace PhotoLikerUI
             }
         }
 
+        // ── What the AI is told about the video ─────────────────────────────
+
+        private bool _fillingNotes;
+
+        /// <summary>Puts the notes of the video's work folder into the box (nothing for no video).</summary>
+        private void ShowAiNotes(VoiceOverWork? work)
+        {
+            _fillingNotes = true;
+            try
+            {
+                // The notes are kept with plain "\n" for their line ends, which a text box shows as no break at all: it wants "\r\n"
+                AiNotesBox.Text = (work?.AiNotes ?? string.Empty).Replace("\n", "\r\n");
+            }
+            finally
+            {
+                _fillingNotes = false;
+            }
+        }
+
+        /// <summary>Keeps the notes of the box with the video they are for (they are read from the box, so what is typed and not yet left is kept too). Called when the box is left, before the AI is asked, and when the video changes or the window closes.</summary>
+        internal void KeepAiNotes()
+        {
+            if (_fillingNotes || _work is null)
+                return;
+
+            try
+            {
+                _work.SetAiNotes(AiNotesBox.Text);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+            }
+        }
+
         // ── Correcting ──────────────────────────────────────────────────────
 
         /// <summary>The AI button: corrects the line that is picked.</summary>
@@ -106,10 +141,11 @@ namespace PhotoLikerUI
             if (rows.Count == 0)
                 throw new StepStop(VoiceOverStrings.StatusFixNoText);
 
-            // What the AI is told: the language of the words, and the names and terms of the video
+            // What the AI is told: the language of the words, the names and terms of the video, and what the person wrote about it (more context, or the problem). The notes are kept as they are asked with
+            KeepAiNotes();
             var code = script.Language;
             var language = SpeechLanguages.Find(code)?.Name ?? (code.Length > 0 ? code : "the language of the recording");
-            var prompt = new CorrectionPrompt(SpeechCorrection.SystemText(language, NameEntries()), SpeechCorrection.Examples(code));
+            var prompt = new CorrectionPrompt(SpeechCorrection.SystemText(language, NameEntries(), AiNotesBox.Text), SpeechCorrection.Examples(code));
 
             // Who corrects: the AI service that is picked (its key is looked at now, so a change made later does not change this run), or the language model on this computer (which a test's stand-in replaces)
             var account = FixerOverride is null ? _env.Ai.Active : null;

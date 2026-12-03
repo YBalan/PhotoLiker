@@ -94,6 +94,39 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
+        /// <summary>The file that keeps what the person told the AI about this video (<see cref="AiNotes"/>), in the work folder.</summary>
+        public string AiNotesFile => Path.Combine(Folder, "ai-notes.txt");
+
+        /// <summary>
+        /// What the person tells the AI that corrects the lines about this video: what it is about, who speaks, what is wrong with the words that were heard (see <see cref="SpeechCorrection.SystemText"/>). It is of the
+        /// video, not of the window (the next video is about something else), so it is kept in the work folder. Empty for nothing.
+        /// </summary>
+        public string AiNotes { get; private set; } = ReadAiNotes(Path.Combine(folder, "ai-notes.txt"));
+
+        /// <summary>Keeps the notes for the AI (see <see cref="SpeechCorrection.CleanNotes"/>); nothing, or only blank space, takes the file away. The work folder is made when there is something to keep.</summary>
+        public void SetAiNotes(string? notes)
+        {
+            var text = SpeechCorrection.CleanNotes(notes);
+            if (text.Length == 0)
+                AtomicFile.TryDelete(AiNotesFile);
+            else if (text != AiNotes)
+                AtomicFile.Write(AiNotesFile, text, createFolder: true);
+
+            AiNotes = text;
+        }
+
+        private static string ReadAiNotes(string file)
+        {
+            try
+            {
+                return File.Exists(file) ? SpeechCorrection.CleanNotes(File.ReadAllText(file)) : string.Empty;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return string.Empty;
+            }
+        }
+
         /// <summary>Where the sound is taken from: the alternative audio when there is one, else the video.</summary>
         public string SoundSource => AlternativeAudio ?? Video;
 

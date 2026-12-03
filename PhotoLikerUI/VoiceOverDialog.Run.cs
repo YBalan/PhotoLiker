@@ -161,6 +161,7 @@ namespace PhotoLikerUI
             AiCombo.SelectedIndexChanged += (_, _) => OnAiPicked();
             AiLineButton.Click += async (_, _) => await FixPickedAsync();
             AiAllButton.Click += async (_, _) => await FixAllAsync();
+            AiNotesBox.Leave += (_, _) => KeepAiNotes();
             WirePlay();
         }
 
@@ -168,6 +169,7 @@ namespace PhotoLikerUI
         {
             _running?.Cancel();
             StopSound();
+            KeepAiNotes();
             SaveSettings();
         }
 
@@ -201,6 +203,7 @@ namespace PhotoLikerUI
             AiAllButton.Enabled = idle && haveScript;
             AiLineButton.Enabled = idle && haveScript && PickedLine >= 0;
             AiCombo.Enabled = idle;
+            AiNotesBox.Enabled = idle && haveVideo; // the notes are of a video: there is none to keep them with before one is opened
             VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
             OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = idle;
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
@@ -236,6 +239,7 @@ namespace PhotoLikerUI
         {
             VideoBox.Text = string.Empty;
             AudioBox.Text = string.Empty;
+            ShowAiNotes(null);
             _infoLabel.Text = VoiceOverStrings.NoVideo;
             ShowScript(null);
         }
@@ -276,6 +280,7 @@ namespace PhotoLikerUI
             if (IsRunning)
                 return;
 
+            KeepAiNotes(); // of the video that is left
             SetStatus(VoiceOverStrings.StatusReading);
             _video = path;
             VideoBox.Text = path;
@@ -332,6 +337,7 @@ namespace PhotoLikerUI
             if (picked is null)
                 return;
 
+            KeepAiNotes(); // they stay in the folder they were written for
             FolderBox.Text = picked;
             _work = null;
             LoadWorkOfFolder();
@@ -388,6 +394,7 @@ namespace PhotoLikerUI
         {
             var work = EnsureWork();
             AudioBox.Text = work?.AlternativeAudio ?? string.Empty;
+            ShowAiNotes(work);
             ShowScript(work is not null ? Script.Load(work.ScriptPath) : null);
         }
 

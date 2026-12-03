@@ -188,6 +188,53 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void What_the_person_told_the_AI_about_the_video_is_kept_in_the_folder_of_the_video_and_found_again()
+    {
+        using var folder = new TempFolder();
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+        Assert.Equal(string.Empty, work.AiNotes);
+        Assert.False(Directory.Exists(work.Folder)); // asking for nothing makes nothing
+
+        work.SetAiNotes("  Zlata is a girl of five.\r\nTwo languages mixed.  ");
+
+        Assert.Equal("Zlata is a girl of five.\nTwo languages mixed.", work.AiNotes);
+        Assert.Equal(work.AiNotes, new VoiceOverWork(folder.File("work"), folder.File("v.mp4")).AiNotes); // the next time
+    }
+
+    [Fact]
+    public void The_notes_of_one_work_folder_are_not_the_notes_of_another_and_blank_notes_take_the_file_away()
+    {
+        using var folder = new TempFolder();
+        var one = new VoiceOverWork(folder.File("one"), folder.File("v.mp4"));
+        var two = new VoiceOverWork(folder.File("two"), folder.File("v.mp4"));
+
+        one.SetAiNotes("about the first video");
+
+        Assert.Equal(string.Empty, two.AiNotes);
+        Assert.Equal(string.Empty, new VoiceOverWork(folder.File("two"), folder.File("v.mp4")).AiNotes);
+
+        one.SetAiNotes(" \r\n ");
+        Assert.Equal(string.Empty, one.AiNotes);
+        Assert.False(File.Exists(one.AiNotesFile));
+        Assert.Equal(string.Empty, new VoiceOverWork(folder.File("one"), folder.File("v.mp4")).AiNotes);
+        one.SetAiNotes(null); // nothing to take away: no failure
+        two.SetAiNotes(string.Empty); // and no folder is made for nothing
+        Assert.False(Directory.Exists(two.Folder));
+    }
+
+    [Fact]
+    public void Notes_that_are_too_long_are_cut_when_they_are_kept()
+    {
+        using var folder = new TempFolder();
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+
+        work.SetAiNotes(new string('n', SpeechCorrection.MaximumNotes + 10));
+
+        Assert.Equal(SpeechCorrection.MaximumNotes, work.AiNotes.Length);
+        Assert.Equal(SpeechCorrection.MaximumNotes, File.ReadAllText(work.AiNotesFile).Length);
+    }
+
+    [Fact]
     public async Task The_words_are_heard_in_the_sound_that_was_recorded_separately_and_a_sound_that_is_gone_is_said()
     {
         if (RealFfmpeg.Path is null)

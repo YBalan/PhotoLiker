@@ -20,6 +20,7 @@ Releases before 4.0.1, and the ones since that changed only tests, are not liste
 - Changed Computer voice to name the replicas, the voice track and the FilmCraft project after the voice and its sex, as in voice.en.Ryan-male.wav.
 - Fixed an .mp4 that holds only sound: it now says it has no picture, not "At least one output file must be specified".
 - Fixed the picture of a video jumping each time the line of words under it appeared or went away.
+- Added a Tell the AI more box to Computer voice, so you can give the AI that corrects the lines more context or explain the problem.
 
 ## 4.7.17 - 2026-11-27
 

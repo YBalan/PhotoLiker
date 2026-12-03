@@ -228,6 +228,9 @@ namespace PhotoLikerUI
         public static string HintAiLine => T();
         public static string AiAll => T();
         public static string HintAiAll => T();
+        public static string LabelAiNotes => T();
+        public static string HintAiNotes => T();
+        public static string PlaceholderAiNotes => T();
         public static string StatusFixPickLine => T();
         public static string StatusFixNoText => T();
         public static string StatusFixAskingFormat => T();

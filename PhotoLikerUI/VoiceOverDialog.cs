@@ -49,6 +49,8 @@ namespace PhotoLikerUI
         internal readonly ComboBox AiCombo = new();
         internal readonly Button AiLineButton = new();
         internal readonly Button AiAllButton = new();
+        internal readonly TextBox AiNotesBox = new();
+        private readonly Label _aiNotesLabel = new();
         private readonly Panel _previewHost = new();
         private readonly Label _previewNote = new();
 
@@ -551,10 +553,12 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildScript()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(4, 0, 4, 0) };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(4, 0, 4, 0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             panel.Controls.Add(BuildScriptHeader(), 0, 0);
+            panel.Controls.Add(BuildAiNotes(), 0, 1);
 
             // The grid, with the words that are said while there is nothing in it laid over it
             var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -575,8 +579,36 @@ namespace PhotoLikerUI
             SpeakersSplit.FixedPanel = FixedPanel.Panel2; // a window made higher gives the room to the script
             SpeakersSplit.Panel1.Controls.Add(host);
             SpeakersSplit.Panel2.Controls.Add(BuildSpeakers());
-            panel.Controls.Add(SpeakersSplit, 0, 1);
+            panel.Controls.Add(SpeakersSplit, 0, 2);
             return panel;
+        }
+
+        // What the person tells the AI about this video (more context, or the problem): a few lines under the AI buttons that use it, kept with the video
+        private TableLayoutPanel BuildAiNotes()
+        {
+            var field = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 0, 4) };
+            field.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            _aiNotesLabel.Text = VoiceOverStrings.LabelAiNotes;
+            _aiNotesLabel.AutoSize = true;
+            _aiNotesLabel.Margin = new Padding(0, 2, 0, 1);
+
+            AiNotesBox.Name = "aiNotesBox";
+            AiNotesBox.Multiline = true;
+            AiNotesBox.AcceptsReturn = true;
+            AiNotesBox.ScrollBars = ScrollBars.Vertical;
+            AiNotesBox.WordWrap = true;
+            AiNotesBox.MaxLength = SpeechCorrection.MaximumNotes;
+            AiNotesBox.PlaceholderText = VoiceOverStrings.PlaceholderAiNotes;
+            AiNotesBox.Dock = DockStyle.Top;
+            AiNotesBox.Height = 54; // three lines
+            AiNotesBox.Margin = new Padding(0);
+            _toolTip.SetToolTip(_aiNotesLabel, VoiceOverStrings.HintAiNotes);
+            _toolTip.SetToolTip(AiNotesBox, VoiceOverStrings.HintAiNotes);
+
+            field.Controls.Add(_aiNotesLabel, 0, 0);
+            field.Controls.Add(AiNotesBox, 0, 1);
+            return field;
         }
 
         // The title of the script, with the AI that works on its lines: which AI, the one that is picked, all of them, the keys of the AI services, and the translation (which the AI services do too)

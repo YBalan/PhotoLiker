@@ -2252,6 +2252,156 @@ public sealed class VoiceOverDialogTests : IDisposable
         }, seconds: 180);
     }
 
+    // What the person typed is what the AI is told (the text of the box, on screen, not what was kept earlier): the end of what the service reads as its instructions
+    private static string SystemTextOf(StandInInternet internet, int request) =>
+        (string)JsonNode.Parse(internet.Requests[request].Body)!["messages"]!.AsArray()[0]!["content"]!;
+
+    private const string NotesAnswer = "{\"choices\":[{\"message\":{\"content\":\"Привіт, це Лена.\"},\"finish_reason\":\"stop\"}]}";
+
+    [Fact]
+    public void TheNotesForTheAi_AreToldToTheService_KeptWithTheVideo_AndShownAgainTheNextTime()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, "{\"choices\":[{\"message\":{\"content\":\"Привіт, це Олена.\\nДобрий день.\"},\"finish_reason\":\"stop\"}]}");
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        environment.Ai.Engine = AiVendor.OpenAI;
+        const string notes = "Two languages mixed.\nThe woman is Olena, not Lena.";
+        string workFolder = string.Empty;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            workFolder = dialog.Work!.Folder;
+
+            // A box of its own under the AI buttons, in the column of the script, with words on it that say what it is for
+            Assert.True(dialog.AiNotesBox.Enabled);
+            Assert.True(dialog.AiNotesBox.Multiline);
+            Assert.Equal("", dialog.AiNotesBox.Text);
+            Assert.Equal(VoiceOverStrings.PlaceholderAiNotes, dialog.AiNotesBox.PlaceholderText);
+            Assert.Equal(SpeechCorrection.MaximumNotes, dialog.AiNotesBox.MaxLength);
+            var boxTop = dialog.AiNotesBox.PointToScreen(Point.Empty).Y;
+            Assert.True(boxTop > dialog.AiLineButton.PointToScreen(Point.Empty).Y + dialog.AiLineButton.Height - 1); // under the buttons
+            Assert.True(boxTop + dialog.AiNotesBox.Height <= dialog.ScriptGrid.PointToScreen(Point.Empty).Y); // over the lines
+            Assert.True(dialog.AiNotesBox.Width > 300);
+            Assert.False(File.Exists(dialog.Work.AiNotesFile)); // nothing written, nothing kept
+
+            dialog.AiNotesBox.Text = notes; // typed, and the box is not left
+            Assert.True(await dialog.FixAllAsync(), dialog.StatusText);
+
+            var request = Assert.Single(internet.Requests);
+            var system = SystemTextOf(internet, 0);
+            Assert.Contains("The text is in Ukrainian", system);
+            Assert.EndsWith("What they wrote:\n" + notes, system.Replace("\r\n", "\n")); // the last thing the service reads, as it was written
+            var messages = JsonNode.Parse(request.Body)!["messages"]!.AsArray();
+            Assert.Equal("Привіт, це Лена.\nДобрий день.", (string)messages[^1]!["content"]!); // and only there: what is asked about is the lines
+            Assert.Equal(notes, File.ReadAllText(dialog.Work.AiNotesFile)); // kept with the video as it was asked with
+        }, seconds: 180);
+
+        // The next time the window is opened for the video, the notes are in the box again (and still for the video: another folder has none)
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal(notes.Replace("\n", "\r\n"), dialog.AiNotesBox.Text); // with the line ends a text box shows as lines: a bare \n would run the lines together
+            Assert.Equal(workFolder, dialog.Work!.Folder);
+        }, seconds: 90);
+    }
+
+    [Fact]
+    public void TheAiButtonOfALine_AlsoTellsTheNotes_AndNoNotesSayNothingExtra()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, NotesAnswer).Answer(HttpStatusCode.OK, NotesAnswer).Answer(HttpStatusCode.OK, NotesAnswer);
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        environment.Ai.Engine = AiVendor.OpenAI;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Pick(dialog, 0);
+
+            Assert.True(await dialog.FixPickedAsync(), dialog.StatusText); // nothing was written
+            Assert.DoesNotContain("tells you more about it", SystemTextOf(internet, 0));
+            Assert.False(File.Exists(dialog.Work!.AiNotesFile));
+
+            dialog.AiNotesBox.Text = "The talk is a birthday.";
+            Assert.True(await dialog.FixPickedAsync(), dialog.StatusText);
+            Assert.EndsWith("What they wrote:\nThe talk is a birthday.", SystemTextOf(internet, 1));
+
+            dialog.AiNotesBox.Text = "  \r\n ";  // blank: taken away again, and not told
+            Assert.True(await dialog.FixPickedAsync(), dialog.StatusText);
+            Assert.DoesNotContain("tells you more about it", SystemTextOf(internet, 2));
+            Assert.False(File.Exists(dialog.Work.AiNotesFile));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheNotesForTheAi_AreOfTheVideoThatIsOpen_NotOfTheNextOne_AndTheBoxNeedsAVideo()
+    {
+        var video = Video();
+        var other = Video("other.mp4");
+        if (video is null || other is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            var first = dialog.Work!;
+
+            dialog.AiNotesBox.Text = "About the first talk."; // typed, not left
+
+            await dialog.OpenVideoAsync(other); // the notes are kept with the video that is left
+            Assert.Equal("", dialog.AiNotesBox.Text); // another video, another story
+            Assert.Equal("About the first talk.", File.ReadAllText(first.AiNotesFile));
+            Assert.False(File.Exists(dialog.Work!.AiNotesFile));
+
+            dialog.AiNotesBox.Text = "About the other one.";
+            await dialog.OpenVideoAsync(video);
+            Assert.Equal("About the first talk.", dialog.AiNotesBox.Text);
+            Assert.Equal("About the other one.", File.ReadAllText(Path.Combine(VoiceOverWork.DefaultFolder(other), "ai-notes.txt")));
+
+            // The notes are kept when the window is closed, too
+            dialog.AiNotesBox.Text = "Changed before closing.";
+        }, seconds: 120);
+
+        Assert.Equal("Changed before closing.", File.ReadAllText(Path.Combine(VoiceOverWork.DefaultFolder(video), "ai-notes.txt")));
+    }
+
+    [Fact]
+    public void TheNotesBox_WithoutAVideo_IsOffUntilOneIsOpened()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(null, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.True(await Ui.Until(() => dialog.StatusText == VoiceOverStrings.StatusPickVideo, 10000), dialog.StatusText);
+
+            Assert.False(dialog.AiNotesBox.Enabled); // there is no video to keep them with
+            Assert.Equal("", dialog.AiNotesBox.Text);
+
+            await dialog.OpenVideoAsync(video);
+
+            Assert.True(dialog.AiNotesBox.Enabled);
+        }, seconds: 90);
+    }
+
     [Fact]
     public void TheAiButton_WhenTheServiceRefuses_SaysWhy_AndChangesNothing()
     {
