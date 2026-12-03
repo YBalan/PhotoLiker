@@ -56,9 +56,11 @@ internal sealed class StandInDiarizer : IDiarizer
 }
 
 /// <summary>A voice engine of the tests: a tone as long as the text, which voices there are, and what it was asked to say.</summary>
-internal sealed class StandInVoices(string id = "tone", bool noVoices = false) : IVoiceEngine
+internal sealed class StandInVoices(string id = "tone", bool noVoices = false, int joinCharacters = 0) : IVoiceEngine
 {
     public string Id => id;
+
+    public int JoinCharacters => joinCharacters;
 
     public List<string> Said { get; } = [];
 
@@ -84,6 +86,9 @@ internal sealed class StandInFilmCraft : IMcpChannel
     /// <summary>How many files each import was given.</summary>
     public List<int> Imported { get; } = [];
 
+    /// <summary>The files that were imported, in the order they were given (the video, the voice, ...).</summary>
+    public List<string> ImportedFiles { get; } = [];
+
     /// <summary>A real video to write as the finished one (a copy of it) instead of the pretend one: for what is done to the finished video afterwards.</summary>
     public string? FinishedVideo { get; set; }
 
@@ -102,6 +107,7 @@ internal sealed class StandInFilmCraft : IMcpChannel
             {
                 var count = message["params"]!["arguments"]!["paths"]!.AsArray().Count; // the video and the voice, and the sound recorded separately when there is one
                 Imported.Add(count);
+                ImportedFiles.AddRange(message["params"]!["arguments"]!["paths"]!.AsArray().Select(path => path!.GetValue<string>()));
                 text = "{\"errors\":[],\"items\":[" + string.Join(',', Enumerable.Range(1, count)) + "]}";
             }
             else
@@ -228,7 +234,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     }
 
     private (VoiceOverEnvironment Environment, Doubles Doubles) Env(Func<string, string, CancellationToken, Task<string>>? chat = null, IReadOnlyList<string>? people = null, bool declineModels = false, StandInVoices? voices = null, Func<IReadOnlyList<VoiceInfo>, Task<bool>>? piper = null,
-        Func<Task<bool>>? fixModel = null, Func<Task<bool>>? videoEngine = null, HttpMessageHandler? cloud = null)
+        Func<Task<bool>>? fixModel = null, Func<Task<bool>>? videoEngine = null, HttpMessageHandler? cloud = null, Func<Task<string?>>? speechModel = null)
     {
         var doubles = new Doubles(new StandInRecognizer(), new StandInDiarizer(), voices ?? new StandInVoices(), new StandInFilmCraft());
         var environment = new VoiceOverEnvironment
@@ -240,7 +246,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             ModelsFolder = _folder.File("models"),
             Ai = AiServiceSettings.Load(_folder.File("ai.json"), new MaskingProtector()),
             Ffmpeg = TestFfmpeg.Path,
-            EnsureSpeechModel = () => Task.FromResult<string?>(declineModels ? null : "whisper.bin"),
+            EnsureSpeechModel = speechModel ?? (() => Task.FromResult<string?>(declineModels ? null : "whisper.bin")),
             EnsureSpeakerModels = () => Task.FromResult<(string, string)?>(declineModels ? null : ("segmentation.onnx", "embedding.onnx")),
             EnsurePiper = piper,
             NewRecognizer = _ => doubles.Recognizer,
@@ -254,24 +260,42 @@ public sealed class VoiceOverDialogTests : IDisposable
         return (environment, doubles);
     }
 
-    private VoiceOverDialog Create(string? video, VoiceOverEnvironment environment, bool dark = false, VoiceOverSettings? settings = null)
+    // The finished video of these tests is a pretend one (FilmCraft is in memory and writes a few words, or a copy of a tiny video), which is H.264 at best: the codec of the windows made here is H.264, as the
+    // finished video they make is, unless a test says another (the ones that are about the codec do). The replicas and the voice track are WAV (the tests read them as WAV), unless a test says MP3 (the ones that are about it do)
+    private VoiceOverDialog Create(string? video, VoiceOverEnvironment environment, bool dark = false, VoiceOverSettings? settings = null, FinalVideoCodec codec = FinalVideoCodec.H264, AudioFileFormat audio = AudioFileFormat.Wav)
     {
-        (settings ?? new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram() }).Save(SettingsFile);
-        return new VoiceOverDialog(video, dark, SettingsFile, environment)
+        settings ??= new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram() };
+        settings.VideoCodec = codec;
+        settings.AudioFormat = audio;
+        settings.Save(SettingsFile);
+        var dialog = new VoiceOverDialog(video, dark, SettingsFile, environment)
         {
             AskVideoPath = video is null ? (_, _, _) => null : null, // a window without a video asks for one when it opens: nobody answers
         };
+        if (OnTheScreenOfTheRunner)
+        {
+            dialog.MinimumSize = new Size(984, 668);
+            dialog.ClientSize = new Size(968, 629);
+        }
+
+        return dialog;
     }
+
+    /// <summary>
+    /// Set <c>PHOTOLIKER_UI_TESTS_CI_SCREEN=1</c> to run the windows of these tests as the 1024 x 768 screen of the GitHub runner makes them (the window opens no bigger than its screen: 968 x 629 inside,
+    /// what the constructor makes of that screen), so that what only fails on the runner can be seen here. A test that needs the room of the real window makes it with <see cref="Roomy"/> and does not mind.
+    /// </summary>
+    private static bool OnTheScreenOfTheRunner { get; } = Environment.GetEnvironmentVariable("PHOTOLIKER_UI_TESTS_CI_SCREEN") == "1";
 
     /// <summary>
     /// The window at the size it is meant to have (1500 x 960), whatever the screen. A window opens no bigger than the screen it is on (the release CI has 1024 x 768, which leaves the splitters
     /// 421 px for the steps instead of 430 and the script column too low to drag the speakers' bar), and a test about where the splitters go needs the room of the real window. Windows keeps a window
     /// within the screen unless its MaximumSize says it may be bigger. Used in the function that makes the window, before it is shown (the splitters are placed when it is).
     /// </summary>
-    private static VoiceOverDialog Roomy(VoiceOverDialog dialog)
+    private static VoiceOverDialog Roomy(VoiceOverDialog dialog, int height = 960)
     {
         dialog.MaximumSize = new Size(4000, 3000);
-        dialog.ClientSize = new Size(1500, 960);
+        dialog.ClientSize = new Size(1500, height);
         return dialog;
     }
 
@@ -1000,6 +1024,70 @@ public sealed class VoiceOverDialogTests : IDisposable
     }
 
     [Fact]
+    public void LinesOfOneSpeaker_AreSaidInOneGoByAVoiceThatReadsATextAsAWhole_AndTheOptionTurnsItOff()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env(voices: new StandInVoices(joinCharacters: 600));
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(dialog.JoinLinesCheck.Checked); // on, unless the person turns it off
+            Assert.True(dialog.JoinLinesCheck.Enabled);
+            dialog.Script!.Lines[1].Speaker = 0; // the two lines are of one speaker now, and follow each other
+
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            var work = dialog.Work!;
+            Assert.Equal(["low: Привіт, це Лена. Добрий день."], doubles.Voices.Said); // one request for the run
+            Assert.Equal(2, Directory.GetFiles(work.PhrasesFolder, "*.wav").Length); // a file for each line, cut from the sound
+            var srt = File.ReadAllText(work.SubtitlesPath);
+            Assert.Contains("Привіт, це Лена.", srt);
+            Assert.Contains("Добрий день.", srt);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
+
+            // Each line is heard on its own, from its piece
+            var played = new List<Pcm>();
+            dialog.PlayOverride = played.Add;
+            dialog.PlayLine(1);
+            var piece = Assert.Single(played);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusPlayingVoiceFormat, 2), dialog.StatusText);
+            Assert.InRange(piece.Seconds, 0.3, 0.7); // a bit less than half of the sound, the share of its letters
+
+            // Turned off, every line is its own request again (and the choice is kept with the other values)
+            dialog.StopSound();
+            dialog.JoinLinesCheck.Checked = false;
+            Assert.False(dialog.ReadSettings().JoinLines);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(["low: Привіт, це Лена. Добрий день.", "low: Привіт, це Лена.", "low: Добрий день."], doubles.Voices.Said);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheOptionToSayLinesInOneGo_IsOnlyForAVoiceThatReadsATextAsAWhole()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env(); // a voice that says every line alone, like Piper
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(dialog.JoinLinesCheck.Checked);
+            Assert.False(dialog.JoinLinesCheck.Enabled);
+            dialog.Script!.Lines[1].Speaker = 0;
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(["low: Привіт, це Лена.", "low: Добрий день."], doubles.Voices.Said); // two requests, as it always was
+        }, seconds: 180);
+    }
+
+    [Fact]
     public void Say_WithNoVoicesForTheLanguage_SaysSo_AndPiperThatIsNotDownloadedIsAsked()
     {
         var video = Video();
@@ -1526,6 +1614,13 @@ public sealed class VoiceOverDialogTests : IDisposable
                 Assert.True(control.Right <= row.Parent!.ClientSize.Width, $"'{control.Text}' ends at {control.Right}, the column is {row.Parent.ClientSize.Width} wide");
             }
 
+            // And the two boxes of what the results are made as (each is in a field of its own, in a row of the group)
+            foreach (var box in new[] { dialog.VideoCodecCombo, dialog.AudioFormatCombo, dialog.HearWithCombo })
+            {
+                var field = box.Parent!;
+                Assert.True(field.Right <= field.Parent!.Parent!.ClientSize.Width, $"the field of '{box.SelectedItem}' ends at {field.Right}, the column is {field.Parent.Parent.ClientSize.Width} wide");
+            }
+
             await Task.CompletedTask;
         });
     }
@@ -1545,7 +1640,7 @@ public sealed class VoiceOverDialogTests : IDisposable
         method.Invoke(dialog.ScriptGrid, [new DataGridViewCellEventArgs(dialog.ScriptGrid.Columns["Play"]!.Index, row)]);
     }
 
-    private static string GlyphOf(VoiceOverDialog dialog, int row) => (string)dialog.ScriptGrid.Rows[row].Cells["Play"].Value;
+    private static string GlyphOf(VoiceOverDialog dialog, int row) => (string)dialog.ScriptGrid.Rows[row].Cells["Play"].Value!;
 
     [Fact]
     public void ThePlayButtons_AreTheFirstColumnOfTheScript_OneForEachLine()
@@ -2048,7 +2143,7 @@ public sealed class VoiceOverDialogTests : IDisposable
 
             Assert.Equal([("Привіт, це Лена.\nДобрий день.", "uk")], asked); // one piece, a line under the other, so that each is corrected with the line round it
             Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.Script!.Lines.Select(l => l.Text));
-            Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Text"].Value));
+            Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Text"].Value!));
             Assert.Equal(string.Format(VoiceOverStrings.StatusFixedFormat, 2, 2), dialog.StatusText);
             Assert.Equal(["Привіт, це Олена.", "Добрим день."], Script.Load(dialog.Work!.ScriptPath)!.Lines.Select(l => l.Text));
         }, seconds: 180);
@@ -2250,6 +2345,157 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.DoesNotContain("sk-test-openai", request.Body); // the key is in a header, never in the text
             Assert.Equal(string.Format(VoiceOverStrings.StatusFixedFormat, 1, 1), dialog.StatusText);
         }, seconds: 180);
+    }
+
+    // What the person typed is what the AI is told (the text of the box, on screen, not what was kept earlier): the end of what the service reads as its instructions
+    private static string SystemTextOf(StandInInternet internet, int request) =>
+        (string)JsonNode.Parse(internet.Requests[request].Body)!["messages"]!.AsArray()[0]!["content"]!;
+
+    private const string NotesAnswer = "{\"choices\":[{\"message\":{\"content\":\"Привіт, це Лена.\"},\"finish_reason\":\"stop\"}]}";
+
+    [Fact]
+    public void TheNotesForTheAi_AreToldToTheService_KeptWithTheVideo_AndShownAgainTheNextTime()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, "{\"choices\":[{\"message\":{\"content\":\"Привіт, це Олена.\\nДобрий день.\"},\"finish_reason\":\"stop\"}]}");
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        environment.Ai.Engine = AiVendor.OpenAI;
+        const string notes = "Two languages mixed.\nThe woman is Olena, not Lena.";
+        string workFolder = string.Empty;
+        using var _ = TestFfmpeg.Use();
+        // Roomy: the box is as wide as the column of the script, which on the 1024 x 768 screen of the CI runner (a window of 968 px) is not over 300 px
+        Ui.Run(() => Roomy(Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", FilmCraftPath = FakeProgram() })), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            workFolder = dialog.Work!.Folder;
+
+            // A box of its own under the AI buttons, in the column of the script, with words on it that say what it is for
+            Assert.True(dialog.AiNotesBox.Enabled);
+            Assert.True(dialog.AiNotesBox.Multiline);
+            Assert.Equal("", dialog.AiNotesBox.Text);
+            Assert.Equal(VoiceOverStrings.PlaceholderAiNotes, dialog.AiNotesBox.Hint);
+            Assert.Equal(SpeechCorrection.MaximumNotes, dialog.AiNotesBox.MaxLength);
+            var boxTop = dialog.AiNotesBox.PointToScreen(Point.Empty).Y;
+            Assert.True(boxTop > dialog.AiLineButton.PointToScreen(Point.Empty).Y + dialog.AiLineButton.Height - 1); // under the buttons
+            Assert.True(boxTop + dialog.AiNotesBox.Height <= dialog.ScriptGrid.PointToScreen(Point.Empty).Y); // over the lines
+            Assert.True(dialog.AiNotesBox.Width > 300, $"the box is {dialog.AiNotesBox.Width} px wide");
+            Assert.False(File.Exists(dialog.Work.AiNotesFile)); // nothing written, nothing kept
+
+            dialog.AiNotesBox.Text = notes; // typed, and the box is not left
+            Assert.True(await dialog.FixAllAsync(), dialog.StatusText);
+
+            var request = Assert.Single(internet.Requests);
+            var system = SystemTextOf(internet, 0);
+            Assert.Contains("The text is in Ukrainian", system);
+            Assert.EndsWith("What they wrote:\n" + notes, system.Replace("\r\n", "\n")); // the last thing the service reads, as it was written
+            var messages = JsonNode.Parse(request.Body)!["messages"]!.AsArray();
+            Assert.Equal("Привіт, це Лена.\nДобрий день.", (string)messages[^1]!["content"]!); // and only there: what is asked about is the lines
+            Assert.Equal(notes, File.ReadAllText(dialog.Work.AiNotesFile)); // kept with the video as it was asked with
+        }, seconds: 180);
+
+        // The next time the window is opened for the video, the notes are in the box again (and still for the video: another folder has none)
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal(notes.Replace("\n", "\r\n"), dialog.AiNotesBox.Text); // with the line ends a text box shows as lines: a bare \n would run the lines together
+            Assert.Equal(workFolder, dialog.Work!.Folder);
+        }, seconds: 90);
+    }
+
+    [Fact]
+    public void TheAiButtonOfALine_AlsoTellsTheNotes_AndNoNotesSayNothingExtra()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, NotesAnswer).Answer(HttpStatusCode.OK, NotesAnswer).Answer(HttpStatusCode.OK, NotesAnswer);
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        environment.Ai.Engine = AiVendor.OpenAI;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Pick(dialog, 0);
+
+            Assert.True(await dialog.FixPickedAsync(), dialog.StatusText); // nothing was written
+            Assert.DoesNotContain("tells you more about it", SystemTextOf(internet, 0));
+            Assert.False(File.Exists(dialog.Work!.AiNotesFile));
+
+            dialog.AiNotesBox.Text = "The talk is a birthday.";
+            Assert.True(await dialog.FixPickedAsync(), dialog.StatusText);
+            Assert.EndsWith("What they wrote:\nThe talk is a birthday.", SystemTextOf(internet, 1));
+
+            dialog.AiNotesBox.Text = "  \r\n ";  // blank: taken away again, and not told
+            Assert.True(await dialog.FixPickedAsync(), dialog.StatusText);
+            Assert.DoesNotContain("tells you more about it", SystemTextOf(internet, 2));
+            Assert.False(File.Exists(dialog.Work.AiNotesFile));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheNotesForTheAi_AreOfTheVideoThatIsOpen_NotOfTheNextOne_AndTheBoxNeedsAVideo()
+    {
+        var video = Video();
+        var other = Video("other.mp4");
+        if (video is null || other is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            var first = dialog.Work!;
+
+            dialog.AiNotesBox.Text = "About the first talk."; // typed, not left
+
+            await dialog.OpenVideoAsync(other); // the notes are kept with the video that is left
+            Assert.Equal("", dialog.AiNotesBox.Text); // another video, another story
+            Assert.Equal("About the first talk.", File.ReadAllText(first.AiNotesFile));
+            Assert.False(File.Exists(dialog.Work!.AiNotesFile));
+
+            dialog.AiNotesBox.Text = "About the other one.";
+            await dialog.OpenVideoAsync(video);
+            Assert.Equal("About the first talk.", dialog.AiNotesBox.Text);
+            Assert.Equal("About the other one.", File.ReadAllText(Path.Combine(VoiceOverWork.DefaultFolder(other), "ai-notes.txt")));
+
+            // The notes are kept when the window is closed, too
+            dialog.AiNotesBox.Text = "Changed before closing.";
+        }, seconds: 120);
+
+        Assert.Equal("Changed before closing.", File.ReadAllText(Path.Combine(VoiceOverWork.DefaultFolder(video), "ai-notes.txt")));
+    }
+
+    [Fact]
+    public void TheNotesBox_WithoutAVideo_IsOffUntilOneIsOpened()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(null, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.True(await Ui.Until(() => dialog.StatusText == VoiceOverStrings.StatusPickVideo, 10000), dialog.StatusText);
+
+            Assert.False(dialog.AiNotesBox.Enabled); // there is no video to keep them with
+            Assert.Equal("", dialog.AiNotesBox.Text);
+
+            await dialog.OpenVideoAsync(video);
+
+            Assert.True(dialog.AiNotesBox.Enabled);
+        }, seconds: 90);
     }
 
     [Fact]
@@ -2651,15 +2897,10 @@ public sealed class VoiceOverDialogTests : IDisposable
     public void TheColumnOfSteps_NeedsNoScrollBar_WhenTheWindowIsAsBigAsItIsMeantToBe()
     {
         var (environment, _) = Env();
-        Ui.Run(() => Create(null, environment, settings: new VoiceOverSettings()), async form =>
+        // 1500 x 990 is what the window is meant to have (VoiceOverDialog's constructor) on a screen that has the room: made so on any screen, so that this runs on the runner of the CI too
+        Ui.Run(() => Roomy(Create(null, environment, settings: new VoiceOverSettings()), height: 990), async form =>
         {
             var dialog = (VoiceOverDialog)form;
-            if (dialog.ClientSize.Height < 930)
-            {
-                await Task.CompletedTask; // a small screen: the window is not as big as it is meant to be, and the column scrolls
-                return;
-            }
-
             Control? column = dialog.LanguageCombo;
             while (column is not null && column is not ScrollableControl { AutoScroll: true })
                 column = column.Parent;
@@ -3173,7 +3414,7 @@ public sealed class VoiceOverDialogTests : IDisposable
         var asked = new List<(string Title, string Filter, string Folder, string Name)>();
         var saved = _folder.File("for youtube.wav");
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }), async form =>
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
             dialog.AskAudioSavePath = (title, filter, folder, name) =>
@@ -3217,7 +3458,806 @@ public sealed class VoiceOverDialogTests : IDisposable
         Assert.Contains("*.mp3", offer.Filter);
         Assert.Contains("*.flac", offer.Filter);
         Assert.Equal(Path.GetDirectoryName(video), offer.Folder);
-        Assert.Equal("talk.uk.wav", offer.Name); // the name of the video and the language of the voice
+        Assert.Equal("talk.uk.mp3", offer.Name); // the name of the video and the language of the voice, and the kind of file that is the usual
+        Assert.StartsWith("MP3", offer.Filter); // which is offered first
+    }
+
+    // ── What the results are made as: H.265 or H.264, MP3 or WAV ─────────────────────
+
+    [Fact]
+    public void TheVideoCodecAndTheAudioFile_AreChosenInTheVideoGroup_StartAsH265AndMp3_AndAreKeptBetweenTwoUses()
+    {
+        var (environment, _) = Env();
+        Assert.False(File.Exists(SettingsFile)); // a first use: nothing was chosen yet
+
+        // Nothing kept: the usual ones, in the group of the finished video, between its sound and the subtitles
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            Assert.Equal("H.265", dialog.VideoCodecCombo.SelectedItem!.ToString());
+            Assert.Equal("MP3", dialog.AudioFormatCombo.SelectedItem!.ToString());
+            Assert.Equal(["H.265", "H.264"], dialog.VideoCodecCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.Equal(["MP3", "WAV"], dialog.AudioFormatCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.True(dialog.VideoCodecCombo.Enabled && dialog.AudioFormatCombo.Enabled);
+
+            var group = dialog.BurnCheck.Parent!.Parent;
+            var formats = dialog.VideoCodecCombo.Parent!.Parent!;
+            Assert.Same(group, formats.Parent);
+            Assert.Same(formats, dialog.AudioFormatCombo.Parent!.Parent); // side by side
+            Assert.True(dialog.OriginalCombo.Parent!.Parent!.Top < formats.Top && formats.Top < dialog.BurnCheck.Parent!.Top);
+            Assert.Equal(VoiceOverStrings.LabelVideoCodec, ((Label)dialog.VideoCodecCombo.Parent!.Controls[0]).Text); // the words are beside the box
+            Assert.Equal(VoiceOverStrings.LabelAudioFormat, ((Label)dialog.AudioFormatCombo.Parent!.Controls[0]).Text);
+            Assert.True(dialog.VideoCodecCombo.Parent!.Controls[0].Right <= dialog.VideoCodecCombo.Left && dialog.AudioFormatCombo.Parent!.Controls[0].Right <= dialog.AudioFormatCombo.Left);
+
+            dialog.VideoCodecCombo.SelectedIndex = 1;
+            dialog.AudioFormatCombo.SelectedIndex = 1;
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        var kept = VoiceOverSettings.Load(SettingsFile);
+        Assert.Equal((FinalVideoCodec.H264, AudioFileFormat.Wav), (kept.VideoCodec, kept.AudioFormat));
+        kept.VideoCrf = 18; // a quality that was written in the file by hand
+        kept.Save(SettingsFile);
+
+        // The next use shows them as they were left, and a quality that is not in the window is not lost by closing it
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.Equal("H.264", dialog.VideoCodecCombo.SelectedItem!.ToString());
+            Assert.Equal("WAV", dialog.AudioFormatCombo.SelectedItem!.ToString());
+
+            dialog.VideoCodecCombo.SelectedIndex = 0;
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        var again = VoiceOverSettings.Load(SettingsFile);
+        Assert.Equal((FinalVideoCodec.H265, AudioFileFormat.Wav, 18), (again.VideoCodec, again.AudioFormat, again.VideoCrf));
+    }
+
+    [Fact]
+    public void MakeVideo_WithH265_MakesTheVideoH265_AndWithH264_LeavesItAsFilmCraftWroteIt()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var finished = TestFfmpeg.MakeMp4(_folder.Path, "finished.mp4", "2020-01-01T00:00:00Z", seconds: 2, sound: true); // what FilmCraft would write: H.264
+        Assert.Contains("Video: h264", TestFfmpeg.Describe(finished));
+        var (environment, doubles) = Env();
+        doubles.Film.FinishedVideo = finished;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, codec: FinalVideoCodec.H265), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync());
+            Assert.Equal("H.265", dialog.VideoCodecCombo.SelectedItem!.ToString());
+
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+
+            var streams = TestFfmpeg.Describe(dialog.Work!.OutputPath);
+            Assert.Contains("Video: hevc", streams); // the picture was made H.265 ...
+            Assert.Single(Regex.Matches(streams, "Audio:")); // ... and the sound is there
+            Assert.Equal(string.Format(VoiceOverStrings.StatusDoneFormat, dialog.Work.OutputPath), dialog.StatusText);
+            Assert.False(File.Exists(dialog.Work.OutputPath + ".h265.part.mp4"));
+
+            // Chosen again in the window, for the next video
+            dialog.VideoCodecCombo.SelectedIndex = 1;
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+            Assert.Contains("Video: h264", TestFfmpeg.Describe(dialog.Work.OutputPath));
+        }, seconds: 240);
+    }
+
+    [Fact]
+    public void MakeVideo_WhenFfmpegCannotMakeItH265_SaysSo_AndTheVideoFilmCraftWroteStays()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env(); // FilmCraft writes a pretend video: not one that ffmpeg can read
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, codec: FinalVideoCodec.H265), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync());
+
+            Assert.False(await dialog.MakeVideoAsync());
+
+            Assert.Contains("H.265", dialog.StatusText);
+            Assert.Equal("a pretend video", File.ReadAllText(dialog.Work!.OutputPath)); // what FilmCraft wrote is still there
+            Assert.True(dialog.MakeVideoButton.Enabled); // and the window is ready for another go
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void SaveAudio_OffersTheKindOfFileTheSettingSays_FirstAndUnderItsName_AndTheOneThatIsPickedIsMade()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var finished = TestFfmpeg.MakeMp4(_folder.Path, "finished.mp4", "2020-01-01T00:00:00Z", seconds: 2, sound: true);
+        var (environment, doubles) = Env();
+        doubles.Film.FinishedVideo = finished;
+        var asked = new List<(string Filter, string Name)>();
+        var saved = _folder.File("picked.mp3"); // MP3 is picked in the window of saving though the setting is WAV: what is picked is made
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute, AudioFormat = AudioFileFormat.Wav }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.AskAudioSavePath = (_, filter, _, name) =>
+            {
+                asked.Add((filter, name));
+                return saved;
+            };
+            Assert.True(await dialog.VoiceAsync());
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+
+            Assert.Equal("WAV", dialog.AudioFormatCombo.SelectedItem!.ToString());
+            Assert.True(await dialog.SaveAudioAsync(), dialog.StatusText);
+            Assert.Contains("Audio: mp3", TestFfmpeg.Describe(saved));
+
+            dialog.AudioFormatCombo.SelectedIndex = 0; // MP3: chosen in the window, no need to close it
+            Assert.True(await dialog.SaveAudioAsync(), dialog.StatusText);
+        }, seconds: 240);
+
+        Assert.Equal(2, asked.Count);
+        Assert.Equal("talk.uk.wav", asked[0].Name);
+        Assert.StartsWith("WAV", asked[0].Filter);
+        Assert.Contains("*.mp3", asked[0].Filter);
+        Assert.Equal("talk.uk.mp3", asked[1].Name);
+        Assert.StartsWith("MP3", asked[1].Filter);
+        Assert.Contains("*.wav", asked[1].Filter);
+    }
+
+    // ── The replicas and the voice track kept as MP3 ────────────────────────────
+
+    [Fact]
+    public void WithMp3_TheVoiceKeepsTheReplicasAndTheTrackAsMp3_TheVideoIsMadeWithTheTrack_AndTheLineIsPlayedFromItsMp3()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        var label = string.Empty;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            var work = dialog.Work!;
+            label = work.VoiceLabel;
+            Assert.Equal(2, Directory.GetFiles(work.PhrasesFolder, "*.mp3").Length); // a replica for each line, as MP3
+            Assert.Equal(2, Directory.GetFiles(work.PhrasesFolder).Length); // and no WAV, no half made file
+            Assert.Equal($"voice.uk.{label}.mp3", Path.GetFileName(work.VoicePath));
+            Assert.Equal(work.CanonicalVoicePath, work.VoicePath);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText); // the track has the name that is the usual one: nothing is said about another name
+            Assert.True(dialog.MakeVideoButton.Enabled);
+
+            Assert.True(await dialog.MakeVideoAsync(), dialog.StatusText);
+            Assert.Contains(work.VoicePath, doubles.Film.ImportedFiles); // FilmCraft was given the MP3 track
+
+            // The line is played from its MP3: decoded, with the rate and the length of what the voice said
+            var played = new List<Pcm>();
+            dialog.PlayOverride = played.Add;
+            var line = dialog.Script!.Lines[0];
+            dialog.PlayLine(0);
+            var voice = Assert.Single(played);
+            Assert.Equal(24000, voice.SampleRate);
+            Assert.InRange(voice.Seconds, 0.04 * line.ToSay.Trim().Length - 0.06, 0.04 * line.ToSay.Trim().Length + 0.06);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusPlayingVoiceFormat, 1), dialog.StatusText);
+        }, seconds: 240);
+
+        // The next use finds the MP3 track and can make the video with it, with no voice said again
+        var (second, again) = Env();
+        Ui.Run(() => Create(video, second, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal($"voice.uk.{label}.mp3", Path.GetFileName(dialog.Work!.VoicePath));
+            Assert.True(dialog.MakeVideoButton.Enabled);
+            Assert.Empty(again.Voices.Said);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ChangingTheAudioFileToWav_KeepsWhatTheVoiceSaid_AndMakesTheTrackWav_AndBackAgain()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), Original = OriginalSound.Mute }, audio: AudioFileFormat.Mp3), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            var work = dialog.Work!;
+            Assert.EndsWith(".mp3", work.VoicePath);
+            Assert.Equal(2, doubles.Voices.Said.Count);
+            var replicas = Directory.GetFiles(work.PhrasesFolder).Order().ToList();
+
+            // Chosen in the window: the replicas that are there are right as they are (nothing is said again), the track is made again as WAV, and the MP3 track is gone
+            dialog.AudioFormatCombo.SelectedIndex = 1;
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(2, doubles.Voices.Said.Count);
+            Assert.Equal(replicas, Directory.GetFiles(work.PhrasesFolder).Order().ToList());
+            Assert.EndsWith(".wav", work.VoicePath);
+            Assert.Single(Directory.GetFiles(work.Folder, "voice.*"));
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
+
+            // A line that is corrected is said again, and kept as the setting says now (WAV)
+            dialog.Script!.Lines[1].Text = "Інший текст.";
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(3, doubles.Voices.Said.Count);
+            Assert.Single(Directory.GetFiles(work.PhrasesFolder, "*.wav"));
+            Assert.Single(Directory.GetFiles(work.PhrasesFolder, "*.mp3"));
+
+            // And back to MP3
+            dialog.AudioFormatCombo.SelectedIndex = 0;
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.EndsWith(".mp3", work.VoicePath);
+            Assert.Equal(3, doubles.Voices.Said.Count);
+        }, seconds: 300);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+
+    // How many lines of words are drawn in the text area of a box (as the window paints them): the rows that have something other than the background in them, counted by the groups they come in
+    private static int LinesOfInk(Form window, Control box)
+    {
+        using var bitmap = new Bitmap(window.Width, window.Height);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            var context = graphics.GetHdc();
+            PrintWindow(window.Handle, context, 2);
+            graphics.ReleaseHdc(context);
+        }
+
+        var corner = box.PointToScreen(Point.Empty);
+        var left = corner.X - window.Left;
+        var top = corner.Y - window.Top;
+        var lines = 0;
+        var inside = false;
+        for (var y = 3; y < box.ClientSize.Height - 3; y++)
+        {
+            var ink = false;
+            for (var x = 3; x < box.ClientSize.Width - 25 && !ink; x++) // not the scroll bar at the right
+            {
+                var pixel = bitmap.GetPixel(left + x, top + y);
+                ink = Math.Abs(pixel.R - box.BackColor.R) + Math.Abs(pixel.G - box.BackColor.G) + Math.Abs(pixel.B - box.BackColor.B) > 90;
+            }
+
+            if (ink && !inside)
+                lines++;
+            inside = ink;
+        }
+
+        return lines;
+    }
+
+    [Fact]
+    public void TheHintOfTheAiNotesBox_IsWrappedAtTheWords_InsteadOfBeingCutOffOnOneLine_AndGoesWhenSomethingIsTyped()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Roomy(Create(video, environment)), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var box = dialog.AiNotesBox;
+            Assert.Equal(VoiceOverStrings.PlaceholderAiNotes, box.Hint);
+            Assert.Equal("", box.PlaceholderText); // the placeholder of a text box is one line cut with "...": it is not used
+            Assert.True(VoiceOverStrings.PlaceholderAiNotes.Length > 100); // a sentence that says what to write, not a few words
+
+            // As narrow as the column of the script can be made: the hint goes on to the next lines instead of ending in "..."
+            box.Dock = DockStyle.None;
+            box.Width = 330;
+            dialog.Refresh();
+            Application.DoEvents();
+            Assert.InRange(LinesOfInk(dialog, box), 2, 3); // all of it is there: it fits the three lines of the box
+
+            // Typed words take its place (and are one line: nothing of the hint is left under them)
+            box.Text = "More context";
+            dialog.Refresh();
+            Application.DoEvents();
+            Assert.Equal(1, LinesOfInk(dialog, box));
+
+            // Cleared: it is back
+            box.Text = "";
+            dialog.Refresh();
+            Application.DoEvents();
+            Assert.InRange(LinesOfInk(dialog, box), 2, 3);
+        }, seconds: 180);
+    }
+
+    // ── Hearing the words with the key of OpenAI or of Gemini ───────────────────
+
+    // What OpenAI's transcription answers for the talk of the stand-in model (the same words, with the time of each, and their punctuation only in the text)
+    private const string OpenAiHeard = """{"task":"transcribe","language":"ukrainian","duration":2.0,"text":"Привіт, це Лена. Добрий день.","words":[{"word":"Привіт","start":0.1,"end":0.4},{"word":"це","start":0.45,"end":0.6},{"word":"Лена","start":0.65,"end":1.0},{"word":"Добрий","start":1.2,"end":1.5},{"word":"день","start":1.55,"end":1.9}]}""";
+
+    // What Gemini's transcription answers for the same talk: the words with the time of each as notes of the text, and the language it heard
+    private const string GeminiHeard = """{"id":"v1_x","status":"completed","steps":[{"id":"step_001","type":"model_output","content":[{"type":"text","text":"Привіт, це Лена. Добрий день.","language_code":"uk-UA","annotations":[{"type":"word_info","text":"Привіт","start_offset":"0.100s","end_offset":"0.400s"},{"type":"word_info","text":"це","start_offset":"0.450s","end_offset":"0.600s"},{"type":"word_info","text":"Лена","start_offset":"0.650s","end_offset":"1.000s"},{"type":"word_info","text":"Добрий","start_offset":"1.200s","end_offset":"1.500s"},{"type":"word_info","text":"день","start_offset":"1.550s","end_offset":"1.900s"}]}]}]}""";
+
+    [Fact]
+    public void TheHearWithChoice_IsOnTheHeadingOfStepOne_StartsOnThisComputer_AndIsKeptBetweenTwoUses()
+    {
+        var (environment, _) = Env();
+        Assert.False(File.Exists(SettingsFile));
+
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            Assert.Equal(["This computer", "OpenAI (needs a key)", "Gemini (needs a key)"], dialog.HearWithCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.Equal("This computer", dialog.HearWithCombo.SelectedItem!.ToString()); // nothing leaves the computer unless the person says so
+            Assert.True(dialog.HearWithCombo.Enabled);
+
+            // On the row of the heading "1. Hear the video", with its word before it, over the language box
+            var heading = dialog.HearWithCombo.Parent!.Parent!;
+            Assert.Equal(VoiceOverStrings.GroupHear, heading.Controls.OfType<Label>().Single().Text);
+            Assert.Equal(VoiceOverStrings.LabelHearWith, ((Label)dialog.HearWithCombo.Parent!.Controls[0]).Text);
+            Assert.True(heading.Controls.OfType<Label>().Single().Right <= dialog.HearWithCombo.Parent.Left);
+            Assert.True(dialog.HearWithCombo.PointToScreen(Point.Empty).Y + dialog.HearWithCombo.Height <= dialog.LanguageCombo.PointToScreen(Point.Empty).Y);
+            var group = heading.Parent!; // inside the group (the column of the steps does not grow to hold it)
+            Assert.True(dialog.HearWithCombo.PointToScreen(new Point(dialog.HearWithCombo.Width, 0)).X <= group.PointToScreen(new Point(group.Width, 0)).X);
+
+            dialog.HearWithCombo.SelectedIndex = 2;
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        Assert.Equal(HearingService.Gemini, VoiceOverSettings.Load(SettingsFile).HearWith);
+        Ui.Run(() => new VoiceOverDialog(null, false, SettingsFile, environment) { AskVideoPath = (_, _, _) => null }, async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.Equal("Gemini (needs a key)", dialog.HearWithCombo.SelectedItem!.ToString());
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public void Hear_WithOpenAi_SendsTheSoundToTheService_WithTheKeyInTheHeader_AndMakesTheSameScript_WithNoWhisperModelAskedFor()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, OpenAiHeard);
+        var modelAsked = 0;
+        var (environment, doubles) = Env(cloud: internet, speechModel: () =>
+        {
+            modelAsked++;
+            return Task.FromResult<string?>("whisper.bin");
+        });
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.OpenAi, SourceLanguage = "auto" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.True(await dialog.ListenAsync(), dialog.StatusText);
+
+            var (address, body) = Assert.Single(internet.Requests);
+            Assert.Equal(OpenAiWordRecognizer.Address, address.ToString());
+            Assert.Contains("whisper-1", body);
+            Assert.DoesNotContain("sk-test-openai", body); // the key is in the header
+            Assert.Equal(0, doubles.Recognizer.Calls); // the model on this computer was not used
+            Assert.Equal(0, modelAsked); // and was not asked for (or downloaded)
+
+            // The words with their punctuation and the language as the program writes it: the script is the one the local model makes
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal("uk", dialog.Script.Language);
+            Assert.Equal(2, dialog.Script.Speakers.Count); // who speaks when is told on this computer
+            Assert.Equal(string.Format(VoiceOverStrings.StatusHeardFormat, 2, 2, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Hear_WithOpenAiAndNoKey_SaysSoAndSendsNothing()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet();
+        var (environment, doubles) = Env(cloud: internet);
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.OpenAi }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoKeyFormat, "OpenAI"), dialog.StatusText);
+            Assert.Empty(internet.Requests);
+            Assert.Equal(0, doubles.Recognizer.Calls);
+            Assert.True(dialog.ListenButton.Enabled); // the person can give a key and press it again
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void Hear_WithOpenAiThatRefusesTheKey_TellsWhatTheServiceSaid_WithoutTheKey_AndNothingIsHeard()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.Unauthorized, """{"error":{"message":"Incorrect API key provided: sk-test-openai."}}""");
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.OpenAi }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Contains("401", dialog.StatusText);
+            Assert.Contains("Incorrect API key", dialog.StatusText);
+            Assert.DoesNotContain("sk-test-openai", dialog.StatusText);
+            Assert.Null(dialog.Script);
+            Assert.Single(internet.Requests);
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void Hear_WithGemini_SendsTheSoundInTheRequest_WithTheGeminiKeyInTheHeader_AndMakesTheSameScript_WithNoWhisperModelAskedFor()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.OK, GeminiHeard);
+        var modelAsked = 0;
+        var (environment, doubles) = Env(cloud: internet, speechModel: () =>
+        {
+            modelAsked++;
+            return Task.FromResult<string?>("whisper.bin");
+        });
+        environment.Ai.Set(AiVendor.Gemini, "AIza-test-gemini", "gemini-test");
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test"); // the key of the other service is not the one that is used
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.Gemini, SourceLanguage = "auto" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.True(await dialog.ListenAsync(), dialog.StatusText);
+
+            var (address, body) = Assert.Single(internet.Requests);
+            Assert.Equal(GeminiWordRecognizer.Address, address.ToString());
+            Assert.Contains(GeminiWordRecognizer.Model, body);
+            Assert.DoesNotContain("AIza-test-gemini", body); // the key is in the header
+            Assert.DoesNotContain("sk-test-openai", body);
+            Assert.Equal(0, doubles.Recognizer.Calls); // the model on this computer was not used
+            Assert.Equal(0, modelAsked); // and was not asked for (or downloaded)
+
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal("uk", dialog.Script.Language);
+            Assert.Equal(2, dialog.Script.Speakers.Count); // who speaks when is told on this computer
+            Assert.Equal(string.Format(VoiceOverStrings.StatusHeardFormat, 2, 2, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Hear_WithGeminiAndOnlyTheKeyOfOpenAI_SaysGeminiNeedsAKey_AndSendsNothing()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet();
+        var (environment, doubles) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.Gemini }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoKeyFormat, "Gemini"), dialog.StatusText);
+            Assert.Empty(internet.Requests);
+            Assert.Equal(0, doubles.Recognizer.Calls);
+            Assert.True(dialog.ListenButton.Enabled);
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void Hear_WithGeminiThatRefusesTheKey_TellsWhatTheServiceSaid_WithoutTheKey_AndNothingIsHeard()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var internet = new StandInInternet().Answer(HttpStatusCode.Forbidden, """{"error":{"code":403,"message":"API key not valid: AIza-test-gemini.","status":"PERMISSION_DENIED"}}""");
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.Gemini, "AIza-test-gemini", "gemini-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), HearWith = HearingService.Gemini, SourceLanguage = "uk" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.ListenAsync());
+
+            Assert.Contains("403", dialog.StatusText);
+            Assert.Contains("API key not valid", dialog.StatusText);
+            Assert.DoesNotContain("AIza-test-gemini", dialog.StatusText);
+            Assert.Null(dialog.Script);
+            Assert.Single(internet.Requests);
+        }, seconds: 120);
+    }
+
+    // ── An example of a voice, and a service that says "too many requests" ───────
+
+    [Fact]
+    public void BesideTheVoiceOfEachSpeaker_APlayButtonSaysTheFirstWordsOfTheSpeaker_AndPressedAgainItStops()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var played = new List<Pcm>();
+            dialog.PlayOverride = played.Add;
+
+            // One button for each speaker, in the column after the voice, with a tip
+            var buttons = new[] { dialog.SampleButtonOf(0)!, dialog.SampleButtonOf(1)! };
+            Assert.All(buttons, b => Assert.True(b.Enabled));
+            var voice0 = Ui.Controls<ComboBox>(dialog.SpeakersPanel).First(c => c.Name == "SpeakerVoice0");
+            Assert.Equal(3, dialog.SpeakersPanel.GetColumn(buttons[0]));
+            Assert.Equal(dialog.SpeakersPanel.GetRow(voice0), dialog.SpeakersPanel.GetRow(buttons[0]));
+            Assert.True(buttons[0].Left >= voice0.Right);
+            Assert.Equal(PlayGlyphOf(buttons[0]), buttons[0].Text);
+
+            Assert.True(await dialog.SampleAsync(0), dialog.StatusText);
+
+            // The voice of the first speaker said what that speaker says first, and it is what is played
+            Assert.Equal(["low: Привіт, це Лена."], doubles.Voices.Said);
+            var sound = Assert.Single(played);
+            Assert.Equal(24000, sound.SampleRate);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusSamplePlayingFormat, "Low"), dialog.StatusText);
+            Assert.Equal(0, dialog.SamplePlaying);
+            Assert.NotEqual(PlayGlyphOf(buttons[0]), buttons[0].Text); // a square while it plays
+
+            // The same button again: it stops
+            Assert.False(await dialog.SampleAsync(0));
+            Assert.Equal(-1, dialog.SamplePlaying);
+            Assert.Equal(PlayGlyphOf(buttons[0]), buttons[0].Text);
+            Assert.Single(played);
+
+            // And again, later: the example that was made is played at once, not made again (a service on the Internet charges for it)
+            Assert.True(await dialog.SampleAsync(0));
+            Assert.Equal(2, played.Count);
+            Assert.Single(doubles.Voices.Said);
+            dialog.StopSound();
+
+            // The other speaker has the other voice and says what it says
+            Assert.True(await dialog.SampleAsync(1));
+            Assert.Equal("high: Добрий день.", doubles.Voices.Said[1]);
+        }, seconds: 180);
+    }
+
+    private static string PlayGlyphOf(Button _) => ((char)0x25B6).ToString();
+
+    [Fact]
+    public void TheExample_IsSaidByTheVoiceThatWasPicked_InTheTranslation_AndNothingIsLeftBehind()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.PlayOverride = _ => { };
+            Ui.Controls<ComboBox>(dialog.SpeakersPanel).First(c => c.Name == "SpeakerVoice0").SelectedIndex = 2; // the second voice of the engine: "high"
+            dialog.Script!.Lines[0].Spoken = "Hello, this is Lena.";
+
+            Assert.True(await dialog.SampleAsync(0), dialog.StatusText);
+
+            Assert.Equal(["high: Hello, this is Lena."], doubles.Voices.Said);
+            Assert.Empty(Directory.EnumerateFiles(Path.GetTempPath(), "PhotoLikerSample_*")); // the file of the example is not kept
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ThePlayButtonsOfTheVoices_AreLockedWhenThereIsNoVoice()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env(voices: new StandInVoices(noVoices: true));
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.Equal(2, dialog.SpeakersPanel.Controls.OfType<Button>().Count());
+            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.False(b.Enabled)); // no voice: nothing to hear
+            Assert.False(await dialog.SampleAsync(0)); // pressed all the same: it says so, and nothing happens
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoVoicesFormat, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    // A WAV of a third of a second (a tone), as the voice of a service answers
+    private static byte[] ServiceWav()
+    {
+        var wav = new MemoryStream();
+        WavFile.Write(wav, [.. Enumerable.Range(0, 8000).Select(i => 0.4f * (float)Math.Sin(2 * Math.PI * 220 * i / 24000.0))], 24000);
+        return wav.ToArray();
+    }
+
+    private static HttpResponseMessage TooManyRequests(int seconds) => new(HttpStatusCode.TooManyRequests)
+    {
+        Content = new StringContent("""{"error":{"message":"Rate limit reached"}}""", System.Text.Encoding.UTF8, "application/json"),
+        Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds)) },
+    };
+
+    [Fact]
+    public void AVoiceOfAService_ThatSaysTooManyRequests_IsWaitedFor_TheWindowSaysSo_AndTheLinesAreSaidInTheEnd()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var told = new List<string>();
+        var buttonsEnabled = new List<bool>();
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(TooManyRequests(1))) // the first line: asked to come back in a second
+            .Answer((_, _) =>
+            {
+                told.Add(window!.StatusText); // what the window says while the program waits
+                buttonsEnabled.AddRange(window.SpeakersPanel.Controls.OfType<Button>().Select(b => b.Enabled)); // the examples of the voices wait for the step to end
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) });
+            })
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) }));
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            Assert.Equal(3, internet.Requests.Count); // the first line twice, the second once
+            Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told)); // the second it asked for, and one more
+            Assert.Equal(2, buttonsEnabled.Count);
+            Assert.All(buttonsEnabled, enabled => Assert.False(enabled));
+            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.True(b.Enabled)); // and are there again when it has ended
+            Assert.True(File.Exists(dialog.Work!.VoicePath)); // the voice track is there
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheExampleOfAVoiceOfAService_IsMadeWithItsKey_AndStopAtTheWaitEndsIt()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) }))
+            .Answer((_, _) => Task.FromResult(TooManyRequests(60)));
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.PlayOverride = _ => { };
+
+            Assert.True(await dialog.SampleAsync(0), dialog.StatusText); // a short request, with the key of the service
+            var (address, body) = Assert.Single(internet.Requests);
+            Assert.Equal(CloudSpeechEngine.OpenAiSpeech, address.ToString());
+            Assert.Equal("Привіт, це Лена.", System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("input").GetString());
+            Assert.DoesNotContain("sk-test-openai", body);
+            dialog.StopSound();
+
+            // The second speaker's voice is asked to wait a minute: the person presses Stop and the window is free again
+            var sampling = dialog.SampleAsync(1);
+            Assert.True(await Ui.Until(() => dialog.StatusText == string.Format(VoiceOverStrings.StatusServiceBusyFormat, 61), 20000), dialog.StatusText);
+            Assert.True(dialog.IsRunning);
+            dialog.StopButton.PerformClick();
+            Assert.False(await sampling);
+
+            Assert.False(dialog.IsRunning);
+            Assert.Equal(VoiceOverStrings.StatusStopped, dialog.StatusText);
+            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.True(b.Enabled));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Translate_WithAServiceThatSaysTooManyRequests_WaitsAsLongAsItAsks_SaysSo_AndTranslatesInTheEnd()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var told = new List<string>();
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(TooManyRequests(1))) // asked to come back in a second
+            .Answer((_, _) =>
+            {
+                told.Add(window!.StatusText); // what the window says while the program waited
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"content":[{"type":"text","text":"[{\"id\":0,\"text\":\"Hello, this is Lena.\"},{\"id\":1,\"text\":\"Good day.\"}]"}],"stop_reason":"end_turn"}""", System.Text.Encoding.UTF8, "application/json") });
+            });
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.Claude, "sk-test-claude", "claude-test");
+        environment.Ai.Engine = AiVendor.Claude;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", TargetLanguage = "en" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(await dialog.TranslateAsync(), dialog.StatusText);
+
+            Assert.Equal(2, internet.Requests.Count); // the same group of lines, asked again
+            Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told));
+            Assert.Equal(["Hello, this is Lena.", "Good day."], dialog.Script!.Lines.Select(l => l.Spoken));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheAiButton_WithAServiceThatSaysTooManyRequests_WaitsAsLongAsItAsks_AlsoFromTheThreadOfTheCorrector()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        VoiceOverDialog? window = null;
+        var told = new List<string>();
+        var internet = new StandInInternet()
+            .Answer((_, _) => Task.FromResult(TooManyRequests(1)))
+            .Answer((_, _) =>
+            {
+                told.Add(window!.StatusText);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{\"choices\":[{\"message\":{\"content\":\"Привіт, це Олена.\\nДобрий день.\"},\"finish_reason\":\"stop\"}]}", System.Text.Encoding.UTF8, "application/json") });
+            });
+        var (environment, _) = Env(cloud: internet);
+        environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
+        environment.Ai.Engine = AiVendor.OpenAI;
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", Glossary = "Olena = Lena", FilmCraftPath = FakeProgram() }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(await dialog.FixAllAsync(), dialog.StatusText);
+
+            Assert.Equal(2, internet.Requests.Count);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told));
+            Assert.Equal(["Привіт, це Олена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+        }, seconds: 180);
     }
 
     // ── Opening the project in FilmCraft ────────────────────────────────────────

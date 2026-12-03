@@ -38,6 +38,9 @@ namespace PhotoLiker.VoiceOver
 
         /// <summary>A file of the work could not be written because another program has it open (a player that was used to hear it).</summary>
         FileInUse,
+
+        /// <summary>ffmpeg could not make the picture of the finished video H.265 (the video that FilmCraft wrote is as it was).</summary>
+        VideoFailed,
     }
 
     /// <summary>A step of the voice-over that could not be done, with the reason as a value (see <see cref="VoiceOverFailure"/>).</summary>

@@ -12,12 +12,16 @@ namespace PhotoLiker.VoiceOver
         /// <summary>No more than this many names and terms are put into the instructions (the language model on this computer reads them every time, and loses itself in a long list).</summary>
         public const int MaximumNames = 60;
 
+        /// <summary>The notes of the person (see <see cref="CleanNotes"/>) are cut to this many characters: the language model on this computer reads them every time it is started, and a long text loses it.</summary>
+        public const int MaximumNotes = 1500;
+
         /// <summary>
         /// What the AI is told. The words of a recording that is written down are not misspelled the way a person misspells them: a word is taken for another that sounds like it, a name is spelled as
         /// it is heard, an ending is lost. The AI is told so, to find the words that do not fit the words round them, and to put in the word that was said; and the names and terms of the video, to
-        /// spell a name as it is spelled there.
+        /// spell a name as it is spelled there; and, when the person wrote notes (what the talk is about, who speaks, what is wrong with the words), those, to go by.
         /// </summary>
-        public static string SystemText(string languageName, IReadOnlyList<GlossaryEntry> glossary)
+        /// <param name="notes">What the person tells the AI about this recording (null or empty for nothing): more context, or the problem to look for.</param>
+        public static string SystemText(string languageName, IReadOnlyList<GlossaryEntry> glossary, string? notes = null)
         {
             var text = new StringBuilder(
                 "You correct text that a computer wrote down from a recording of speech. Some of its words are wrong: a word was taken for another that sounds like it, a name or a term is spelled the way it was heard, "
@@ -32,7 +36,34 @@ namespace PhotoLiker.VoiceOver
                     .Append(string.Join("; ", names)).Append('.');
             }
 
+            // What the person knows and the AI cannot hear: it is for deciding which words are wrong and what was said, and it does not change what the answer is (the rules are said again, after it: a note
+            // that asks for a translation or a summary is not a reason to give one, and the guard that takes the answer word by word would not take it either)
+            if (CleanNotes(notes) is { Length: > 0 } told)
+            {
+                text.Append("\n\nThe person who made this recording tells you more about it (what it is about, who speaks, what is wrong with the words). "
+                    + "Go by it when you decide which words are wrong and what was said. It does not change the rules above: keep the words in their order and the lines as they are, "
+                    + "add nothing, leave nothing out, and answer with the corrected text only. What they wrote:\n")
+                    .Append(told);
+            }
+
             return text.ToString();
+        }
+
+        /// <summary>The notes as they are put in the instructions: the lines ended with a line feed, no blank space at either end, no more than <see cref="MaximumNotes"/> characters; empty when there is nothing.</summary>
+        public static string CleanNotes(string? notes)
+        {
+            if (string.IsNullOrWhiteSpace(notes))
+                return string.Empty;
+
+            var text = notes.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+            if (text.Length <= MaximumNotes)
+                return text;
+
+            // Not through the middle of a pair of surrogates (a letter that is two characters long)
+            var length = MaximumNotes;
+            if (char.IsHighSurrogate(text[length - 1]))
+                length--;
+            return text[..length].TrimEnd();
         }
 
         private static string Describe(GlossaryEntry entry)

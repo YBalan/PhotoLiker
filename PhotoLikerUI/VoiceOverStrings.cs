@@ -48,6 +48,11 @@ namespace PhotoLikerUI
         public static string HintLanguage => T();
         public static string LabelSpeakers => T();
         public static string HintSpeakers => T();
+        public static string LabelHearWith => T();
+        public static string HearLocal => T();
+        public static string HearOpenAi => T();
+        public static string HearGemini => T();
+        public static string HintHearWith => T();
         public static string CheckNormalize => T();
         public static string HintNormalize => T();
         public static string Listen => T();
@@ -79,6 +84,7 @@ namespace PhotoLikerUI
         public static string HintSpeakerName => T();
         public static string VoiceAuto => T();
         public static string HintSpeakerVoice => T();
+        public static string HintSpeakerSample => T();
         public static string NoVoices => T();
         public static string NoSpeakersYet => T();
         public static string GroupCorrections => T();
@@ -106,6 +112,8 @@ namespace PhotoLikerUI
         public static string HintAiServices => T();
         public static string LabelSpeed => T();
         public static string HintSpeed => T();
+        public static string CheckJoinLines => T();
+        public static string HintJoinLines => T();
         public static string Translate => T();
         public static string HintTranslate => T();
         public static string TranslateAll => T();
@@ -127,6 +135,10 @@ namespace PhotoLikerUI
         public static string HintOriginal => T();
         public static string LabelLoudness => T();
         public static string HintLoudness => T();
+        public static string LabelVideoCodec => T();
+        public static string HintVideoCodec => T();
+        public static string LabelAudioFormat => T();
+        public static string HintAudioFormat => T();
         public static string CheckBurn => T();
         public static string HintBurn => T();
         public static string CheckOriginalTrack => T();
@@ -173,6 +185,7 @@ namespace PhotoLikerUI
         public static string StatusModelDeclined => T();
         public static string StatusSound => T();
         public static string StatusHearingFormat => T();
+        public static string StatusHearingCloudFormat => T();
         public static string StatusSpeakersFormat => T();
         public static string StatusScript => T();
         public static string StatusHeardFormat => T();
@@ -191,12 +204,16 @@ namespace PhotoLikerUI
         public static string StatusNoVoicesFormat => T();
         public static string StatusNoKeyFormat => T();
         public static string StatusVoicingFormat => T();
+        public static string StatusServiceBusyFormat => T();
+        public static string StatusSamplingFormat => T();
+        public static string StatusSamplePlayingFormat => T();
         public static string StatusTrack => T();
         public static string StatusVoicedFormat => T();
         public static string StatusVoicedOtherNameFormat => T();
         public static string StatusNoVoiceTrack => T();
         public static string StatusFilmCraftMissing => T();
         public static string StatusMakingVideoFormat => T();
+        public static string StatusRecodingFormat => T();
         public static string StatusSavingProject => T();
         public static string StatusProjectSavedFormat => T();
         public static string StatusConverting => T();
@@ -228,6 +245,9 @@ namespace PhotoLikerUI
         public static string HintAiLine => T();
         public static string AiAll => T();
         public static string HintAiAll => T();
+        public static string LabelAiNotes => T();
+        public static string HintAiNotes => T();
+        public static string PlaceholderAiNotes => T();
         public static string StatusFixPickLine => T();
         public static string StatusFixNoText => T();
         public static string StatusFixAskingFormat => T();

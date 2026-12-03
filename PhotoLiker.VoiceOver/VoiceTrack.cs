@@ -48,12 +48,30 @@ namespace PhotoLiker.VoiceOver
         /// Lays the phrases in time. A phrase begins when its line does, or when the phrase before it is over (and a little gap): the voice of a translation is often longer than what was said. A phrase that would run into
         /// the next line is sped up (not by more than <see cref="VoiceTrackOptions.MaxSpeedUp"/>); one that is still too long runs on, and what follows it begins later.
         /// </summary>
-        /// <param name="phrases">The WAV file of each line (null for a line with nothing to say), in the order of the lines of the script.</param>
+        /// <param name="phrases">The file of each line, WAV or MP3 (null for a line with nothing to say), in the order of the lines of the script.</param>
         public static async Task<IReadOnlyList<PlacedPhrase>> BuildAsync(Script script, IReadOnlyList<string?> phrases, string outputPath, VoiceTrackOptions options, double videoSeconds, string? ffmpeg, IProgress<double>? progress, CancellationToken cancellationToken)
         {
             var placed = new List<PlacedPhrase>();
             var track = new List<float>((int)(Math.Max(1, videoSeconds) * options.SampleRate));
             var cursor = 0.0;
+
+            // A phrase kept as MP3 is decoded with the ones after it (some to a run of ffmpeg, which takes a fifth of a second to start), and the ones before it are let go of: not all of them are in memory at once
+            var decoded = new Dictionary<string, Pcm>(StringComparer.OrdinalIgnoreCase);
+            async Task<Pcm> ReadAsync(int index, string file)
+            {
+                if (!Mp3Files.Is(file))
+                    return WavFile.Read(file);
+
+                if (!decoded.TryGetValue(file, out var found))
+                {
+                    var next = phrases.Skip(index).Where(f => Mp3Files.Is(f) && File.Exists(f)).Select(f => f!).Take(Mp3Files.Chunk).ToList();
+                    decoded = await Mp3Files.DecodeAsync(next, ffmpeg, cancellationToken).ConfigureAwait(false);
+                    found = decoded[file];
+                }
+
+                return found;
+            }
+
             for (var i = 0; i < script.Lines.Count; i++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -62,7 +80,7 @@ namespace PhotoLiker.VoiceOver
                 if (path is null || !File.Exists(path))
                     continue;
 
-                var pcm = WavFile.Read(path);
+                var pcm = await ReadAsync(i, path).ConfigureAwait(false);
                 var samples = Trimmed(WavFile.Resample(pcm.Samples, pcm.SampleRate, options.SampleRate), options.SampleRate);
                 if (samples.Length == 0)
                     continue;

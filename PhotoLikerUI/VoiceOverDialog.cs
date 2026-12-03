@@ -30,6 +30,7 @@ namespace PhotoLikerUI
         private readonly Label _infoLabel = new();
 
         // 1. Hear
+        internal readonly ComboBox HearWithCombo = new(); // where the words are heard: on this computer (Whisper), by OpenAI or by Gemini
         internal readonly ComboBox LanguageCombo = new();
         internal readonly NumericUpDown SpeakersNumeric = new() { Minimum = 0, Maximum = 8, Width = 56, TextAlign = HorizontalAlignment.Right, Margin = new Padding(0, 1, 6, 1) };
         internal readonly CheckBox NormalizeCheck = new();
@@ -49,6 +50,8 @@ namespace PhotoLikerUI
         internal readonly ComboBox AiCombo = new();
         internal readonly Button AiLineButton = new();
         internal readonly Button AiAllButton = new();
+        internal readonly WrappedPlaceholderTextBox AiNotesBox = new();
+        private readonly Label _aiNotesLabel = new();
         private readonly Panel _previewHost = new();
         private readonly Label _previewNote = new();
 
@@ -66,8 +69,11 @@ namespace PhotoLikerUI
         internal readonly ComboBox OriginalCombo = new();
         internal readonly NumericUpDown OriginalDbNumeric = new() { Minimum = -60, Maximum = 0, Width = 56, TextAlign = HorizontalAlignment.Right, Margin = new Padding(0, 1, 6, 1) };
         internal readonly NumericUpDown LoudnessNumeric = new() { Minimum = -40, Maximum = 0, Width = 56, TextAlign = HorizontalAlignment.Right, Margin = new Padding(0, 1, 6, 1) };
+        internal readonly ComboBox VideoCodecCombo = new(); // how the picture of the finished video is written (H.265 or H.264)
+        internal readonly ComboBox AudioFormatCombo = new(); // the kind of file Save the audio offers first (MP3 or WAV)
         internal readonly CheckBox BurnCheck = new();
         internal readonly CheckBox OriginalTrackCheck = new();
+        internal readonly CheckBox JoinLinesCheck = new();
         internal readonly Button ExportSubtitlesButton = new();
 
         // FilmCraft: the link to its page, where it is, and the two things it is asked to make
@@ -108,7 +114,7 @@ namespace PhotoLikerUI
             // Big enough for the steps, the script and the preview, but never bigger than the screen it opens on (a laptop has 768 lines)
             var screen = Screen.FromPoint(MousePosition).WorkingArea;
             MinimumSize = new Size(Math.Min(1240, screen.Width - 40), Math.Min(700, screen.Height - 60));
-            ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(960, screen.Height - 100));
+            ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(990, screen.Height - 100));
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -361,6 +367,19 @@ namespace PhotoLikerUI
         private static FlowLayoutPanel Line() => new() { AutoSize = true, WrapContents = false, Margin = new Padding(0), Dock = DockStyle.Top };
 
         // A control with its caption over it, at the left: the controls of the steps are all one under the other, each with its caption on top
+        // A caption on the left of a box (a row of the height of the box) with a tip on both; <paramref name="gap"/> is the room after it
+        private FlowLayoutPanel SideField(string caption, Control box, string tip, int gap)
+        {
+            var field = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, gap, 3) };
+            var label = new Label { Text = caption, AutoSize = true, Margin = new Padding(0, 5, 4, 0) };
+            box.Margin = new Padding(0);
+            field.Controls.Add(label);
+            field.Controls.Add(box);
+            _toolTip.SetToolTip(label, tip);
+            _toolTip.SetToolTip(box, tip);
+            return field;
+        }
+
         private TableLayoutPanel Field(string caption, Control box, string tip)
         {
             var field = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 12, 3) };
@@ -376,7 +395,19 @@ namespace PhotoLikerUI
         private TableLayoutPanel BuildHear()
         {
             var group = Group(3);
-            group.Controls.Add(Heading(VoiceOverStrings.GroupHear), 0, 0);
+
+            // The heading and where the words are heard, on one row ("1. Hear the video with [This computer]"): a row of its own would not fit in the column
+            HearWithCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            HearWithCombo.Width = 150;
+            HearWithCombo.DropDownWidth = 200; // the list is as wide as its longest line, though the box is not
+            var heading = Line();
+            var title = Heading(VoiceOverStrings.GroupHear);
+            title.Margin = new Padding(0, 6, 8, 2);
+            heading.Controls.Add(title);
+            var hearWith = SideField(VoiceOverStrings.LabelHearWith, HearWithCombo, VoiceOverStrings.HintHearWith, 0);
+            hearWith.Margin = new Padding(0, 2, 0, 0);
+            heading.Controls.Add(hearWith);
+            group.Controls.Add(heading, 0, 0);
 
             LanguageCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             LanguageCombo.Width = 230;
@@ -441,7 +472,7 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildVoice()
         {
-            var group = Group(4);
+            var group = Group(5);
             group.Controls.Add(Heading(VoiceOverStrings.GroupVoice), 0, 0);
 
             VoiceLanguageCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -457,6 +488,15 @@ namespace PhotoLikerUI
             engine.Controls.Add(Field(VoiceOverStrings.LabelEngine, EngineCombo, VoiceOverStrings.HintEngine));
             group.Controls.Add(engine, 0, 2);
 
+            // Lines that follow each other said in one go (the voices that read a text as a whole), so that a story does not sound like separate sentences
+            JoinLinesCheck.Text = VoiceOverStrings.CheckJoinLines;
+            JoinLinesCheck.AutoSize = true;
+            JoinLinesCheck.Margin = new Padding(0, 3, 0, 3);
+            _toolTip.SetToolTip(JoinLinesCheck, VoiceOverStrings.HintJoinLines);
+            var join = Line();
+            join.Controls.Add(JoinLinesCheck);
+            group.Controls.Add(join, 0, 3);
+
             MakeButton(VoiceButton, VoiceOverStrings.Voice, 170);
             _toolTip.SetToolTip(VoiceButton, VoiceOverStrings.HintVoice);
             MakeButton(OpenReplicasButton, VoiceOverStrings.OpenFolder, 100); // right after the button that makes the files: shows where they are
@@ -464,13 +504,13 @@ namespace PhotoLikerUI
             var buttons = Line();
             buttons.Controls.Add(VoiceButton);
             buttons.Controls.Add(OpenReplicasButton);
-            group.Controls.Add(buttons, 0, 3);
+            group.Controls.Add(buttons, 0, 4);
             return group;
         }
 
         private TableLayoutPanel BuildVideoGroup()
         {
-            var group = Group(5);
+            var group = Group(6);
             group.Controls.Add(Heading(VoiceOverStrings.GroupVideo), 0, 0);
 
             OriginalCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -481,13 +521,24 @@ namespace PhotoLikerUI
             sound.Controls.Add(Field(VoiceOverStrings.LabelLoudness, LoudnessNumeric, VoiceOverStrings.HintLoudness));
             group.Controls.Add(sound, 0, 1);
 
+            // What the results are made as: the picture of the video (H.265 or H.264) and the file that Save the audio offers first (MP3 or WAV). The words are beside the boxes, not over them, to take one row of the
+            // column and not two: the steps are as high as the window is meant to be (see the test of the scroll bar)
+            VideoCodecCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            VideoCodecCombo.Width = 68;
+            AudioFormatCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            AudioFormatCombo.Width = 62;
+            var formats = Line();
+            formats.Controls.Add(SideField(VoiceOverStrings.LabelVideoCodec, VideoCodecCombo, VoiceOverStrings.HintVideoCodec, 14));
+            formats.Controls.Add(SideField(VoiceOverStrings.LabelAudioFormat, AudioFormatCombo, VoiceOverStrings.HintAudioFormat, 0));
+            group.Controls.Add(formats, 0, 2);
+
             BurnCheck.Text = VoiceOverStrings.CheckBurn;
             BurnCheck.AutoSize = true;
             BurnCheck.Margin = new Padding(0, 3, 0, 3);
             _toolTip.SetToolTip(BurnCheck, VoiceOverStrings.HintBurn);
             var burn = Line();
             burn.Controls.Add(BurnCheck);
-            group.Controls.Add(burn, 0, 2);
+            group.Controls.Add(burn, 0, 3);
 
             // The original sound as a second audio track of the finished video (the new voice is the first, the one that plays)
             OriginalTrackCheck.Text = VoiceOverStrings.CheckOriginalTrack;
@@ -496,13 +547,13 @@ namespace PhotoLikerUI
             _toolTip.SetToolTip(OriginalTrackCheck, VoiceOverStrings.HintOriginalTrack);
             var track = Line();
             track.Controls.Add(OriginalTrackCheck);
-            group.Controls.Add(track, 0, 3);
+            group.Controls.Add(track, 0, 4);
 
             MakeButton(ExportSubtitlesButton, VoiceOverStrings.ExportSubtitles, 170);
             _toolTip.SetToolTip(ExportSubtitlesButton, VoiceOverStrings.HintExportSubtitles);
             var export = Line();
             export.Controls.Add(ExportSubtitlesButton);
-            group.Controls.Add(export, 0, 4);
+            group.Controls.Add(export, 0, 5);
             return group;
         }
 
@@ -551,10 +602,12 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildScript()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(4, 0, 4, 0) };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(4, 0, 4, 0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             panel.Controls.Add(BuildScriptHeader(), 0, 0);
+            panel.Controls.Add(BuildAiNotes(), 0, 1);
 
             // The grid, with the words that are said while there is nothing in it laid over it
             var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -575,8 +628,36 @@ namespace PhotoLikerUI
             SpeakersSplit.FixedPanel = FixedPanel.Panel2; // a window made higher gives the room to the script
             SpeakersSplit.Panel1.Controls.Add(host);
             SpeakersSplit.Panel2.Controls.Add(BuildSpeakers());
-            panel.Controls.Add(SpeakersSplit, 0, 1);
+            panel.Controls.Add(SpeakersSplit, 0, 2);
             return panel;
+        }
+
+        // What the person tells the AI about this video (more context, or the problem): a few lines under the AI buttons that use it, kept with the video
+        private TableLayoutPanel BuildAiNotes()
+        {
+            var field = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 0, 0, 4) };
+            field.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            _aiNotesLabel.Text = VoiceOverStrings.LabelAiNotes;
+            _aiNotesLabel.AutoSize = true;
+            _aiNotesLabel.Margin = new Padding(0, 2, 0, 1);
+
+            AiNotesBox.Name = "aiNotesBox";
+            AiNotesBox.Multiline = true;
+            AiNotesBox.AcceptsReturn = true;
+            AiNotesBox.ScrollBars = ScrollBars.Vertical;
+            AiNotesBox.WordWrap = true;
+            AiNotesBox.MaxLength = SpeechCorrection.MaximumNotes;
+            AiNotesBox.Hint = VoiceOverStrings.PlaceholderAiNotes;
+            AiNotesBox.Dock = DockStyle.Top;
+            AiNotesBox.Height = 54; // three lines
+            AiNotesBox.Margin = new Padding(0);
+            _toolTip.SetToolTip(_aiNotesLabel, VoiceOverStrings.HintAiNotes);
+            _toolTip.SetToolTip(AiNotesBox, VoiceOverStrings.HintAiNotes);
+
+            field.Controls.Add(_aiNotesLabel, 0, 0);
+            field.Controls.Add(AiNotesBox, 0, 1);
+            return field;
         }
 
         // The title of the script, with the AI that works on its lines: which AI, the one that is picked, all of them, the keys of the AI services, and the translation (which the AI services do too)
@@ -666,10 +747,11 @@ namespace PhotoLikerUI
 
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
             SpeakersPanel.AutoSize = true;
-            SpeakersPanel.ColumnCount = 3;
+            SpeakersPanel.ColumnCount = 4;
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
+            SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36)); // the button that plays an example of the voice
             SpeakersPanel.Dock = DockStyle.Top;
             scroll.Controls.Add(SpeakersPanel);
             group.Controls.Add(scroll, 0, 1);
@@ -795,6 +877,25 @@ namespace PhotoLikerUI
                 new Choice<OriginalSound>(OriginalSound.Lower, VoiceOverStrings.OriginalLower),
                 new Choice<OriginalSound>(OriginalSound.Mute, VoiceOverStrings.OriginalMute),
             ]);
+
+            VideoCodecCombo.Items.AddRange(
+            [
+                new Choice<FinalVideoCodec>(FinalVideoCodec.H265, "H.265"),
+                new Choice<FinalVideoCodec>(FinalVideoCodec.H264, "H.264"),
+            ]);
+
+            AudioFormatCombo.Items.AddRange(
+            [
+                new Choice<AudioFileFormat>(AudioFileFormat.Mp3, "MP3"),
+                new Choice<AudioFileFormat>(AudioFileFormat.Wav, "WAV"),
+            ]);
+
+            HearWithCombo.Items.AddRange(
+            [
+                new Choice<HearingService>(HearingService.Local, VoiceOverStrings.HearLocal),
+                new Choice<HearingService>(HearingService.OpenAi, VoiceOverStrings.HearOpenAi),
+                new Choice<HearingService>(HearingService.Gemini, VoiceOverStrings.HearGemini),
+            ]);
         }
 
         /// <summary>Puts the values of a settings file into the window.</summary>
@@ -815,6 +916,11 @@ namespace PhotoLikerUI
             LoudnessNumeric.Value = (decimal)settings.LoudnessLufs;
             BurnCheck.Checked = settings.BurnSubtitles;
             OriginalTrackCheck.Checked = settings.KeepOriginalTrack;
+            JoinLinesCheck.Checked = settings.JoinLines;
+            Select(VideoCodecCombo, settings.VideoCodec);
+            Select(AudioFormatCombo, settings.AudioFormat);
+            Select(HearWithCombo, settings.HearWith);
+            _videoCrf = settings.VideoCrf;
             _filmCraftPath = settings.FilmCraftPath;
             _stepsWidth = settings.StepsWidth;
             _sideWidth = settings.SideWidth;
@@ -826,6 +932,7 @@ namespace PhotoLikerUI
         }
 
         private string _filmCraftPath = "";
+        private int _videoCrf = new VoiceOverSettings().VideoCrf; // not in the window, but kept as it is in the file
         private string _openAiModel = "";
         private string _geminiModel = "";
         private bool _fillingNames;
@@ -886,6 +993,11 @@ namespace PhotoLikerUI
                 LoudnessLufs = (double)LoudnessNumeric.Value,
                 BurnSubtitles = BurnCheck.Checked,
                 KeepOriginalTrack = OriginalTrackCheck.Checked,
+                JoinLines = JoinLinesCheck.Checked,
+                VideoCodec = Pick(VideoCodecCombo, FinalVideoCodec.H265),
+                AudioFormat = Pick(AudioFormatCombo, AudioFileFormat.Mp3),
+                HearWith = Pick(HearWithCombo, HearingService.Local),
+                VideoCrf = _videoCrf,
                 FilmCraftPath = _filmCraftPath,
                 StepsWidth = _stepsWidth,
                 SideWidth = _sideWidth,

@@ -15,6 +15,39 @@ namespace PhotoLiker.VoiceOver
         Mute,
     }
 
+    /// <summary>The codec of the picture of the finished video.</summary>
+    public enum FinalVideoCodec
+    {
+        /// <summary>H.265 (HEVC): the same look in a file about half the size. Not every old player reads it. FilmCraft has no H.265 encoder of its own, so ffmpeg makes this one (see <see cref="VideoRecoder"/>).</summary>
+        H265,
+
+        /// <summary>H.264 (AVC): what every player, phone and site reads. FilmCraft writes it as it is.</summary>
+        H264,
+    }
+
+    /// <summary>Where the words of the video are heard (step 2).</summary>
+    public enum HearingService
+    {
+        /// <summary>Whisper on this computer, with a model that is downloaded once. Nothing leaves the computer.</summary>
+        Local,
+
+        /// <summary>OpenAI's transcription, with the key of the person: the sound is sent over the Internet (see <see cref="OpenAiWordRecognizer"/>).</summary>
+        OpenAi,
+
+        /// <summary>Gemini's transcription, with the Gemini key of the person: the sound is sent over the Internet (see <see cref="GeminiWordRecognizer"/>).</summary>
+        Gemini,
+    }
+
+    /// <summary>The kind of the audio file that is saved from the finished video.</summary>
+    public enum AudioFileFormat
+    {
+        /// <summary>MP3: much smaller, and what YouTube Studio and every player take.</summary>
+        Mp3,
+
+        /// <summary>WAV: everything as it is (16 bit PCM), and big.</summary>
+        Wav,
+    }
+
     /// <summary>The values of the window, kept between two uses in <c>voice-over.json</c> (not the video, the speakers or the lines: those are of the video and are in its folder).</summary>
     public sealed class VoiceOverSettings
     {
@@ -39,6 +72,12 @@ namespace PhotoLiker.VoiceOver
         /// <summary>How fast the voices speak: 1 is their own pace.</summary>
         public double Speed { get; set; } = 1.0;
 
+        /// <summary>
+        /// Lines of one speaker that follow each other are said in one go, so that they sound like one story and not like separate sentences: for the voices that read a text as a whole (OpenAI, Gemini; Piper and
+        /// the voices of Windows say each line alone anyway). The sound is cut back into the lines, and each is put where its own line begins (see <see cref="LineGroups"/>).
+        /// </summary>
+        public bool JoinLines { get; set; } = true;
+
         public string OpenAiModel { get; set; } = CloudSpeechEngine.DefaultModel(SpeechService.OpenAi);
 
         public string GeminiModel { get; set; } = CloudSpeechEngine.DefaultModel(SpeechService.Gemini);
@@ -58,7 +97,19 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The finished video also has the original sound (the sound of the video, or the alternative audio) as a second audio track, untouched, to switch to in a player. The new voice is the first track, the one that plays.</summary>
         public bool KeepOriginalTrack { get; set; }
 
-        /// <summary>The quality of the picture of the finished video (the CRF of x264: lower is better and bigger). Not in the window: change it in the file if 20 is not what you want.</summary>
+        /// <summary>The codec of the finished video: H.265 (the usual) or H.264.</summary>
+        public FinalVideoCodec VideoCodec { get; set; } = FinalVideoCodec.H265;
+
+        /// <summary>The kind of the audio file that Save the audio offers first: MP3 (the usual) or WAV.</summary>
+        public AudioFileFormat AudioFormat { get; set; } = AudioFileFormat.Mp3;
+
+        /// <summary>Where the words are heard: on this computer (the usual) or by OpenAI or Gemini, with the key of the person.</summary>
+        public HearingService HearWith { get; set; } = HearingService.Local;
+
+        /// <summary>
+        /// The quality of the picture of the finished video (the CRF of x264: lower is better and bigger; H.265 is made with <see cref="VideoRecoder.H265Crf"/> of this, which looks the same). Not in the window,
+        /// but kept: change it in the file if 20 is not what you want.
+        /// </summary>
         public int VideoCrf { get; set; } = 20;
 
         /// <summary>FilmCraft's program, when the person picked it (empty: it is looked for in the usual places).</summary>
@@ -92,6 +143,9 @@ namespace PhotoLiker.VoiceOver
             GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? CloudSpeechEngine.DefaultModel(SpeechService.Gemini) : GeminiModel.Trim();
             OriginalDb = double.IsFinite(OriginalDb) ? Math.Clamp(OriginalDb, -60, 0) : -18;
             LoudnessLufs = double.IsFinite(LoudnessLufs) ? Math.Clamp(LoudnessLufs, -40, 0) : -14;
+            VideoCodec = Enum.IsDefined(VideoCodec) ? VideoCodec : FinalVideoCodec.H265;
+            AudioFormat = Enum.IsDefined(AudioFormat) ? AudioFormat : AudioFileFormat.Mp3;
+            HearWith = Enum.IsDefined(HearWith) ? HearWith : HearingService.Local;
             VideoCrf = Math.Clamp(VideoCrf, 10, 35);
             StepsWidth = Math.Clamp(StepsWidth, 0, 5000);
             SideWidth = Math.Clamp(SideWidth, 0, 5000);

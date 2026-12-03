@@ -470,20 +470,159 @@ public class CloudSpeechTests
         Assert.False(File.Exists(folder.File("a.wav")));
     }
 
+    private static HttpResponseMessage Busy(string body, int? retryAfter = null)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.TooManyRequests) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
+        if (retryAfter is { } seconds)
+            response.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(seconds));
+        return response;
+    }
+
+    private static readonly VoiceInfo Alloy = new("openai", "alloy", "Alloy", "en");
+
+    // An engine that does not really wait: what it was asked to wait for is kept
+    private static (CloudSpeechEngine Engine, List<TimeSpan> Waits, List<TimeSpan> Told) Engine(StubHandler handler, SpeechService service = SpeechService.OpenAi)
+    {
+        var waits = new List<TimeSpan>();
+        var told = new List<TimeSpan>();
+        var engine = new CloudSpeechEngine(service, Key, "m", new HttpClient(handler))
+        {
+            Delay = (time, _) =>
+            {
+                waits.Add(time);
+                return Task.CompletedTask;
+            },
+            Waiting = new SyncProgress<TimeSpan>(told.Add),
+        };
+        return (engine, waits, told);
+    }
+
+    private sealed class SyncProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
+    }
+
+    private static byte[] OneWav()
+    {
+        var wav = new MemoryStream();
+        WavFile.Write(wav, new float[240], 24000);
+        return wav.ToArray();
+    }
+
     [Fact]
     public async Task A_busy_service_is_asked_again()
     {
         using var folder = new TempFolder();
-        var wav = new MemoryStream();
-        WavFile.Write(wav, new float[240], 24000);
         var calls = 0;
-        var handler = new StubHandler(_ => ++calls < 3 ? StubHandler.Text(HttpStatusCode.TooManyRequests, "slow down") : StubHandler.Bytes(wav.ToArray()));
-        var engine = new CloudSpeechEngine(SpeechService.OpenAi, Key, "m", new HttpClient(handler));
+        var (engine, waits, _) = Engine(new StubHandler(_ => ++calls < 3 ? StubHandler.Text(HttpStatusCode.TooManyRequests, "slow down") : StubHandler.Bytes(OneWav())));
 
-        await engine.SynthesizeAsync("Hi", new VoiceInfo("openai", "alloy", "Alloy", "en"), 1, folder.File("a.wav"), CancellationToken.None);
+        await engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None);
 
         Assert.Equal(3, calls);
         Assert.True(File.Exists(folder.File("a.wav")));
+        Assert.Equal([5.0, 10.0], waits.Select(w => w.TotalSeconds)); // a service that does not say when to come back is waited for longer each time
+    }
+
+    [Fact]
+    public async Task A_service_that_says_when_to_come_back_in_a_header_is_waited_for_that_long_and_the_window_is_told()
+    {
+        using var folder = new TempFolder();
+        var calls = 0;
+        var (engine, waits, told) = Engine(new StubHandler(_ => ++calls < 3 ? Busy("{}", retryAfter: 7) : StubHandler.Bytes(OneWav())));
+
+        await engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None);
+
+        Assert.Equal([8.0, 8.0], waits.Select(w => w.TotalSeconds)); // the seven seconds it asked for, and one more
+        Assert.Equal(waits, told);
+        Assert.True(File.Exists(folder.File("a.wav")));
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"code":429,"message":"Quota exceeded. Please retry in 32.07s.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"32s"}]}}""", 33.07)] // the first time it names: 32.07 seconds, and one more
+    [InlineData("""{"error":{"message":"Rate limit reached for gpt-4o-mini-tts. Please try again in 20s. Visit ..."}}""", 21.0)]
+    [InlineData("""{"error":{"message":"Rate limit reached. Please try again in 1m30s."}}""", 91.0)]
+    [InlineData("""{"error":{"message":"Rate limit reached. Please try again in 350ms."}}""", 1.35)]
+    public async Task A_service_that_says_when_to_come_back_in_its_answer_is_waited_for_that_long(string said, double seconds)
+    {
+        using var folder = new TempFolder();
+        var calls = 0;
+        var (engine, waits, _) = Engine(new StubHandler(_ => ++calls < 2 ? Busy(said) : StubHandler.Bytes(OneWav())));
+
+        await engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None);
+
+        Assert.Equal(seconds, Assert.Single(waits).TotalSeconds, 0.01);
+    }
+
+    [Theory]
+    [InlineData("""{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","type":"insufficient_quota","code":"insufficient_quota"}}""")]
+    [InlineData("""{"error":{"code":429,"message":"Quota exceeded for metric: generate_requests_per_day, limit: 15. Please retry in 20s.","status":"RESOURCE_EXHAUSTED","details":[{"quotaId":"GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}}""")]
+    public async Task A_key_with_no_quota_left_is_a_failure_at_once_with_what_the_service_said(string said)
+    {
+        using var folder = new TempFolder();
+        var (engine, waits, _) = Engine(new StubHandler(_ => Busy(said)));
+
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None));
+
+        Assert.Equal(VoiceOverFailure.VoiceFailed, failure.Reason);
+        Assert.Contains("429", failure.Message);
+        Assert.Contains("quota", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(waits); // it is the same a minute later
+    }
+
+    [Fact]
+    public async Task A_service_that_wants_more_than_two_minutes_is_not_waited_for()
+    {
+        using var folder = new TempFolder();
+        var (engine, waits, _) = Engine(new StubHandler(_ => Busy("{}", retryAfter: 3600)));
+
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None));
+
+        Assert.Contains("429", failure.Message);
+        Assert.Empty(waits);
+    }
+
+    [Fact]
+    public async Task A_service_that_stays_busy_is_waited_for_eight_times_and_then_it_is_a_failure()
+    {
+        using var folder = new TempFolder();
+        var handler = new StubHandler(_ => Busy("{}", retryAfter: 1));
+        var (engine, waits, _) = Engine(handler);
+
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None));
+
+        Assert.Contains("429", failure.Message);
+        Assert.Equal(8, waits.Count);
+        Assert.Equal(9, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Stopping_while_the_engine_waits_for_a_busy_service_stops_at_once()
+    {
+        using var folder = new TempFolder();
+        using var stop = new CancellationTokenSource();
+        var (engine, _, _) = Engine(new StubHandler(_ => Busy("{}", retryAfter: 30)));
+        engine.Delay = (_, token) =>
+        {
+            stop.Cancel(); // the person presses Stop while the program waits
+            return Task.Delay(Timeout.Infinite, token);
+        };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), stop.Token));
+    }
+
+    [Fact]
+    public async Task A_service_with_a_hiccup_is_asked_three_times_in_all_as_before()
+    {
+        using var folder = new TempFolder();
+        var handler = new StubHandler(_ => StubHandler.Text(HttpStatusCode.BadGateway, "bad gateway"));
+        var (engine, waits, told) = Engine(handler);
+
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => engine.SynthesizeAsync("Hi", Alloy, 1, folder.File("a.wav"), CancellationToken.None));
+
+        Assert.Contains("502", failure.Message);
+        Assert.Equal(3, handler.Requests.Count);
+        Assert.Equal([1.0, 2.0], waits.Select(w => w.TotalSeconds));
+        Assert.Empty(told); // the window is told of the waits of a busy service only
     }
 
     [Fact]

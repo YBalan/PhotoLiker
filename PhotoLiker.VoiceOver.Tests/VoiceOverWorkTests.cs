@@ -188,6 +188,53 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void What_the_person_told_the_AI_about_the_video_is_kept_in_the_folder_of_the_video_and_found_again()
+    {
+        using var folder = new TempFolder();
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+        Assert.Equal(string.Empty, work.AiNotes);
+        Assert.False(Directory.Exists(work.Folder)); // asking for nothing makes nothing
+
+        work.SetAiNotes("  Zlata is a girl of five.\r\nTwo languages mixed.  ");
+
+        Assert.Equal("Zlata is a girl of five.\nTwo languages mixed.", work.AiNotes);
+        Assert.Equal(work.AiNotes, new VoiceOverWork(folder.File("work"), folder.File("v.mp4")).AiNotes); // the next time
+    }
+
+    [Fact]
+    public void The_notes_of_one_work_folder_are_not_the_notes_of_another_and_blank_notes_take_the_file_away()
+    {
+        using var folder = new TempFolder();
+        var one = new VoiceOverWork(folder.File("one"), folder.File("v.mp4"));
+        var two = new VoiceOverWork(folder.File("two"), folder.File("v.mp4"));
+
+        one.SetAiNotes("about the first video");
+
+        Assert.Equal(string.Empty, two.AiNotes);
+        Assert.Equal(string.Empty, new VoiceOverWork(folder.File("two"), folder.File("v.mp4")).AiNotes);
+
+        one.SetAiNotes(" \r\n ");
+        Assert.Equal(string.Empty, one.AiNotes);
+        Assert.False(File.Exists(one.AiNotesFile));
+        Assert.Equal(string.Empty, new VoiceOverWork(folder.File("one"), folder.File("v.mp4")).AiNotes);
+        one.SetAiNotes(null); // nothing to take away: no failure
+        two.SetAiNotes(string.Empty); // and no folder is made for nothing
+        Assert.False(Directory.Exists(two.Folder));
+    }
+
+    [Fact]
+    public void Notes_that_are_too_long_are_cut_when_they_are_kept()
+    {
+        using var folder = new TempFolder();
+        var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
+
+        work.SetAiNotes(new string('n', SpeechCorrection.MaximumNotes + 10));
+
+        Assert.Equal(SpeechCorrection.MaximumNotes, work.AiNotes.Length);
+        Assert.Equal(SpeechCorrection.MaximumNotes, File.ReadAllText(work.AiNotesFile).Length);
+    }
+
+    [Fact]
     public async Task The_words_are_heard_in_the_sound_that_was_recorded_separately_and_a_sound_that_is_gone_is_said()
     {
         if (RealFfmpeg.Path is null)
@@ -242,14 +289,14 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         work.SetAlternativeAudio(folder.File("mic.wav"));
 
         // Taken away (the usual): there is nothing of it to put in the video, and a missing file does not matter
-        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { Original = OriginalSound.Mute }, "en", false, null, null, CancellationToken.None);
+        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Mute }, "en", false, null, null, CancellationToken.None);
         Assert.Equal([2], imported);
 
         // Lowered or kept: it is imported (and a file that is gone is said)
-        var gone = await Assert.ThrowsAsync<VoiceOverException>(() => work.MakeVideoAsync(Maker(), new VoiceOverSettings { Original = OriginalSound.Lower }, "en", false, null, null, CancellationToken.None));
+        var gone = await Assert.ThrowsAsync<VoiceOverException>(() => work.MakeVideoAsync(Maker(), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Lower }, "en", false, null, null, CancellationToken.None));
         Assert.Equal(VoiceOverFailure.NotReady, gone.Reason);
         File.WriteAllText(folder.File("mic.wav"), "sound");
-        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { Original = OriginalSound.Lower }, "en", false, null, null, CancellationToken.None);
+        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Lower }, "en", false, null, null, CancellationToken.None);
         await work.SaveProjectAsync(Maker(), new VoiceOverSettings { Original = OriginalSound.Keep }, "en", false, CancellationToken.None);
         Assert.Equal([2, 3, 3], imported);
     }
@@ -287,7 +334,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
             return FakeServer.Text("{\"offlineMedia\":[]}");
         }));
 
-        await work.MakeVideoAsync(Maker(), new VoiceOverSettings(), "uk", true, null, null, CancellationToken.None);
+        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "uk", true, null, null, CancellationToken.None);
 
         // The video has the language in its name, and so have the subtitles that FilmCraft writes beside it (the name of the video with .srt)
         Assert.Equal(Path.Combine(work.Folder, "Birthday (voice).uk.mp4"), work.OutputPath);
@@ -296,7 +343,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         Assert.False(File.Exists(Path.Combine(work.Folder, "Birthday (voice).srt"))); // not the name without the language
 
         // Made again in another language: the files of that language, and the ones from before are left alone
-        await work.MakeVideoAsync(Maker(), new VoiceOverSettings(), "en", true, null, null, CancellationToken.None);
+        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "en", true, null, null, CancellationToken.None);
         Assert.Equal(Path.Combine(work.Folder, "Birthday (voice).en.mp4"), work.OutputPath);
         Assert.True(File.Exists(work.OutputSubtitlesPath("en")));
         Assert.True(File.Exists(work.OutputSubtitlesPath("uk")));
@@ -304,7 +351,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
 
         // No subtitles asked for: none are written
         File.Delete(work.OutputSubtitlesPath("en"));
-        await work.MakeVideoAsync(Maker(), new VoiceOverSettings(), "en", false, null, null, CancellationToken.None);
+        await work.MakeVideoAsync(Maker(), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "en", false, null, null, CancellationToken.None);
         Assert.False(File.Exists(work.OutputSubtitlesPath("en")));
         Assert.False(File.Exists(Path.ChangeExtension(work.OutputPath, ".srt")));
     }
@@ -429,7 +476,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         var work = new VoiceOverWork(folder.File("work"), folder.File("v.mp4"));
 
         var transcribe = await Assert.ThrowsAsync<VoiceOverException>(() => work.TranscribeAsync(new FakeRecognizer(), "auto", [], 1, null, CancellationToken.None));
-        var video = await Assert.ThrowsAsync<VoiceOverException>(() => work.MakeVideoAsync(new FilmCraftMaker(() => new FakeServer((m, p) => null)), new VoiceOverSettings(), "en", true, null, null, CancellationToken.None));
+        var video = await Assert.ThrowsAsync<VoiceOverException>(() => work.MakeVideoAsync(new FilmCraftMaker(() => new FakeServer((m, p) => null)), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "en", true, null, null, CancellationToken.None));
 
         Assert.Equal(VoiceOverFailure.NotReady, transcribe.Reason);
         Assert.Equal(VoiceOverFailure.NotReady, video.Reason);
@@ -815,7 +862,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
             return FakeServer.Text("{\"offlineMedia\":[]}");
         }));
 
-        await work.MakeVideoAsync(maker, new VoiceOverSettings(), "en", false, null, new Progress<string>(notes.Add), CancellationToken.None);
+        await work.MakeVideoAsync(maker, new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "en", false, null, new Progress<string>(notes.Add), CancellationToken.None);
         await Task.Delay(50);
 
         Assert.Equal([Path.GetFullPath(video), Path.GetFullPath(work.ConvertedVideoPath)], seen);
@@ -828,7 +875,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         // The next time the converted file is used at once
         seen.Clear();
         File.Delete(work.OutputPath);
-        await work.MakeVideoAsync(maker, new VoiceOverSettings(), "en", false, null, null, CancellationToken.None);
+        await work.MakeVideoAsync(maker, new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "en", false, null, null, CancellationToken.None);
         Assert.Equal([Path.GetFullPath(work.ConvertedVideoPath)], seen);
     }
 
@@ -916,7 +963,7 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         if (FilmCraftLocator.Find(null) is not { } filmCraft)
             return;
         var notes = new List<string>();
-        await work.MakeVideoAsync(FilmCraftMaker.For(filmCraft), new VoiceOverSettings(), "en", true, null, new Progress<string>(notes.Add), CancellationToken.None);
+        await work.MakeVideoAsync(FilmCraftMaker.For(filmCraft), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264 }, "en", true, null, new Progress<string>(notes.Add), CancellationToken.None);
         await Task.Delay(100);
 
         output.WriteLine("converted: " + string.Join(",", notes));

@@ -56,11 +56,12 @@ namespace PhotoLikerUI
             if (EnsureWork() is { } work)
             {
                 var settings = ReadSettings();
-                var engineId = GetEngine(settings.Engine)?.Id ?? settings.Engine;
+                var engine = GetEngine(settings.Engine);
+                var engineId = engine?.Id ?? settings.Engine;
                 if (VoiceOverWork.ChooseVoices(script, _voices).TryGetValue(line.Speaker, out var chosen)
-                    && work.PhraseOf(row, line, engineId, chosen, settings.Speed) is { } file)
+                    && work.PhraseOf(script, row, engineId, chosen, settings.Speed, VoiceOverWork.JoinCharactersOf(engine, settings.JoinLines)) is { } file)
                 {
-                    sound = Read(() => WavFile.Read(file));
+                    sound = Read(() => Mp3Files.Read(file, _env.Ffmpeg)); // a WAV is read, an MP3 is decoded (a fifth of a second)
                     voice = sound is not null;
                 }
 
@@ -84,7 +85,7 @@ namespace PhotoLikerUI
             {
                 return read();
             }
-            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or VoiceOverException)
             {
                 return null;
             }
@@ -94,6 +95,12 @@ namespace PhotoLikerUI
         {
             _playingRow = row;
             SetPlayGlyph(row, StopGlyph);
+            PlaySound(sound);
+        }
+
+        // Plays a sound (a line, or the example of a voice) and starts the timer that says when it is over
+        private void PlaySound(Pcm sound)
+        {
             if (PlayOverride is { } standIn)
             {
                 standIn(sound);
@@ -134,6 +141,13 @@ namespace PhotoLikerUI
                 var row = _playingRow;
                 _playingRow = -1;
                 SetPlayGlyph(row, PlayGlyph);
+            }
+
+            if (_sampleButton is { } button)
+            {
+                _sampleButton = null;
+                if (!button.IsDisposed)
+                    button.Text = PlayGlyph;
             }
         }
 

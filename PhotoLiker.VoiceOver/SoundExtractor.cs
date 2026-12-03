@@ -9,8 +9,9 @@ namespace PhotoLiker.VoiceOver
         /// <summary>What a run came to: the exit code and what ffmpeg wrote to its messages.</summary>
         internal sealed record Result(int ExitCode, string Messages);
 
+        /// <summary>Runs ffmpeg. <paramref name="onOutputLine"/> hears each line ffmpeg writes to its output (the progress report that <c>-progress pipe:1</c> asks for).</summary>
         /// <exception cref="VoiceOverException">There is no ffmpeg to run (<see cref="VoiceOverFailure.NoFfmpeg"/>).</exception>
-        internal static async Task<Result> RunAsync(string? ffmpeg, IEnumerable<string> arguments, CancellationToken cancellationToken)
+        internal static async Task<Result> RunAsync(string? ffmpeg, IEnumerable<string> arguments, CancellationToken cancellationToken, Action<string>? onOutputLine = null)
         {
             var executable = string.IsNullOrWhiteSpace(ffmpeg) ? FfmpegProcess.Resolve() : ffmpeg;
             System.Diagnostics.Process process;
@@ -25,7 +26,12 @@ namespace PhotoLiker.VoiceOver
 
             using (process)
             {
-                var output = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+                var output = Task.Run(async () =>
+                {
+                    string? line;
+                    while ((line = await process.StandardOutput.ReadLineAsync(CancellationToken.None).ConfigureAwait(false)) is not null)
+                        onOutputLine?.Invoke(line);
+                }, CancellationToken.None);
                 var messages = process.StandardError.ReadToEndAsync(CancellationToken.None);
                 try
                 {

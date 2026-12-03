@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using PhotoLiker.Shared;
 
 namespace PhotoLiker.VoiceOver
 {
@@ -31,6 +32,9 @@ namespace PhotoLiker.VoiceOver
 
         public string Id => service == SpeechService.OpenAi ? "openai" : "gemini";
 
+        // Both read a text as a whole, with the tone going on from a sentence to the next. Gemini keeps its voice for less of a long text (it drifts), so it is given less at a time
+        public int JoinCharacters => service == SpeechService.OpenAi ? 600 : 400;
+
         public Task<IReadOnlyList<VoiceInfo>> VoicesAsync(string language, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<VoiceInfo>>(
             [.. (service == SpeechService.OpenAi ? OpenAiVoices : GeminiVoices).Select(v => new VoiceInfo(Id, v, char.ToUpperInvariant(v[0]) + v[1..], language.ToLowerInvariant()))]);
 
@@ -58,49 +62,73 @@ namespace PhotoLiker.VoiceOver
             return geminiRequest;
         }
 
+        /// <summary>
+        /// Told, each time the service says "too many requests", how long the engine waits before it asks again (a key allows only so many requests in a minute, and a voice of every line is a request each).
+        /// The window shows it, so that a long wait is not taken for a hang.
+        /// </summary>
+        public IProgress<TimeSpan>? Waiting { get; set; }
+
+        /// <summary>How the engine waits (a test does not).</summary>
+        internal Func<TimeSpan, CancellationToken, Task> Delay { get; set; } = Task.Delay;
+
         public async Task SynthesizeAsync(string text, VoiceInfo voice, double speed, string wavPath, CancellationToken cancellationToken)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(wavPath))!);
-            for (var attempt = 1; ; attempt++)
+            int hiccups = 0, crowded = 0;
+            while (true)
             {
-                HttpResponseMessage response;
+                TimeSpan wait;
                 try
                 {
                     using var request = Request(text, voice, speed);
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                     timeout.CancelAfter(TimeSpan.FromMinutes(2));
-                    response = await http.SendAsync(request, timeout.Token).ConfigureAwait(false);
-                    using (response)
+                    using var response = await http.SendAsync(request, timeout.Token).ConfigureAwait(false);
+                    if (response.IsSuccessStatusCode)
                     {
-                        if (response.IsSuccessStatusCode)
-                        {
-                            await SaveAsync(response, wavPath, timeout.Token).ConfigureAwait(false);
-                            return;
-                        }
+                        await SaveAsync(response, wavPath, timeout.Token).ConfigureAwait(false);
+                        return;
+                    }
 
-                        // The service is busy or has a hiccup: asked again once; any other answer is the answer
-                        var retry = attempt < 3 && response.StatusCode is HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or >= HttpStatusCode.InternalServerError;
-                        if (!retry)
-                        {
-                            var said = await response.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
-                            throw new VoiceOverException($"The speech service said {(int)response.StatusCode} {response.ReasonPhrase}: {Scrub(Shorten(said))}", VoiceOverFailure.VoiceFailed);
-                        }
+                    var said = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                    {
+                        // Too many requests for a minute: the service says when to come back, and the phrase waits for that (as often as it takes), unless there is no quota left at all
+                        if (crowded >= BusyService.MaxWaits || BusyService.WaitFor(response, said, crowded) is not { } busy)
+                            throw Refused(response, said);
+
+                        crowded++;
+                        wait = busy;
+                        Waiting?.Report(wait);
+                    }
+                    else if (response.StatusCode is HttpStatusCode.RequestTimeout or >= HttpStatusCode.InternalServerError && ++hiccups < 3)
+                    {
+                        wait = TimeSpan.FromSeconds(hiccups); // the service has a hiccup: asked again
+                    }
+                    else
+                    {
+                        throw Refused(response, said);
                     }
                 }
                 catch (HttpRequestException ex)
                 {
-                    if (attempt >= 3)
+                    if (++hiccups >= 3)
                         throw new VoiceOverException("The speech service could not be reached: " + Scrub(ex.Message), VoiceOverFailure.VoiceFailed, ex);
+                    wait = TimeSpan.FromSeconds(hiccups);
                 }
                 catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                 {
-                    if (attempt >= 3)
+                    if (++hiccups >= 3)
                         throw new VoiceOverException("The speech service did not answer in time.", VoiceOverFailure.VoiceFailed);
+                    wait = TimeSpan.FromSeconds(hiccups);
                 }
 
-                await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken).ConfigureAwait(false);
+                await Delay(wait, cancellationToken).ConfigureAwait(false);
             }
         }
+
+        private VoiceOverException Refused(HttpResponseMessage response, string said) =>
+            new($"The speech service said {(int)response.StatusCode} {response.ReasonPhrase}: {Scrub(Shorten(said))}", VoiceOverFailure.VoiceFailed);
 
         private async Task SaveAsync(HttpResponseMessage response, string wavPath, CancellationToken cancellationToken)
         {

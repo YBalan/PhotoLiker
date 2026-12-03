@@ -161,6 +161,7 @@ namespace PhotoLikerUI
             AiCombo.SelectedIndexChanged += (_, _) => OnAiPicked();
             AiLineButton.Click += async (_, _) => await FixPickedAsync();
             AiAllButton.Click += async (_, _) => await FixAllAsync();
+            AiNotesBox.Leave += (_, _) => KeepAiNotes();
             WirePlay();
         }
 
@@ -168,6 +169,7 @@ namespace PhotoLikerUI
         {
             _running?.Cancel();
             StopSound();
+            KeepAiNotes();
             SaveSettings();
         }
 
@@ -191,7 +193,7 @@ namespace PhotoLikerUI
             AudioBox.Enabled = idle;
             OpenProjectButton.Enabled = idle && _work is not null && File.Exists(_work.ProjectPath);
             ListenButton.Enabled = idle && haveVideo;
-            LanguageCombo.Enabled = SpeakersNumeric.Enabled = NormalizeCheck.Enabled = idle;
+            LanguageCombo.Enabled = SpeakersNumeric.Enabled = NormalizeCheck.Enabled = HearWithCombo.Enabled = idle;
             NamesGrid.Enabled = AddPeopleButton.Enabled = idle;
             TranslateAllButton.Enabled = idle && haveScript;
             TranslateLineButton.Enabled = idle && haveScript && PickedLine >= 0;
@@ -201,8 +203,10 @@ namespace PhotoLikerUI
             AiAllButton.Enabled = idle && haveScript;
             AiLineButton.Enabled = idle && haveScript && PickedLine >= 0;
             AiCombo.Enabled = idle;
+            AiNotesBox.Enabled = idle && haveVideo; // the notes are of a video: there is none to keep them with before one is opened
             VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
-            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = idle;
+            JoinLinesCheck.Enabled = idle && GetEngine(Pick(EngineCombo, PiperEngine.EngineId)) is { JoinCharacters: > 0 }; // only a voice that reads a text as a whole gains from it
+            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = VideoCodecCombo.Enabled = AudioFormatCombo.Enabled = idle;
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
             ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
@@ -210,6 +214,8 @@ namespace PhotoLikerUI
             DoAllButton.Enabled = idle && haveVideo;
             StopButton.Enabled = !idle;
             ScriptGrid.ReadOnly = !idle;
+            foreach (var sample in SpeakersPanel.Controls.OfType<Button>())
+                sample.Enabled = idle && _voices.Count > 0;
 
             // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the time, the speaker and the button are not texts to edit
             if (idle)
@@ -236,6 +242,7 @@ namespace PhotoLikerUI
         {
             VideoBox.Text = string.Empty;
             AudioBox.Text = string.Empty;
+            ShowAiNotes(null);
             _infoLabel.Text = VoiceOverStrings.NoVideo;
             ShowScript(null);
         }
@@ -276,6 +283,7 @@ namespace PhotoLikerUI
             if (IsRunning)
                 return;
 
+            KeepAiNotes(); // of the video that is left
             SetStatus(VoiceOverStrings.StatusReading);
             _video = path;
             VideoBox.Text = path;
@@ -332,6 +340,7 @@ namespace PhotoLikerUI
             if (picked is null)
                 return;
 
+            KeepAiNotes(); // they stay in the folder they were written for
             FolderBox.Text = picked;
             _work = null;
             LoadWorkOfFolder();
@@ -388,6 +397,7 @@ namespace PhotoLikerUI
         {
             var work = EnsureWork();
             AudioBox.Text = work?.AlternativeAudio ?? string.Empty;
+            ShowAiNotes(work);
             ShowScript(work is not null ? Script.Load(work.ScriptPath) : null);
         }
 
@@ -574,7 +584,7 @@ namespace PhotoLikerUI
                 {
                     SpeakersPanel.RowCount = 1;
                     SpeakersPanel.Controls.Add(new Label { Text = VoiceOverStrings.NoSpeakersYet, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 0) }, 0, 0);
-                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 3);
+                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 4);
                     return;
                 }
 
@@ -612,9 +622,27 @@ namespace PhotoLikerUI
                     };
                     _toolTip.SetToolTip(voice, VoiceOverStrings.HintSpeakerVoice);
 
+                    // Beside the voice: a button that says an example with it
+                    var sample = new Button
+                    {
+                        Text = PlayGlyph,
+                        Name = $"SpeakerSample{speaker.Number}",
+                        Dock = DockStyle.Fill,
+                        Margin = new Padding(4, 2, 0, 2),
+                        Enabled = !IsRunning && _voices.Count > 0,
+                        FlatStyle = _dark ? FlatStyle.Flat : FlatStyle.Standard,
+                        BackColor = _dark ? ThemeManager.DarkBackAlt : SystemColors.Control,
+                        ForeColor = _dark ? ThemeManager.DarkFore : SystemColors.ControlText,
+                    };
+                    if (_dark)
+                        sample.FlatAppearance.BorderColor = ThemeManager.DarkBorder;
+                    sample.Click += async (_, _) => await SampleAsync(captured.Number);
+                    _toolTip.SetToolTip(sample, VoiceOverStrings.HintSpeakerSample);
+
                     SpeakersPanel.Controls.Add(label, 0, row);
                     SpeakersPanel.Controls.Add(name, 1, row);
                     SpeakersPanel.Controls.Add(voice, 2, row);
+                    SpeakersPanel.Controls.Add(sample, 3, row);
                     row++;
                 }
             }
@@ -1003,8 +1031,8 @@ namespace PhotoLikerUI
         // ── The audio for YouTube ───────────────────────────────────────────
 
         /// <summary>
-        /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file where the person says (WAV, MP3 or FLAC; named after the video with the language of the voice,
-        /// <c>Birthday.en.wav</c>): YouTube Studio takes it as the audio of another language of the video. Returns whether it was saved.
+        /// Saves the sound of the finished video (the new voice with the original under it as it was set) as an audio file where the person says (MP3 or WAV as the setting says, or FLAC; named after the video with the language
+        /// of the voice, <c>Birthday.en.mp3</c>): YouTube Studio takes it as the audio of another language of the video. Returns whether it was saved.
         /// </summary>
         internal async Task<bool> SaveAudioAsync()
         {
@@ -1018,8 +1046,12 @@ namespace PhotoLikerUI
             }
 
             var folder = Path.GetDirectoryName(Path.GetFullPath(work.Video)) ?? string.Empty;
-            var name = work.AudioFileName(SubtitleLanguage());
-            const string filter = "WAV (*.wav)|*.wav|MP3 (*.mp3)|*.mp3|FLAC (*.flac)|*.flac";
+            // The kind of file that the settings say is offered first (and its ending is the one that is added to a name typed without one)
+            var format = Pick(AudioFormatCombo, AudioFileFormat.Mp3);
+            var name = work.AudioFileName(SubtitleLanguage(), format);
+            var filter = format == AudioFileFormat.Wav
+                ? "WAV (*.wav)|*.wav|MP3 (*.mp3)|*.mp3|FLAC (*.flac)|*.flac"
+                : "MP3 (*.mp3)|*.mp3|WAV (*.wav)|*.wav|FLAC (*.flac)|*.flac";
             string? target;
             if (AskAudioSavePath is { } prompt)
             {
@@ -1027,7 +1059,7 @@ namespace PhotoLikerUI
             }
             else
             {
-                using var dialog = new SaveFileDialog { Title = VoiceOverStrings.SaveAudioTitle, Filter = filter, InitialDirectory = Directory.Exists(folder) ? folder : string.Empty, FileName = name, DefaultExt = "wav", AddExtension = true, OverwritePrompt = true };
+                using var dialog = new SaveFileDialog { Title = VoiceOverStrings.SaveAudioTitle, Filter = filter, InitialDirectory = Directory.Exists(folder) ? folder : string.Empty, FileName = name, DefaultExt = AudioExporter.Extension(format).TrimStart('.'), AddExtension = true, OverwritePrompt = true };
                 target = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
             }
 
@@ -1155,9 +1187,14 @@ namespace PhotoLikerUI
             var work = RequireWork();
             var settings = ReadSettings();
 
-            var speechModel = _env.EnsureSpeechModel is { } ensureSpeech ? await ensureSpeech() : null;
+            // Heard by OpenAI or Gemini: the key is needed, and the Whisper model is not (it is not asked for, nor downloaded)
+            var cloud = settings.HearWith != HearingService.Local;
+            var vendor = settings.HearWith == HearingService.Gemini ? AiVendor.Gemini : AiVendor.OpenAI;
+            var vendorName = vendor == AiVendor.Gemini ? "Gemini" : "OpenAI";
+            var account = cloud ? _env.Ai.Get(vendor) ?? throw new StepStop(string.Format(VoiceOverStrings.StatusNoKeyFormat, vendorName)) : null;
+            var speechModel = !cloud && _env.EnsureSpeechModel is { } ensureSpeech ? await ensureSpeech() : null;
             var speakerModels = _env.EnsureSpeakerModels is { } ensureSpeakers ? await ensureSpeakers() : null;
-            if ((_env.EnsureSpeechModel is not null && speechModel is null) || (_env.EnsureSpeakerModels is not null && speakerModels is null))
+            if ((!cloud && _env.EnsureSpeechModel is not null && speechModel is null) || (_env.EnsureSpeakerModels is not null && speakerModels is null))
                 throw new StepStop(VoiceOverStrings.StatusModelDeclined);
             token.ThrowIfCancellationRequested();
 
@@ -1166,7 +1203,9 @@ namespace PhotoLikerUI
 
             var glossary = Glossary.Parse(settings.Glossary);
             Transcript transcript;
-            using (var recognizer = await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
+            if (cloud)
+                SetStatus(string.Format(VoiceOverStrings.StatusHearingCloudFormat, vendorName));
+            using (var recognizer = cloud ? CloudRecognizer(vendor, account!.ApiKey, BusyProgress()) : await Task.Run(() => _env.NewRecognizer(speechModel ?? string.Empty), token))
                 transcript = await work.TranscribeAsync(recognizer, settings.SourceLanguage, glossary, _env.Threads, Fraction(VoiceOverStrings.StatusHearingFormat), token);
 
             IReadOnlyList<SpeakerTurn> turns;
@@ -1177,6 +1216,17 @@ namespace PhotoLikerUI
             ShowScript(work.BuildScript(transcript, turns));
             await RefreshVoicesAsync();
             SetStatus(string.Format(VoiceOverStrings.StatusHeardFormat, _script!.Lines.Count, _script.Speakers.Count, SpeechLanguages.Describe(_script.Language)));
+        }
+
+        // The transcription of OpenAI or of Gemini with the key of the person; the language it says it heard ("ukrainian") is given as the code of this program ("uk")
+        private IWordRecognizer CloudRecognizer(AiVendor vendor, string apiKey, IProgress<TimeSpan> busy)
+        {
+            string? CodeOf(string name) => SpeechLanguages.All.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Code;
+            CloudWordRecognizer recognizer = vendor == AiVendor.Gemini
+                ? new GeminiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf)
+                : new OpenAiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf);
+            recognizer.Waiting = busy; // a service that says "too many requests" is waited for, and the window says so
+            return recognizer;
         }
 
         /// <summary>Step 5: the lines in the language the voice speaks (all of them, or only the line at <paramref name="onlyLine"/>).</summary>
@@ -1230,7 +1280,7 @@ namespace PhotoLikerUI
             if (_env.Ai.Active is not { } account)
                 return null;
 
-            var chat = new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient);
+            var chat = new CloudChat(account.Vendor, account.ApiKey, account.Model, CloudClient) { Waiting = BusyProgress() }; // "too many requests" is waited for, and the window says so
             return async (system, user, token) =>
             {
                 try
@@ -1271,7 +1321,10 @@ namespace PhotoLikerUI
                 SetFraction(fraction);
                 SetStatus(string.Format(VoiceOverStrings.StatusVoicingFormat, Math.Min(count, (int)(fraction * count) + 1), count));
             });
-            var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token);
+            work.StoreAs = settings.AudioFormat; // the replicas and the voice track are kept as the audio file setting says
+            if (engine is CloudSpeechEngine cloud)
+                cloud.Waiting = BusyProgress(); // a service that says "too many requests" is waited for, and the window says so
+            var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token, settings.JoinLines);
 
             SetStatus(VoiceOverStrings.StatusTrack);
             var seconds = Math.Max(_videoSeconds, File.Exists(work.AudioPath) ? WavFile.Read(work.AudioPath).Seconds : 0);
@@ -1305,8 +1358,16 @@ namespace PhotoLikerUI
                 SetFraction(fraction);
                 SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, (int)Math.Round(fraction * 100)));
             });
+            // FilmCraft writes H.264; the picture is made H.265 after it (that has a percentage of its own)
+            var recoding = new Progress<double>(fraction =>
+            {
+                if (IsDisposed)
+                    return;
+                SetFraction(fraction);
+                SetStatus(string.Format(VoiceOverStrings.StatusRecodingFormat, (int)Math.Round(fraction * 100)));
+            });
             SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, 0));
-            await work.MakeVideoAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, progress, note, token, _script is { Language.Length: > 0 } ? _script.Language : null);
+            await work.MakeVideoAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, progress, note, token, _script is { Language.Length: > 0 } ? _script.Language : null, recoding);
             SavedPath = work.OutputPath;
             SetStatus(string.Format(VoiceOverStrings.StatusDoneFormat, work.OutputPath));
         }

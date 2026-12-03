@@ -60,6 +60,12 @@ namespace PhotoLiker.VoiceOver
         /// </summary>
         /// <exception cref="VoiceOverException">The voice could not say it (<see cref="VoiceOverFailure.VoiceFailed"/>), or the engine is not there (<see cref="VoiceOverFailure.ModelMissing"/>).</exception>
         Task SynthesizeAsync(string text, VoiceInfo voice, double speed, string wavPath, CancellationToken cancellationToken);
+
+        /// <summary>
+        /// How many characters at the most the engine can say in one go and keep one tone through: a speech service of the Internet reads a text as a whole, so lines of a story said together sound like one story
+        /// (see <see cref="LineGroups"/>). 0 (the usual) is an engine that says every line by itself anyway: Piper and the voices of Windows go sentence by sentence, so nothing is gained by joining lines for them.
+        /// </summary>
+        int JoinCharacters => 0;
     }
 
     /// <summary>The voices Windows has (SAPI, what Narrator and the old speech features use): nothing to download, but only the languages that were installed (Ukrainian usually is not).</summary>
