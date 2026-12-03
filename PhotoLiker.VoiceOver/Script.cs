@@ -17,8 +17,15 @@ namespace PhotoLiker.VoiceOver
         /// <summary>What was said, in the language of the video.</summary>
         public string Text { get; set; } = "";
 
-        /// <summary>What the new voice says: the translation of <see cref="Text"/>, or empty while there is none (then <see cref="Text"/> is said).</summary>
+        /// <summary>What the new voice says: the translation of <see cref="Text"/> into <see cref="Script.SpokenLanguage"/>, or empty while there is none (then <see cref="Text"/> is said).</summary>
         public string Spoken { get; set; } = "";
+
+        /// <summary>
+        /// The translations of this line into the other languages that were made before, by the two letter code of the language ("en"): they are put aside when another language is picked for the voice and come back
+        /// when that language is picked again (see <see cref="Script.UseSpokenLanguage"/>). Null while there are none.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Dictionary<string, string>? OtherSpoken { get; set; }
 
         /// <summary>What the new voice says: <see cref="Spoken"/>, or <see cref="Text"/> for a line that was not translated.</summary>
         [JsonIgnore]
@@ -49,7 +56,7 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The language of <see cref="ScriptLine.Text"/> ("uk").</summary>
         public string Language { get; set; } = "";
 
-        /// <summary>The language the new voice speaks ("" for the same).</summary>
+        /// <summary>The language <see cref="ScriptLine.Spoken"/> is in ("" while that is not known, as in a script written by hand): the translations into other languages are in <see cref="ScriptLine.OtherSpoken"/>.</summary>
         public string SpokenLanguage { get; set; } = "";
 
         public List<ScriptSpeaker> Speakers { get; set; } = [];
@@ -73,6 +80,39 @@ namespace PhotoLiker.VoiceOver
                 return null;
             }
         }
+
+        /// <summary>
+        /// Makes <see cref="ScriptLine.Spoken"/> the translation into the language <paramref name="code"/>: what is there now is put aside (in <see cref="ScriptLine.OtherSpoken"/>) under the language it is in, and
+        /// the translation into <paramref name="code"/> that was put aside before comes back, or the line has none yet (empty) while there was none. Text whose language is not known (<see cref="SpokenLanguage"/>
+        /// is empty) is taken for a translation into <paramref name="code"/>, as it is. Returns whether anything changed.
+        /// </summary>
+        public bool UseSpokenLanguage(string? code)
+        {
+            var target = Normalize(code);
+            var current = Normalize(SpokenLanguage);
+            if (target.Length == 0 || target == current)
+                return false;
+
+            SpokenLanguage = target;
+            if (current.Length == 0)
+                return true;
+
+            foreach (var line in Lines)
+            {
+                if (!string.IsNullOrWhiteSpace(line.Spoken))
+                    (line.OtherSpoken ??= [])[current] = line.Spoken;
+
+                line.Spoken = "";
+                if (line.OtherSpoken is { } aside && aside.Remove(target, out var back))
+                    line.Spoken = back;
+                if (line.OtherSpoken is { Count: 0 })
+                    line.OtherSpoken = null;
+            }
+
+            return true;
+        }
+
+        private static string Normalize(string? code) => (code ?? "").Trim().ToLowerInvariant();
 
         /// <summary>The speaker with this number, made when the script has none (a line of a speaker the list forgot).</summary>
         public ScriptSpeaker SpeakerOf(int number)

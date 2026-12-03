@@ -77,10 +77,14 @@ namespace PhotoLikerUI
 
         // The files of the voice, the subtitles, the replicas and the finished video have the language of the voice in their names: the work is told which language that is now, whenever it is asked for
         // (the language is picked in the window, or comes from the video that was heard)
+        // The voice (its name and sex) is in the names of the voice track and of the project, and the phrases: the voices of the speakers as they are now (what the voice step would use)
         private void SyncWorkLanguage()
         {
-            if (_work is not null)
-                _work.Language = SubtitleLanguage();
+            if (_work is null)
+                return;
+
+            _work.Language = SubtitleLanguage();
+            _work.VoiceLabel = _script is { Lines.Count: > 0 } script ? VoiceOverWork.LabelOf(script, VoiceOverWork.ChooseVoices(script, _voices)) : string.Empty;
         }
 
         internal IReadOnlyList<Correction> Proposals => _proposals;
@@ -148,7 +152,7 @@ namespace PhotoLikerUI
             ExportSubtitlesButton.Click += (_, _) => ExportSubtitles();
             FilmCraftLink.LinkClicked += (_, _) => OpenShell(FilmCraftLocator.RepositoryPage);
             EngineCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
-            VoiceLanguageCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
+            VoiceLanguageCombo.SelectedIndexChanged += async (_, _) => await OnVoiceLanguageChangedAsync();
             OriginalCombo.SelectedIndexChanged += (_, _) => OriginalDbNumeric.Enabled = Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             NamesGrid.CellEndEdit += (_, _) => OnNamesChanged();
             NamesGrid.CellContentClick += (_, e) => OnNamesClicked(e.RowIndex, e.ColumnIndex);
@@ -452,6 +456,8 @@ namespace PhotoLikerUI
         {
             StopSound();
             _script = script;
+            // To say shows what the voice says in the language that is picked: the translation into it that was made before, not one into another language the video was given a voice in last time
+            script?.UseSpokenLanguage(VoiceCode());
             _undo.Clear(); // what is taken back is of the lines that were
             _fillingGrid = true;
             try
@@ -602,6 +608,7 @@ namespace PhotoLikerUI
                             return;
                         captured.Voice = Pick(voice, "");
                         SaveScript();
+                        UpdateEnabled(); // the voice track and the project are named after the voices: the buttons are for the ones of this voice
                     };
                     _toolTip.SetToolTip(voice, VoiceOverStrings.HintSpeakerVoice);
 
@@ -651,6 +658,27 @@ namespace PhotoLikerUI
                 "gemini" => _env.Ai.Get(AiVendor.Gemini) is { } account ? new CloudSpeechEngine(SpeechService.Gemini, account.ApiKey, _geminiModel, CloudClient) : null,
                 _ => null,
             };
+        }
+
+        /// <summary>Another language for the voice: the translation into it that was made before is shown in To say (the ones into the other languages are kept aside), then what the voice and the files are for it.</summary>
+        private async Task OnVoiceLanguageChangedAsync()
+        {
+            if (_loading)
+                return;
+
+            if (!IsRunning && _script is { Lines.Count: > 0 } script && script.UseSpokenLanguage(VoiceCode()))
+            {
+                RefreshTextColumns();
+                SaveScript();
+                var code = VoiceCode();
+                var back = script.Lines.Count(l => !string.IsNullOrWhiteSpace(l.Spoken));
+                if (back > 0)
+                    SetStatus(string.Format(VoiceOverStrings.StatusSpokenBackFormat, SpeechLanguages.Describe(code), back));
+                else
+                    SetStatus(string.Equals(code, script.Language, StringComparison.OrdinalIgnoreCase) ? VoiceOverStrings.StatusSameLanguage : string.Format(VoiceOverStrings.StatusSpokenNoneFormat, SpeechLanguages.Describe(code)));
+            }
+
+            await OnVoiceSourceChangedAsync();
         }
 
         private async Task OnVoiceSourceChangedAsync()
@@ -1230,6 +1258,7 @@ namespace PhotoLikerUI
                 throw new StepStop(string.Format(VoiceOverStrings.StatusNoVoicesFormat, SpeechLanguages.Describe(code)));
 
             var chosen = VoiceOverWork.ChooseVoices(script, _voices);
+            work.VoiceLabel = VoiceOverWork.LabelOf(script, chosen); // the voices were listed again just now: the track is named after the ones that say the lines
             if (id == PiperEngine.EngineId && _env.EnsurePiper is { } ensure && !await ensure([.. chosen.Values.DistinctBy(v => v.Key)]))
                 throw new StepStop(VoiceOverStrings.StatusModelDeclined);
             token.ThrowIfCancellationRequested();

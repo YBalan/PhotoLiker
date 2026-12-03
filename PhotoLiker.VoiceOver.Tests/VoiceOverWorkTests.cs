@@ -607,26 +607,26 @@ public class VoiceOverWorkTests(ITestOutputHelper output)
         var said = await work.SpeakAsync(script, engine, voices, 1.0, null, CancellationToken.None);
 
         for (var i = 0; i < 3; i++)
-            Assert.Equal(said[i], work.PhraseOf(i, script.Lines[i], "tone", voices[script.Lines[i].Speaker].Key, 1.0));
+            Assert.Equal(said[i], work.PhraseOf(i, script.Lines[i], "tone", voices[script.Lines[i].Speaker], 1.0));
 
         // The text, the voice, the pace and the engine are what the file was made of: another of them is another phrase, which has not been said
         var line = script.Lines[1];
-        Assert.Null(work.PhraseOf(1, line, "tone", voices[0].Key, 1.0)); // the voice of the other speaker
-        Assert.Null(work.PhraseOf(1, line, "tone", voices[1].Key, 1.2));
-        Assert.Null(work.PhraseOf(1, line, "piper", voices[1].Key, 1.0));
-        Assert.Null(work.PhraseOf(0, line, "tone", voices[1].Key, 1.0)); // the place of the line is in the name too
+        Assert.Null(work.PhraseOf(1, line, "tone", voices[0], 1.0)); // the voice of the other speaker
+        Assert.Null(work.PhraseOf(1, line, "tone", voices[1], 1.2));
+        Assert.Null(work.PhraseOf(1, line, "piper", voices[1], 1.0));
+        Assert.Null(work.PhraseOf(0, line, "tone", voices[1], 1.0)); // the place of the line is in the name too
         line.Spoken = "Fine, thanks.";
-        Assert.Null(work.PhraseOf(1, line, "tone", voices[1].Key, 1.0));
+        Assert.Null(work.PhraseOf(1, line, "tone", voices[1], 1.0));
         line.Spoken = "";
-        Assert.NotNull(work.PhraseOf(1, line, "tone", voices[1].Key, 1.0)); // the text is as it was
+        Assert.NotNull(work.PhraseOf(1, line, "tone", voices[1], 1.0)); // the text is as it was
 
         // A line with nothing to say has no phrase; neither has one whose file is gone or is only the start of a file
         script.Lines[2].Text = "  ";
-        Assert.Null(work.PhraseOf(2, script.Lines[2], "tone", voices[0].Key, 1.0));
+        Assert.Null(work.PhraseOf(2, script.Lines[2], "tone", voices[0], 1.0));
         File.Delete(said[0]!);
-        Assert.Null(work.PhraseOf(0, script.Lines[0], "tone", voices[0].Key, 1.0));
+        Assert.Null(work.PhraseOf(0, script.Lines[0], "tone", voices[0], 1.0));
         File.WriteAllBytes(said[0]!, new byte[10]);
-        Assert.Null(work.PhraseOf(0, script.Lines[0], "tone", voices[0].Key, 1.0));
+        Assert.Null(work.PhraseOf(0, script.Lines[0], "tone", voices[0], 1.0));
     }
 
     [Fact]

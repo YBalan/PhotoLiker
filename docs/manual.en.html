@@ -1429,14 +1429,16 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     or <strong>Google Gemini</strong> speech (a key is needed, and the text of each line goes to the service). Each speaker gets a voice of their own. <em>Speed</em> is how fast they speak.
   </li>
   <li>
-    <strong>Prepare replicas files.</strong> Every line is said (a sound file for each replica, in the <code>phrases\en</code> folder, <code>en</code> being the language of the voice; the <em>Open folder</em> button right after it opens that folder) and the phrases are laid on one voice track the length of the video: a phrase begins where its line does, is sped up by a third at most to fit before the next
+    <strong>Generate Voice.</strong> Every line is said (a sound file for each replica, in the <code>phrases\en</code> folder, <code>en</code> being the language of the voice; the <em>Open folder</em> button right after it opens that folder) and the phrases are laid on one voice track the length of the video: a phrase begins where its line does, is sped up by a third at most to fit before the next
     one, and the next one waits when it is still too long. The <strong>subtitles</strong> (<code>subtitles.en.srt</code>) are timed by the voice. A line that was said and has not changed is not said again, so
-    correcting one line costs one line. The voice track is <code>voice.en.wav</code>; when a program has it open (a player that was used to hear it) the new track is saved as <code>voice.en (2).wav</code>
+    correcting one line costs one line. The voice track is <code>voice.en.Ryan-male.wav</code> (the language, then the voice that says the lines: its name and whether it is a man's or a woman's; speakers with different voices are joined by a plus, <code>voice.en.Low-male+High-female.wav</code>); when a program has it open (a player that was used to hear it) the new track is saved as <code>voice.en.Ryan-male (2).wav</code>
     instead, and the status line says so.
-    Everything the voice makes has the <strong>language of the voice</strong> in its name (<code>voice.en.wav</code>, <code>subtitles.en.srt</code>, the replicas in <code>phrases\en</code>, the finished video
-    <code>name (voice).en.mp4</code>), so a video can be given a voice in a second language without the first being written over: pick the other language in <em>Voice speaks</em> and the buttons show what is made
-    for that one. What belongs to the video as it is has no language in its name: the sound of the video (<code>original-audio.wav</code>), the words (<code>transcript.json</code>), who speaks
-    (<code>speakers.json</code>) and the script (<code>script.json</code>, which holds one translation at a time).
+    Everything the voice makes has the <strong>language of the voice</strong> in its name (<code>subtitles.en.srt</code>, the replicas in <code>phrases\en</code>, the finished video
+    <code>name (voice).en.mp4</code>), and the voice track, the FilmCraft project and the replicas have the <strong>voice</strong> in it too (<code>voice.en.Ryan-male.wav</code>, <code>name (voice).en.Ryan-male.fcproj</code>,
+    <code>0003-Ryan-male-&lt;hash&gt;.wav</code>), so a video can be given a voice in a second language without the first being written over: pick the other language in <em>Voice speaks</em> (or another voice for a speaker)
+    and the buttons show what is made
+    for that one; the replicas of the voice you leave are kept, so going back to it says nothing again. What belongs to the video as it is has no language in its name: the sound of the video (<code>original-audio.wav</code>), the words (<code>transcript.json</code>), who speaks
+    (<code>speakers.json</code>) and the script (<code>script.json</code>: the lines, and each line's translations into every language it was given, so picking a language again brings its translation back into <em>To say</em>).
   </li>
   <li>
     <strong>Set the sound and the subtitles.</strong> <em>Sound of the video</em> is <strong>taken away</strong> at first (the new voice is all there is); it can be kept, or <strong>lowered</strong> (by so many dB: the
@@ -1446,7 +1448,7 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     untouched, into the finished video as a <strong>second audio track</strong> after the new voice: a player plays the voice unless it is told otherwise, and in VLC, Media Player or MPC-HC you switch to the original in the
     audio track menu; the two tracks are named by their language (<code>English</code>, <code>Original (Ukrainian)</code>). A website or a phone may play only the first track, and YouTube takes other languages as audio
     files that are added to the video in YouTube Studio, not as a track inside it (an upload with two tracks was not tried). FilmCraft writes one sound track, so the program adds the second to the video it wrote, with ffmpeg
-    (the picture and the voice are copied, not encoded again); the FilmCraft project file does not have it. <em>Export subtitles (.srt)...</em> saves a copy of the subtitles that <em>Prepare replicas files</em> made (timed by the voice) where you say, named after the video with the
+    (the picture and the voice are copied, not encoded again); the FilmCraft project file does not have it. <em>Export subtitles (.srt)...</em> saves a copy of the subtitles that <em>Generate Voice</em> made (timed by the voice) where you say, named after the video with the
     language of the voice in the name (<code>Birthday.en.srt</code>, <code>Birthday.uk.srt</code>), ready to give to a player or to YouTube. The subtitles that are written beside the finished video have the
     language in their name too (<code>Birthday (voice).en.srt</code>).
   </li>
@@ -1467,7 +1469,7 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
 </ol>
 
 <div class="tip"><p><strong>Do everything</strong> does the steps that are not done yet, one after the other, and stops at the first that does not go; <strong>Stop</strong> ends what is running. A voice or a
-translation you did not like: change the line or the voice and press <em>Prepare replicas files</em> again, only what changed is said again.</p></div>
+translation you did not like: change the line or the voice and press <em>Generate Voice</em> again, only what changed is said again.</p></div>
 
 <p>The values of the window are <strong>remembered</strong> for the next video.</p>
 

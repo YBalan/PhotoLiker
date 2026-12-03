@@ -446,3 +446,143 @@ public class SubtitleTests
         Assert.Equal("1\r\n00:00:01,500 --> 00:00:03,250\r\nOne\r\n\r\n2\r\n01:01:01,001 --> 01:01:02,000\r\nTwo\r\nlines\r\n\r\n", srt);
     }
 }
+
+public class SpokenLanguageTests
+{
+    private static Script Talk(string spokenLanguage, params string[] spoken) => new()
+    {
+        Language = "uk",
+        SpokenLanguage = spokenLanguage,
+        Lines = [.. spoken.Select((s, i) => new ScriptLine { Start = i, End = i + 0.9, Text = "рядок " + i, Spoken = s })],
+    };
+
+    private static Task<string> Answer(string prefix, string user)
+    {
+        var items = JsonSerializer.Deserialize<List<Dictionary<string, JsonElement>>>(user)!;
+        return Task.FromResult(JsonSerializer.Serialize(items.Select(i => new { id = i["id"].GetInt32(), text = prefix + i["text"].GetString() })));
+    }
+
+    [Fact]
+    public void A_translation_is_put_aside_when_another_language_is_picked_and_comes_back_when_that_one_is_picked_again()
+    {
+        var script = Talk("en", "Hello", "Bye");
+
+        Assert.True(script.UseSpokenLanguage("de"));
+        Assert.Equal("de", script.SpokenLanguage);
+        Assert.Equal(["", ""], script.Lines.Select(l => l.Spoken)); // none into German yet: the lines are said as they were heard
+        Assert.Equal(["Hello", "Bye"], script.Lines.Select(l => l.OtherSpoken!["en"]));
+
+        script.Lines[0].Spoken = "Hallo";
+        script.Lines[1].Spoken = "Tschüss";
+        Assert.True(script.UseSpokenLanguage("EN"));
+
+        Assert.Equal(["Hello", "Bye"], script.Lines.Select(l => l.Spoken));
+        Assert.Equal(["Hallo", "Tschüss"], script.Lines.Select(l => l.OtherSpoken!["de"]));
+        Assert.DoesNotContain("en", script.Lines[0].OtherSpoken!.Keys); // what is shown is not also kept aside
+
+        Assert.True(script.UseSpokenLanguage("de"));
+        Assert.Equal(["Hallo", "Tschüss"], script.Lines.Select(l => l.Spoken));
+    }
+
+    [Fact]
+    public void The_language_that_is_already_shown_changes_nothing()
+    {
+        var script = Talk("en", "Hello");
+
+        Assert.False(script.UseSpokenLanguage("en"));
+        Assert.False(script.UseSpokenLanguage(" EN "));
+        Assert.False(script.UseSpokenLanguage(""));
+        Assert.False(script.UseSpokenLanguage(null));
+
+        Assert.Equal("Hello", script.Lines[0].Spoken);
+        Assert.Null(script.Lines[0].OtherSpoken);
+    }
+
+    [Fact]
+    public void A_line_without_a_translation_in_a_language_has_none_while_the_others_do()
+    {
+        var script = Talk("en", "Hello", "");
+
+        script.UseSpokenLanguage("de");
+        script.Lines[1].Spoken = "Tschüss";
+        script.UseSpokenLanguage("en");
+
+        Assert.Equal(["Hello", ""], script.Lines.Select(l => l.Spoken));
+        Assert.Null(script.Lines[1].OtherSpoken?.GetValueOrDefault("en"));
+        Assert.Equal("Tschüss", script.Lines[1].OtherSpoken!["de"]);
+    }
+
+    [Fact]
+    public void A_text_that_was_written_by_hand_without_a_language_is_taken_for_the_one_that_is_picked()
+    {
+        var script = Talk("", "written by hand");
+
+        Assert.True(script.UseSpokenLanguage("en"));
+
+        Assert.Equal("en", script.SpokenLanguage);
+        Assert.Equal("written by hand", script.Lines[0].Spoken);
+        Assert.Null(script.Lines[0].OtherSpoken);
+    }
+
+    [Fact]
+    public void A_correction_made_in_the_language_of_the_video_is_kept_as_well()
+    {
+        var script = Talk("uk", "виправлено вручну");
+
+        script.UseSpokenLanguage("en");
+        Assert.Equal("", script.Lines[0].Spoken);
+        script.UseSpokenLanguage("uk");
+
+        Assert.Equal("виправлено вручну", script.Lines[0].Spoken);
+    }
+
+    [Fact]
+    public void The_translations_that_are_put_aside_are_in_the_file_and_a_file_without_them_is_read()
+    {
+        using var folder = new TempFolder();
+        var script = Talk("en", "Hello");
+        script.UseSpokenLanguage("de");
+        script.Lines[0].Spoken = "Hallo";
+        script.Save(folder.File("s.json"));
+
+        var read = Script.Load(folder.File("s.json"))!;
+        read.UseSpokenLanguage("en");
+
+        Assert.Equal("Hello", read.Lines[0].Spoken);
+        Assert.Equal("Hallo", read.Lines[0].OtherSpoken!["de"]);
+
+        new Script { Language = "uk", Lines = [new ScriptLine { Text = "Привіт" }] }.Save(folder.File("plain.json"));
+        Assert.DoesNotContain("otherSpoken", File.ReadAllText(folder.File("plain.json"))); // a line with no other translation does not carry an empty list
+        Assert.Null(Script.Load(folder.File("plain.json"))!.Lines[0].OtherSpoken);
+    }
+
+    [Fact]
+    public async Task Translating_into_another_language_keeps_the_translation_that_was_there_and_does_not_ask_for_it_again()
+    {
+        var script = Talk("", "", "", ""); // three lines, no translation, no language
+        await new Translator((s, u, ct) => Answer("EN: ", u)).TranslateAsync(script, "Ukrainian", "English", "en", [], null, CancellationToken.None);
+        Assert.Equal(["EN: рядок 0", "EN: рядок 1", "EN: рядок 2"], script.Lines.Select(l => l.Spoken));
+
+        await new Translator((s, u, ct) => Answer("DE: ", u)).TranslateAsync(script, "Ukrainian", "German", "de", [], null, CancellationToken.None);
+
+        Assert.Equal("de", script.SpokenLanguage);
+        Assert.Equal(["DE: рядок 0", "DE: рядок 1", "DE: рядок 2"], script.Lines.Select(l => l.Spoken));
+        Assert.Equal(["EN: рядок 0", "EN: рядок 1", "EN: рядок 2"], script.Lines.Select(l => l.OtherSpoken!["en"]));
+
+        // Back to English: it is shown from what was kept (a service that is never called would do), and the German is aside
+        script.UseSpokenLanguage("en");
+        Assert.Equal(["EN: рядок 0", "EN: рядок 1", "EN: рядок 2"], script.Lines.Select(l => l.Spoken));
+        Assert.Equal(["DE: рядок 0", "DE: рядок 1", "DE: рядок 2"], script.Lines.Select(l => l.OtherSpoken!["de"]));
+    }
+
+    [Fact]
+    public async Task One_line_translated_into_another_language_leaves_the_lines_of_the_first_language_aside()
+    {
+        var script = Talk("en", "Hello", "Bye", "Thanks");
+
+        await new Translator((s, u, ct) => Answer("DE: ", u)).TranslateAsync(script, "Ukrainian", "German", "de", [], null, CancellationToken.None, only: [1]);
+
+        Assert.Equal(["", "DE: рядок 1", ""], script.Lines.Select(l => l.Spoken)); // the others are not in German yet: they are not English either
+        Assert.Equal(["Hello", "Bye", "Thanks"], script.Lines.Select(l => l.OtherSpoken!["en"]));
+    }
+}

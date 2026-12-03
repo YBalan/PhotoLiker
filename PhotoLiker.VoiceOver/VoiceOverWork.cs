@@ -48,6 +48,15 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The language in the names of the files (<see cref="LanguageTag(string?)"/> of <see cref="Language"/>).</summary>
         private string Tag => LanguageTag(Language);
 
+        /// <summary>
+        /// The voice (or voices) that say the lines, as they are written in the names of the files: <c>Ryan-male</c>, <c>Low-male+High-female</c> (see <see cref="LabelOf"/>). The person of the window sets it, like
+        /// <see cref="Language"/>, whenever the voices are known; empty while they are not, and then the names have the language alone.
+        /// </summary>
+        public string VoiceLabel { get; set; } = string.Empty;
+
+        // What the voice track and the project of a language and a voice are called after: "en.Ryan-male" (the language, then the voice)
+        private string TagAndVoice => VoiceLabel.Length > 0 ? Tag + "." + VoiceLabel : Tag;
+
         /// <summary>The file that remembers the alternative audio of the video (its path), in the work folder.</summary>
         public string AlternativeAudioFile => Path.Combine(Folder, "alternative-audio.txt");
 
@@ -116,13 +125,13 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
-        /// <summary>The usual name of the voice track: <c>voice.en.wav</c>.</summary>
-        public string CanonicalVoicePath => Path.Combine(Folder, $"voice.{Tag}.wav");
+        /// <summary>The usual name of the voice track: <c>voice.en.Ryan-male.wav</c> (the language, then the voice that says the lines; <c>voice.en.wav</c> while the voice is not known).</summary>
+        public string CanonicalVoicePath => Path.Combine(Folder, $"voice.{TagAndVoice}.wav");
 
-        // The voice tracks of this language that are in the folder (the usual name, and the ones with a number)
+        // The voice tracks of this language and voice that are in the folder (the usual name, and the ones with a number): the tracks of another voice are another voice's
         private IEnumerable<string> VoiceFiles() =>
-            Directory.EnumerateFiles(Folder, $"voice.{Tag}*.wav").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),
-                $@"^voice\.{System.Text.RegularExpressions.Regex.Escape(Tag)}( \(\d+\))?\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
+            Directory.EnumerateFiles(Folder, $"voice.{TagAndVoice}*.wav").Where(f => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(f),
+                $@"^voice\.{System.Text.RegularExpressions.Regex.Escape(TagAndVoice)}( \(\d+\))?\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant));
 
         /// <summary>The subtitles that the voice made (timed by where its phrases are), for the language of the voice: <c>subtitles.en.srt</c>.</summary>
         public string SubtitlesPath => Path.Combine(Folder, $"subtitles.{Tag}.srt");
@@ -300,7 +309,7 @@ namespace PhotoLiker.VoiceOver
                 if (!voices.TryGetValue(line.Speaker, out var voice))
                     throw new VoiceOverException($"There is no voice for {script.LabelOf(line.Speaker)}.", VoiceOverFailure.VoiceFailed);
 
-                var path = PhrasePath(i, engine.Id, voice.Key, speed, text);
+                var path = PhrasePath(i, engine.Id, voice, speed, text);
                 keep.Add(path);
                 if (!File.Exists(path) || new FileInfo(path).Length < 100)
                 {
@@ -323,8 +332,10 @@ namespace PhotoLiker.VoiceOver
                 files.Add(path);
             }
 
-            // What was said before for lines that have changed (or are gone) is not needed now
-            foreach (var old in Directory.EnumerateFiles(PhrasesFolder, "*.wav").Where(f => !keep.Contains(f)))
+            // What these voices said before for lines that have changed (or are gone) is not needed now; what another voice said stays (the person may go back to that voice: nothing is said again),
+            // and so does a file of a name that is not a phrase's of this version (it is not wanted: the earlier version named them by the hash alone)
+            var said = voices.Values.Select(v => v.FileLabel).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var old in Directory.EnumerateFiles(PhrasesFolder, "*.wav").Where(f => !keep.Contains(f) && !OfAnotherVoice(f, said)))
                 AtomicFile.TryDelete(old);
 
             progress?.Report(1);
@@ -356,21 +367,40 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
-        // A file of a phrase is named by the place of its line and by what it was made of (the engine, the voice, the pace and the text), so that a line that is not changed is not said again
-        private string PhrasePath(int lineIndex, string engineId, string voiceKey, double speed, string text) =>
-            Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{Hash(engineId, voiceKey, speed, text)}.wav");
+        // A file of a phrase is named by the place of its line, the voice that said it (its name and sex: 0003-Ryan-male-ab12cd34ef.wav) and by what it was made of (the engine, the voice, the pace and the text,
+        // as a hash), so that a line that is not changed is not said again
+        private string PhrasePath(int lineIndex, string engineId, VoiceInfo voice, double speed, string text) =>
+            Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{voice.FileLabel}-{Hash(engineId, voice.Key, speed, text)}.wav");
+
+        private static readonly System.Text.RegularExpressions.Regex PhraseName = new(@"^\d{4}-(?<voice>.+)-[0-9a-f]{10}\.wav$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        // A phrase that a voice other than these said (by its name): kept, it is that voice's
+        private static bool OfAnotherVoice(string file, HashSet<string> voices) =>
+            PhraseName.Match(Path.GetFileName(file)) is { Success: true } match && !voices.Contains(match.Groups["voice"].Value);
+
+        /// <summary>
+        /// The voices of a script written for the name of a file: the voice of each speaker that says something, in the order they first speak, joined by a plus (<c>Low-male+High-female</c>); the first three, and a plus
+        /// and the number of the others when there are more. Empty when no line has a voice.
+        /// </summary>
+        public static string LabelOf(Script script, IReadOnlyDictionary<int, VoiceInfo> voices)
+        {
+            const int Listed = 3;
+            var labels = script.Lines.Where(l => !string.IsNullOrWhiteSpace(l.ToSay)).Select(l => l.Speaker).Distinct()
+                .Select(speaker => voices.TryGetValue(speaker, out var voice) ? voice.FileLabel : null).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            return string.Join('+', labels.Take(Listed)) + (labels.Count > Listed ? "+" + (labels.Count - Listed) : string.Empty);
+        }
 
         /// <summary>
         /// The file the voice made for a line, for hearing it; null when there is none for the line as it is now: it was not said yet, or its text, its voice or the pace has changed since (the next
         /// <see cref="SpeakAsync"/> says it again).
         /// </summary>
-        public string? PhraseOf(int lineIndex, ScriptLine line, string engineId, string voiceKey, double speed)
+        public string? PhraseOf(int lineIndex, ScriptLine line, string engineId, VoiceInfo voice, double speed)
         {
             var text = line.ToSay.Trim();
             if (text.Length == 0)
                 return null;
 
-            var path = PhrasePath(lineIndex, engineId, voiceKey, speed, text);
+            var path = PhrasePath(lineIndex, engineId, voice, speed, text);
             return File.Exists(path) && new FileInfo(path).Length >= 100 ? path : null;
         }
 
@@ -432,7 +462,7 @@ namespace PhotoLiker.VoiceOver
                 placed = string.Empty;
                 for (var number = 2; number < 100 && placed.Length == 0; number++)
                 {
-                    var other = Path.Combine(Folder, $"voice.{Tag} ({number}).wav");
+                    var other = Path.Combine(Folder, $"voice.{TagAndVoice} ({number}).wav");
                     try
                     {
                         AtomicFile.Replace(temporary, other);
@@ -528,7 +558,7 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>Where the FilmCraft project of this video is saved (see <see cref="SaveProjectAsync"/>).</summary>
-        public string ProjectPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)." + Tag + FilmCraftLocator.ProjectExtension);
+        public string ProjectPath => Path.Combine(Folder, Path.GetFileNameWithoutExtension(Video) + " (voice)." + TagAndVoice + FilmCraftLocator.ProjectExtension);
 
         /// <summary>
         /// The FilmCraft project of the finished video (the video, the voice, the sound of the video as the settings say, the subtitles) saved as a file in the folder, so that it can be opened in FilmCraft and

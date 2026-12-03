@@ -38,7 +38,8 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>
-        /// Fills <see cref="ScriptLine.Spoken"/> of every line that has text with its translation; <see cref="Script.SpokenLanguage"/> is the language. Returns the places (in <see cref="Script.Lines"/>) of the lines
+        /// Fills <see cref="ScriptLine.Spoken"/> of every line that has text with its translation; <see cref="Script.SpokenLanguage"/> is the language (the translations into other languages that were made before are kept
+        /// aside, see <see cref="Script.UseSpokenLanguage"/>). Returns the places (in <see cref="Script.Lines"/>) of the lines
         /// the service declined to translate, which have no translation (none, usually).
         /// </summary>
         /// <param name="from">The language of the text, as a person says it ("Ukrainian").</param>
@@ -48,6 +49,8 @@ namespace PhotoLiker.VoiceOver
         /// <exception cref="VoiceOverException">The service did not answer as it should, or declined more than <see cref="MaximumDeclined"/> lines (<see cref="VoiceOverFailure.TranslationFailed"/>).</exception>
         public async Task<IReadOnlyList<int>> TranslateAsync(Script script, string from, string to, string toCode, IReadOnlyList<GlossaryEntry> glossary, IProgress<double>? progress, CancellationToken cancellationToken, IReadOnlyCollection<int>? only = null)
         {
+            // The translations into other languages that are there are put aside (not written over), and the ones into this language that were made before are back
+            script.UseSpokenLanguage(toCode);
             var lines = script.Lines.Where((l, i) => !string.IsNullOrWhiteSpace(l.Text) && (only is null || only.Contains(i))).ToList();
             var system = SystemText(from, to, glossary);
             var declines = new Declines();
@@ -60,7 +63,6 @@ namespace PhotoLiker.VoiceOver
 
             foreach (var line in script.Lines.Where((l, i) => string.IsNullOrWhiteSpace(l.Text) && (only is null || only.Contains(i))))
                 line.Spoken = "";
-            script.SpokenLanguage = toCode;
             return [.. declines.Lines.Select(line => script.Lines.IndexOf(line)).Order()];
         }
 

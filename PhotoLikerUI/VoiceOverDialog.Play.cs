@@ -58,7 +58,7 @@ namespace PhotoLikerUI
                 var settings = ReadSettings();
                 var engineId = GetEngine(settings.Engine)?.Id ?? settings.Engine;
                 if (VoiceOverWork.ChooseVoices(script, _voices).TryGetValue(line.Speaker, out var chosen)
-                    && work.PhraseOf(row, line, engineId, chosen.Key, settings.Speed) is { } file)
+                    && work.PhraseOf(row, line, engineId, chosen, settings.Speed) is { } file)
                 {
                     sound = Read(() => WavFile.Read(file));
                     voice = sound is not null;

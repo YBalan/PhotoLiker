@@ -186,6 +186,8 @@ namespace PhotoLikerUI
         public static string StatusTranslateNoText => T();
         public static string StatusTranslatedLineFormat => T();
         public static string StatusTranslateLineDeclinedFormat => T();
+        public static string StatusSpokenBackFormat => T();
+        public static string StatusSpokenNoneFormat => T();
         public static string StatusNoVoicesFormat => T();
         public static string StatusNoKeyFormat => T();
         public static string StatusVoicingFormat => T();
