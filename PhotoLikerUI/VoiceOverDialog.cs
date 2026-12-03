@@ -114,7 +114,7 @@ namespace PhotoLikerUI
             // Big enough for the steps, the script and the preview, but never bigger than the screen it opens on (a laptop has 768 lines)
             var screen = Screen.FromPoint(MousePosition).WorkingArea;
             MinimumSize = new Size(Math.Min(1240, screen.Width - 40), Math.Min(700, screen.Height - 60));
-            ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(960, screen.Height - 100));
+            ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(990, screen.Height - 100));
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));

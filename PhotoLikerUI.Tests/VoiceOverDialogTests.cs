@@ -268,21 +268,34 @@ public sealed class VoiceOverDialogTests : IDisposable
         settings.VideoCodec = codec;
         settings.AudioFormat = audio;
         settings.Save(SettingsFile);
-        return new VoiceOverDialog(video, dark, SettingsFile, environment)
+        var dialog = new VoiceOverDialog(video, dark, SettingsFile, environment)
         {
             AskVideoPath = video is null ? (_, _, _) => null : null, // a window without a video asks for one when it opens: nobody answers
         };
+        if (OnTheScreenOfTheRunner)
+        {
+            dialog.MinimumSize = new Size(984, 668);
+            dialog.ClientSize = new Size(968, 629);
+        }
+
+        return dialog;
     }
+
+    /// <summary>
+    /// Set <c>PHOTOLIKER_UI_TESTS_CI_SCREEN=1</c> to run the windows of these tests as the 1024 x 768 screen of the GitHub runner makes them (the window opens no bigger than its screen: 968 x 629 inside,
+    /// what the constructor makes of that screen), so that what only fails on the runner can be seen here. A test that needs the room of the real window makes it with <see cref="Roomy"/> and does not mind.
+    /// </summary>
+    private static bool OnTheScreenOfTheRunner { get; } = Environment.GetEnvironmentVariable("PHOTOLIKER_UI_TESTS_CI_SCREEN") == "1";
 
     /// <summary>
     /// The window at the size it is meant to have (1500 x 960), whatever the screen. A window opens no bigger than the screen it is on (the release CI has 1024 x 768, which leaves the splitters
     /// 421 px for the steps instead of 430 and the script column too low to drag the speakers' bar), and a test about where the splitters go needs the room of the real window. Windows keeps a window
     /// within the screen unless its MaximumSize says it may be bigger. Used in the function that makes the window, before it is shown (the splitters are placed when it is).
     /// </summary>
-    private static VoiceOverDialog Roomy(VoiceOverDialog dialog)
+    private static VoiceOverDialog Roomy(VoiceOverDialog dialog, int height = 960)
     {
         dialog.MaximumSize = new Size(4000, 3000);
-        dialog.ClientSize = new Size(1500, 960);
+        dialog.ClientSize = new Size(1500, height);
         return dialog;
     }
 
@@ -1627,7 +1640,7 @@ public sealed class VoiceOverDialogTests : IDisposable
         method.Invoke(dialog.ScriptGrid, [new DataGridViewCellEventArgs(dialog.ScriptGrid.Columns["Play"]!.Index, row)]);
     }
 
-    private static string GlyphOf(VoiceOverDialog dialog, int row) => (string)dialog.ScriptGrid.Rows[row].Cells["Play"].Value;
+    private static string GlyphOf(VoiceOverDialog dialog, int row) => (string)dialog.ScriptGrid.Rows[row].Cells["Play"].Value!;
 
     [Fact]
     public void ThePlayButtons_AreTheFirstColumnOfTheScript_OneForEachLine()
@@ -2130,7 +2143,7 @@ public sealed class VoiceOverDialogTests : IDisposable
 
             Assert.Equal([("Привіт, це Лена.\nДобрий день.", "uk")], asked); // one piece, a line under the other, so that each is corrected with the line round it
             Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.Script!.Lines.Select(l => l.Text));
-            Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Text"].Value));
+            Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Text"].Value!));
             Assert.Equal(string.Format(VoiceOverStrings.StatusFixedFormat, 2, 2), dialog.StatusText);
             Assert.Equal(["Привіт, це Олена.", "Добрим день."], Script.Load(dialog.Work!.ScriptPath)!.Lines.Select(l => l.Text));
         }, seconds: 180);
@@ -2354,7 +2367,8 @@ public sealed class VoiceOverDialogTests : IDisposable
         const string notes = "Two languages mixed.\nThe woman is Olena, not Lena.";
         string workFolder = string.Empty;
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", FilmCraftPath = FakeProgram() }), async form =>
+        // Roomy: the box is as wide as the column of the script, which on the 1024 x 768 screen of the CI runner (a window of 968 px) is not over 300 px
+        Ui.Run(() => Roomy(Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", SourceLanguage = "uk", FilmCraftPath = FakeProgram() })), async form =>
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
             workFolder = dialog.Work!.Folder;
@@ -2368,7 +2382,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             var boxTop = dialog.AiNotesBox.PointToScreen(Point.Empty).Y;
             Assert.True(boxTop > dialog.AiLineButton.PointToScreen(Point.Empty).Y + dialog.AiLineButton.Height - 1); // under the buttons
             Assert.True(boxTop + dialog.AiNotesBox.Height <= dialog.ScriptGrid.PointToScreen(Point.Empty).Y); // over the lines
-            Assert.True(dialog.AiNotesBox.Width > 300);
+            Assert.True(dialog.AiNotesBox.Width > 300, $"the box is {dialog.AiNotesBox.Width} px wide");
             Assert.False(File.Exists(dialog.Work.AiNotesFile)); // nothing written, nothing kept
 
             dialog.AiNotesBox.Text = notes; // typed, and the box is not left
@@ -2883,15 +2897,10 @@ public sealed class VoiceOverDialogTests : IDisposable
     public void TheColumnOfSteps_NeedsNoScrollBar_WhenTheWindowIsAsBigAsItIsMeantToBe()
     {
         var (environment, _) = Env();
-        Ui.Run(() => Create(null, environment, settings: new VoiceOverSettings()), async form =>
+        // 1500 x 990 is what the window is meant to have (VoiceOverDialog's constructor) on a screen that has the room: made so on any screen, so that this runs on the runner of the CI too
+        Ui.Run(() => Roomy(Create(null, environment, settings: new VoiceOverSettings()), height: 990), async form =>
         {
             var dialog = (VoiceOverDialog)form;
-            if (dialog.ClientSize.Height < 930)
-            {
-                await Task.CompletedTask; // a small screen: the window is not as big as it is meant to be, and the column scrolls
-                return;
-            }
-
             Control? column = dialog.LanguageCombo;
             while (column is not null && column is not ScrollableControl { AutoScroll: true })
                 column = column.Parent;
