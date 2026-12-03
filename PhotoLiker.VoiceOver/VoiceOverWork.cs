@@ -328,60 +328,54 @@ namespace PhotoLiker.VoiceOver
         /// <summary>
         /// Step 6: the voice says every line. A line that has the same text, voice and pace as when it was last said is not said again (its file is kept, whether it is a WAV or an MP3), so that a change of one line
         /// costs one line. Returns the file of each line (null for a line that has nothing to say). With <see cref="StoreAs"/> MP3 the phrase is made into an MP3 while the voice says the next one.
+        /// With <paramref name="joinLines"/> (and an engine that reads a text as a whole, see <see cref="IVoiceEngine.JoinCharacters"/>) a run of lines of one speaker that follow each other is said in one go, so that it
+        /// sounds like one story and not like separate sentences, and the sound is cut back into the lines (see <see cref="LineGroups"/>); a change of one line of such a run says the run again. A run that cannot be
+        /// cut with trust is said line by line.
         /// </summary>
         /// <exception cref="VoiceOverException">A phrase could not be said (<see cref="VoiceOverFailure.VoiceFailed"/>), or could not be kept as MP3 (the same: the files that were made are kept).</exception>
-        public async Task<IReadOnlyList<string?>> SpeakAsync(Script script, IVoiceEngine engine, IReadOnlyDictionary<int, VoiceInfo> voices, double speed, IProgress<double>? progress, CancellationToken cancellationToken)
+        public async Task<IReadOnlyList<string?>> SpeakAsync(Script script, IVoiceEngine engine, IReadOnlyDictionary<int, VoiceInfo> voices, double speed, IProgress<double>? progress, CancellationToken cancellationToken, bool joinLines = true)
         {
             Directory.CreateDirectory(PhrasesFolder);
             TakeOldPhrases();
-            var files = new List<string?>();
+            var files = new string?[script.Lines.Count];
             var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var storing = new List<Task>();
             using var gate = new SemaphoreSlim(Math.Max(1, Math.Min(4, Environment.ProcessorCount / 2)));
             try
             {
-                for (var i = 0; i < script.Lines.Count; i++)
+                foreach (var group in LineGroups.Of(script, JoinCharactersOf(engine, joinLines)))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    progress?.Report((double)i / Math.Max(1, script.Lines.Count));
-                    var line = script.Lines[i];
-                    var text = line.ToSay.Trim();
-                    if (text.Length == 0)
+                    progress?.Report((double)group.First / Math.Max(1, script.Lines.Count));
+                    var first = script.Lines[group.First];
+                    if (group.Count == 1 && first.ToSay.Trim().Length == 0)
+                        continue; // nothing to say
+
+                    if (!voices.TryGetValue(first.Speaker, out var voice))
+                        throw new VoiceOverException($"There is no voice for {script.LabelOf(first.Speaker)}.", VoiceOverFailure.VoiceFailed);
+
+                    // A line of a run is named by the text of the whole run too: when one of them changes, none of the others is the same story any more
+                    var stems = Enumerable.Range(group.First, group.Count).Select(i => PhraseStem(i, engine.Id, voice, speed, KeyTextOf(script, group, i))).ToList();
+                    var present = stems.Select(PhraseFileOf).ToList();
+                    if (present.All(file => file is not null))
                     {
-                        files.Add(null);
+                        for (var n = 0; n < group.Count; n++)
+                        {
+                            keep.Add(present[n]!);
+                            files[group.First + n] = present[n];
+                        }
+
                         continue;
                     }
 
-                    if (!voices.TryGetValue(line.Speaker, out var voice))
-                        throw new VoiceOverException($"There is no voice for {script.LabelOf(line.Speaker)}.", VoiceOverFailure.VoiceFailed);
-
-                    var stem = PhraseStem(i, engine.Id, voice, speed, text);
-                    var path = PhraseFileOf(stem);
-                    if (path is null)
+                    IReadOnlyList<string> made = group.Count == 1
+                        ? new[] { await SayLineAsync(group.First, stems[0], first.ToSay.Trim(), voice, engine, speed, storing, gate, cancellationToken).ConfigureAwait(false) }
+                        : await SayGroupAsync(script, group, stems, voice, engine, speed, storing, gate, cancellationToken).ConfigureAwait(false);
+                    for (var n = 0; n < group.Count; n++)
                     {
-                        path = stem + StoredExtension;
-                        var partial = stem + ".part.wav";
-                        try
-                        {
-                            await engine.SynthesizeAsync(text, voice, speed, partial, cancellationToken).ConfigureAwait(false);
-                            if (StoreAs == AudioFileFormat.Mp3)
-                                storing.Add(StoreAsMp3Async(partial, path, gate, cancellationToken)); // the next phrase is said meanwhile
-                            else
-                                AtomicFile.Replace(partial, path);
-                        }
-                        catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
-                        {
-                            throw new VoiceOverException($"Line {i + 1} could not be said: {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
-                        }
-                        finally
-                        {
-                            if (StoreAs != AudioFileFormat.Mp3)
-                                AtomicFile.TryDelete(partial);
-                        }
+                        keep.Add(made[n]);
+                        files[group.First + n] = made[n];
                     }
-
-                    keep.Add(path);
-                    files.Add(path);
                 }
             }
             finally
@@ -412,6 +406,103 @@ namespace PhotoLiker.VoiceOver
 
             progress?.Report(1);
             return files;
+        }
+
+        /// <summary>How much text the engine is given in one go: what it can keep one tone through, or nothing (every line alone) when the person turned joining off, or there is no engine.</summary>
+        public static int JoinCharactersOf(IVoiceEngine? engine, bool joinLines) => joinLines && engine is not null ? Math.Max(0, engine.JoinCharacters) : 0;
+
+        // What a line of a run is named by: its own text for a line said alone (so that what was said before runs were made is still right), else the text of the whole run and its own
+        private static string KeyTextOf(Script script, LineGroup group, int line) =>
+            group.Count == 1 ? script.Lines[line].ToSay.Trim() : LineGroups.TextOf(script, group) + "\n--\n" + LineGroups.Clean(script.Lines[line].ToSay);
+
+        // One line said by itself: the engine writes its WAV, which is kept as the file of the phrase (made into an MP3 meanwhile when the files are MP3)
+        private async Task<string> SayLineAsync(int line, string stem, string text, VoiceInfo voice, IVoiceEngine engine, double speed, List<Task> storing, SemaphoreSlim gate, CancellationToken cancellationToken)
+        {
+            var path = stem + StoredExtension;
+            var partial = stem + ".part.wav";
+            try
+            {
+                await engine.SynthesizeAsync(text, voice, speed, partial, cancellationToken).ConfigureAwait(false);
+                KeepPhrase(partial, path, storing, gate, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
+            {
+                throw new VoiceOverException($"Line {line + 1} could not be said: {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+            }
+            finally
+            {
+                if (StoreAs != AudioFileFormat.Mp3)
+                    AtomicFile.TryDelete(partial);
+            }
+
+            return path;
+        }
+
+        // A run of lines said in one go and cut into the lines; when it cannot be cut with trust, the lines are said one by one (the files are the same either way: the run is not asked for again next time)
+        private async Task<IReadOnlyList<string>> SayGroupAsync(Script script, LineGroup group, IReadOnlyList<string> stems, VoiceInfo voice, IVoiceEngine engine, double speed, List<Task> storing, SemaphoreSlim gate, CancellationToken cancellationToken)
+        {
+            var whole = Path.Combine(PhrasesFolder, $"{group.First + 1:0000}-in-one-go.part.wav");
+            var texts = Enumerable.Range(group.First, group.Count).Select(i => LineGroups.Clean(script.Lines[i].ToSay)).ToList();
+            IReadOnlyList<float[]>? pieces;
+            int sampleRate;
+            try
+            {
+                try
+                {
+                    await engine.SynthesizeAsync(LineGroups.TextOf(script, group), voice, speed, whole, cancellationToken).ConfigureAwait(false);
+                    var sound = WavFile.Read(whole);
+                    sampleRate = sound.SampleRate;
+                    pieces = GroupCutter.Cut(sound.Samples, sound.SampleRate, texts);
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
+                {
+                    throw new VoiceOverException($"Lines {group.First + 1} to {group.Last + 1} could not be said: {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+                }
+            }
+            finally
+            {
+                AtomicFile.TryDelete(whole);
+            }
+
+            var made = new List<string>();
+            for (var n = 0; n < group.Count; n++)
+            {
+                if (pieces is null)
+                {
+                    made.Add(await SayLineAsync(group.First + n, stems[n], script.Lines[group.First + n].ToSay.Trim(), voice, engine, speed, storing, gate, cancellationToken).ConfigureAwait(false));
+                    continue;
+                }
+
+                var path = stems[n] + StoredExtension;
+                var partial = stems[n] + ".part.wav";
+                try
+                {
+                    WavFile.Write(partial, pieces[n], sampleRate);
+                    KeepPhrase(partial, path, storing, gate, cancellationToken);
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
+                {
+                    throw new VoiceOverException($"Line {group.First + n + 1} could not be kept: {ex.Message}", VoiceOverFailure.VoiceFailed, ex);
+                }
+                finally
+                {
+                    if (StoreAs != AudioFileFormat.Mp3)
+                        AtomicFile.TryDelete(partial);
+                }
+
+                made.Add(path);
+            }
+
+            return made;
+        }
+
+        // The WAV a voice wrote becomes the file of the phrase: renamed when the files are WAV, made into an MP3 (the next phrase is said meanwhile) when they are MP3
+        private void KeepPhrase(string partial, string path, List<Task> storing, SemaphoreSlim gate, CancellationToken cancellationToken)
+        {
+            if (StoreAs == AudioFileFormat.Mp3)
+                storing.Add(StoreAsMp3Async(partial, path, gate, cancellationToken));
+            else
+                AtomicFile.Replace(partial, path);
         }
 
         // A phrase that the voice has said, kept as MP3: the WAV it wrote is made into the MP3 (at most a few at a time), and the WAV is deleted. Two phrases or more may be at it at once; ffmpeg takes its time to start
@@ -515,6 +606,19 @@ namespace PhotoLiker.VoiceOver
                 return null;
 
             return PhraseFileOf(PhraseStem(lineIndex, engineId, voice, speed, text));
+        }
+
+        /// <summary>
+        /// The file of a line when lines are said in runs (see <see cref="SpeakAsync"/>): a line of a run is named by the text of the whole run, so the script is needed to know the run.
+        /// <paramref name="joinCharacters"/> is what the engine is given in one go (see <see cref="JoinCharactersOf"/>; 0 says every line alone).
+        /// </summary>
+        public string? PhraseOf(Script script, int lineIndex, string engineId, VoiceInfo voice, double speed, int joinCharacters)
+        {
+            if (lineIndex < 0 || lineIndex >= script.Lines.Count || script.Lines[lineIndex].ToSay.Trim().Length == 0)
+                return null;
+
+            var group = LineGroups.Containing(script, lineIndex, joinCharacters);
+            return PhraseFileOf(PhraseStem(lineIndex, engineId, voice, speed, KeyTextOf(script, group, lineIndex)));
         }
 
         /// <summary>

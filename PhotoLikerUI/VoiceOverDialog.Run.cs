@@ -205,6 +205,7 @@ namespace PhotoLikerUI
             AiCombo.Enabled = idle;
             AiNotesBox.Enabled = idle && haveVideo; // the notes are of a video: there is none to keep them with before one is opened
             VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
+            JoinLinesCheck.Enabled = idle && GetEngine(Pick(EngineCombo, PiperEngine.EngineId)) is { JoinCharacters: > 0 }; // only a voice that reads a text as a whole gains from it
             OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = VideoCodecCombo.Enabled = AudioFormatCombo.Enabled = idle;
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
@@ -1323,7 +1324,7 @@ namespace PhotoLikerUI
             work.StoreAs = settings.AudioFormat; // the replicas and the voice track are kept as the audio file setting says
             if (engine is CloudSpeechEngine cloud)
                 cloud.Waiting = BusyProgress(); // a service that says "too many requests" is waited for, and the window says so
-            var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token);
+            var phrases = await work.SpeakAsync(script, engine, chosen, settings.Speed, progress, token, settings.JoinLines);
 
             SetStatus(VoiceOverStrings.StatusTrack);
             var seconds = Math.Max(_videoSeconds, File.Exists(work.AudioPath) ? WavFile.Read(work.AudioPath).Seconds : 0);

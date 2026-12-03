@@ -112,6 +112,8 @@ namespace PhotoLikerUI
         public static string HintAiServices => T();
         public static string LabelSpeed => T();
         public static string HintSpeed => T();
+        public static string CheckJoinLines => T();
+        public static string HintJoinLines => T();
         public static string Translate => T();
         public static string HintTranslate => T();
         public static string TranslateAll => T();

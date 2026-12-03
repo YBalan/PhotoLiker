@@ -56,9 +56,10 @@ namespace PhotoLikerUI
             if (EnsureWork() is { } work)
             {
                 var settings = ReadSettings();
-                var engineId = GetEngine(settings.Engine)?.Id ?? settings.Engine;
+                var engine = GetEngine(settings.Engine);
+                var engineId = engine?.Id ?? settings.Engine;
                 if (VoiceOverWork.ChooseVoices(script, _voices).TryGetValue(line.Speaker, out var chosen)
-                    && work.PhraseOf(row, line, engineId, chosen, settings.Speed) is { } file)
+                    && work.PhraseOf(script, row, engineId, chosen, settings.Speed, VoiceOverWork.JoinCharactersOf(engine, settings.JoinLines)) is { } file)
                 {
                     sound = Read(() => Mp3Files.Read(file, _env.Ffmpeg)); // a WAV is read, an MP3 is decoded (a fifth of a second)
                     voice = sound is not null;

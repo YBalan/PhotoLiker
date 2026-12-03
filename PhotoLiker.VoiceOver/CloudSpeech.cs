@@ -32,6 +32,9 @@ namespace PhotoLiker.VoiceOver
 
         public string Id => service == SpeechService.OpenAi ? "openai" : "gemini";
 
+        // Both read a text as a whole, with the tone going on from a sentence to the next. Gemini keeps its voice for less of a long text (it drifts), so it is given less at a time
+        public int JoinCharacters => service == SpeechService.OpenAi ? 600 : 400;
+
         public Task<IReadOnlyList<VoiceInfo>> VoicesAsync(string language, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<VoiceInfo>>(
             [.. (service == SpeechService.OpenAi ? OpenAiVoices : GeminiVoices).Select(v => new VoiceInfo(Id, v, char.ToUpperInvariant(v[0]) + v[1..], language.ToLowerInvariant()))]);
 

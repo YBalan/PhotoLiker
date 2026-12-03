@@ -72,6 +72,12 @@ namespace PhotoLiker.VoiceOver
         /// <summary>How fast the voices speak: 1 is their own pace.</summary>
         public double Speed { get; set; } = 1.0;
 
+        /// <summary>
+        /// Lines of one speaker that follow each other are said in one go, so that they sound like one story and not like separate sentences: for the voices that read a text as a whole (OpenAI, Gemini; Piper and
+        /// the voices of Windows say each line alone anyway). The sound is cut back into the lines, and each is put where its own line begins (see <see cref="LineGroups"/>).
+        /// </summary>
+        public bool JoinLines { get; set; } = true;
+
         public string OpenAiModel { get; set; } = CloudSpeechEngine.DefaultModel(SpeechService.OpenAi);
 
         public string GeminiModel { get; set; } = CloudSpeechEngine.DefaultModel(SpeechService.Gemini);

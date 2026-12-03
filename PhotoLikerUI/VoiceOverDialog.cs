@@ -73,6 +73,7 @@ namespace PhotoLikerUI
         internal readonly ComboBox AudioFormatCombo = new(); // the kind of file Save the audio offers first (MP3 or WAV)
         internal readonly CheckBox BurnCheck = new();
         internal readonly CheckBox OriginalTrackCheck = new();
+        internal readonly CheckBox JoinLinesCheck = new();
         internal readonly Button ExportSubtitlesButton = new();
 
         // FilmCraft: the link to its page, where it is, and the two things it is asked to make
@@ -471,7 +472,7 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildVoice()
         {
-            var group = Group(4);
+            var group = Group(5);
             group.Controls.Add(Heading(VoiceOverStrings.GroupVoice), 0, 0);
 
             VoiceLanguageCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -487,6 +488,15 @@ namespace PhotoLikerUI
             engine.Controls.Add(Field(VoiceOverStrings.LabelEngine, EngineCombo, VoiceOverStrings.HintEngine));
             group.Controls.Add(engine, 0, 2);
 
+            // Lines that follow each other said in one go (the voices that read a text as a whole), so that a story does not sound like separate sentences
+            JoinLinesCheck.Text = VoiceOverStrings.CheckJoinLines;
+            JoinLinesCheck.AutoSize = true;
+            JoinLinesCheck.Margin = new Padding(0, 3, 0, 3);
+            _toolTip.SetToolTip(JoinLinesCheck, VoiceOverStrings.HintJoinLines);
+            var join = Line();
+            join.Controls.Add(JoinLinesCheck);
+            group.Controls.Add(join, 0, 3);
+
             MakeButton(VoiceButton, VoiceOverStrings.Voice, 170);
             _toolTip.SetToolTip(VoiceButton, VoiceOverStrings.HintVoice);
             MakeButton(OpenReplicasButton, VoiceOverStrings.OpenFolder, 100); // right after the button that makes the files: shows where they are
@@ -494,7 +504,7 @@ namespace PhotoLikerUI
             var buttons = Line();
             buttons.Controls.Add(VoiceButton);
             buttons.Controls.Add(OpenReplicasButton);
-            group.Controls.Add(buttons, 0, 3);
+            group.Controls.Add(buttons, 0, 4);
             return group;
         }
 
@@ -906,6 +916,7 @@ namespace PhotoLikerUI
             LoudnessNumeric.Value = (decimal)settings.LoudnessLufs;
             BurnCheck.Checked = settings.BurnSubtitles;
             OriginalTrackCheck.Checked = settings.KeepOriginalTrack;
+            JoinLinesCheck.Checked = settings.JoinLines;
             Select(VideoCodecCombo, settings.VideoCodec);
             Select(AudioFormatCombo, settings.AudioFormat);
             Select(HearWithCombo, settings.HearWith);
@@ -982,6 +993,7 @@ namespace PhotoLikerUI
                 LoudnessLufs = (double)LoudnessNumeric.Value,
                 BurnSubtitles = BurnCheck.Checked,
                 KeepOriginalTrack = OriginalTrackCheck.Checked,
+                JoinLines = JoinLinesCheck.Checked,
                 VideoCodec = Pick(VideoCodecCombo, FinalVideoCodec.H265),
                 AudioFormat = Pick(AudioFormatCombo, AudioFileFormat.Mp3),
                 HearWith = Pick(HearWithCombo, HearingService.Local),

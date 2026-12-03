@@ -56,9 +56,11 @@ internal sealed class StandInDiarizer : IDiarizer
 }
 
 /// <summary>A voice engine of the tests: a tone as long as the text, which voices there are, and what it was asked to say.</summary>
-internal sealed class StandInVoices(string id = "tone", bool noVoices = false) : IVoiceEngine
+internal sealed class StandInVoices(string id = "tone", bool noVoices = false, int joinCharacters = 0) : IVoiceEngine
 {
     public string Id => id;
+
+    public int JoinCharacters => joinCharacters;
 
     public List<string> Said { get; } = [];
 
@@ -1005,6 +1007,70 @@ public sealed class VoiceOverDialogTests : IDisposable
 
             Assert.True(await dialog.VoiceAsync());
             Assert.Equal(2, doubles.Voices.Said.Count); // nothing changed: nothing is said again
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void LinesOfOneSpeaker_AreSaidInOneGoByAVoiceThatReadsATextAsAWhole_AndTheOptionTurnsItOff()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env(voices: new StandInVoices(joinCharacters: 600));
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Assert.True(dialog.JoinLinesCheck.Checked); // on, unless the person turns it off
+            Assert.True(dialog.JoinLinesCheck.Enabled);
+            dialog.Script!.Lines[1].Speaker = 0; // the two lines are of one speaker now, and follow each other
+
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            var work = dialog.Work!;
+            Assert.Equal(["low: Привіт, це Лена. Добрий день."], doubles.Voices.Said); // one request for the run
+            Assert.Equal(2, Directory.GetFiles(work.PhrasesFolder, "*.wav").Length); // a file for each line, cut from the sound
+            var srt = File.ReadAllText(work.SubtitlesPath);
+            Assert.Contains("Привіт, це Лена.", srt);
+            Assert.Contains("Добрий день.", srt);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
+
+            // Each line is heard on its own, from its piece
+            var played = new List<Pcm>();
+            dialog.PlayOverride = played.Add;
+            dialog.PlayLine(1);
+            var piece = Assert.Single(played);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusPlayingVoiceFormat, 2), dialog.StatusText);
+            Assert.InRange(piece.Seconds, 0.3, 0.7); // a bit less than half of the sound, the share of its letters
+
+            // Turned off, every line is its own request again (and the choice is kept with the other values)
+            dialog.StopSound();
+            dialog.JoinLinesCheck.Checked = false;
+            Assert.False(dialog.ReadSettings().JoinLines);
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(["low: Привіт, це Лена. Добрий день.", "low: Привіт, це Лена.", "low: Добрий день."], doubles.Voices.Said);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheOptionToSayLinesInOneGo_IsOnlyForAVoiceThatReadsATextAsAWhole()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env(); // a voice that says every line alone, like Piper
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.True(dialog.JoinLinesCheck.Checked);
+            Assert.False(dialog.JoinLinesCheck.Enabled);
+            dialog.Script!.Lines[1].Speaker = 0;
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(["low: Привіт, це Лена.", "low: Добрий день."], doubles.Voices.Said); // two requests, as it always was
         }, seconds: 180);
     }
 
