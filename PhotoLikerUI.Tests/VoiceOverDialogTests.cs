@@ -260,6 +260,18 @@ public sealed class VoiceOverDialogTests : IDisposable
         };
     }
 
+    /// <summary>
+    /// The window at the size it is meant to have (1500 x 960), whatever the screen. A window opens no bigger than the screen it is on (the release CI has 1024 x 768, which leaves the splitters
+    /// 421 px for the steps instead of 430 and the script column too low to drag the speakers' bar), and a test about where the splitters go needs the room of the real window. Windows keeps a window
+    /// within the screen unless its MaximumSize says it may be bigger. Used in the function that makes the window, before it is shown (the splitters are placed when it is).
+    /// </summary>
+    private static VoiceOverDialog Roomy(VoiceOverDialog dialog)
+    {
+        dialog.MaximumSize = new Size(4000, 3000);
+        dialog.ClientSize = new Size(1500, 960);
+        return dialog;
+    }
+
     private static async Task Opened(VoiceOverDialog dialog) =>
         Assert.True(await Ui.Until(() => dialog.VideoPath is not null && dialog.InfoText.Length > 0 && !dialog.IsRunning && dialog.StatusText != VoiceOverStrings.StatusReading, 30000), $"the video was read ({dialog.StatusText})");
 
@@ -2370,7 +2382,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     {
         var (environment, _) = Env();
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => Create(null, environment), async form =>
+        Ui.Run(() => Roomy(Create(null, environment)), async form =>
         {
             var dialog = (VoiceOverDialog)form;
             Assert.True(dialog.ScriptSplit.Width > 900, "a window that is big enough to move the splitters in");
@@ -2401,7 +2413,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     {
         var (environment, _) = Env();
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => Create(null, environment, settings: new VoiceOverSettings { Engine = "tone", StepsWidth = 430, SideWidth = 410, PreviewHeight = 210, SpeakersHeight = 200 }), async form =>
+        Ui.Run(() => Roomy(Create(null, environment, settings: new VoiceOverSettings { Engine = "tone", StepsWidth = 430, SideWidth = 410, PreviewHeight = 210, SpeakersHeight = 200 })), async form =>
         {
             var dialog = (VoiceOverDialog)form;
 
@@ -2482,7 +2494,7 @@ public sealed class VoiceOverDialogTests : IDisposable
         }.Save(work.ScriptPath);
         var (environment, _) = Env();
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => Create(video, environment), async form =>
+        Ui.Run(() => Roomy(Create(video, environment)), async form =>
         {
             var dialog = (VoiceOverDialog)form;
             Assert.True(await Ui.Until(() => dialog.Script is { Speakers.Count: 8 } && !dialog.IsRunning, 20000));
