@@ -664,6 +664,37 @@ public class RealFilmCraftTests
     }
 
     [Fact]
+    public async Task The_real_program_keeps_the_voice_of_a_video_with_no_sound_even_when_the_sound_of_the_video_is_taken_away()
+    {
+        if (Program is null || RealFfmpeg.Path is null)
+            return;
+
+        using var folder = new TempFolder();
+        var video = RealFfmpeg.MakeVideo(folder.Path, "silent.mp4", 3, null, "libx264")!;
+        WavFile.Write(folder.File("voice.wav"), [.. Enumerable.Range(0, 24000 * 3).Select(i => 0.05f * (float)Math.Sin(2 * Math.PI * 200 * i / 24000.0))], 24000);
+        var project = folder.File("silent (voice).fcproj");
+        var options = new FinalVideoOptions { Video = video, Voice = folder.File("voice.wav"), Output = folder.File("out.mp4"), MuteOriginal = true };
+
+        // The usual settings take the sound of the video away. FilmCraft makes the first audio track (empty) even for a video with no sound, so what is muted is that track, and the voice is on the one after it
+        await FilmCraftMaker.For(Program).SaveProjectAsync(options, project, CancellationToken.None);
+        using (var client = new McpClient(McpProcess.Start(Program, ["mcp"])))
+        {
+            await client.InitializeAsync(CancellationToken.None);
+            await client.CommandAsync("file.open", new JsonObject { ["path"] = project }, null, CancellationToken.None);
+            var audio = (await client.CallToolAsync("sequence_inspect", new JsonObject(), null, CancellationToken.None)).Json!["audio"]!.AsArray();
+            Assert.Equal(2, audio.Count);
+            Assert.Empty(audio[0]!["items"]!.AsArray());
+            Assert.True(audio[0]!["muted"]!.GetValue<bool>());
+            Assert.Equal("voice.wav", audio[1]!["items"]![0]!["name"]!.GetValue<string>());
+            Assert.False(audio[1]!["muted"]!.GetValue<bool>());
+        }
+
+        // And the video that is made is heard: the voice is in it, at the loudness that was asked
+        await FilmCraftMaker.For(Program).MakeAsync(options, null, CancellationToken.None);
+        Assert.InRange(LoudnessOf(options.Output), -16, -12);
+    }
+
+    [Fact]
     public async Task The_real_program_can_be_stopped_and_leaves_no_half_video()
     {
         if (Program is null || RealFfmpeg.Path is null)

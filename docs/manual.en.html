@@ -685,7 +685,7 @@ order of the list (<strong>SortOrder</strong> goes by the created date) agree wi
   folder, and <strong>Undo last run…</strong> puts the dates back.</li>
 </ul>
 
-<figure><img src="images/31-use-a-date.png" alt="The question of Use a date: where the date taken of the photos without a usable date comes from" width="612" height="592"><figcaption><strong>Use a date…</strong> asks where the date of the photos without a usable one comes from, and shows for each answer how many photos have one from there and what it would be. The tick at the bottom writes the date into the photo.</figcaption></figure>
+<figure><img src="images/31-use-a-date.png" alt="The question of Use a date: where the date taken of the photos without a usable date comes from" width="612" height="642"><figcaption><strong>Use a date…</strong> asks where the date of the photos without a usable one comes from, and shows for each answer how many photos have one from there and what it would be. The tick at the bottom writes the date into the photo.</figcaption></figure>
 
 <h3>Remove empty folders</h3>
 <p>Moving and deleting photos leaves empty folders behind, and Windows leaves thumbnail caches (<code>Thumbs.db</code>) in the ones it showed.
@@ -819,7 +819,7 @@ a title picture and with a song under it. Nothing else has to be installed.</p>
     results), <strong>Liked</strong> and each group folder, every one with its number of photos. <strong>Sort order</strong> sets the order in the video: oldest
     first, newest first, by name, random, or as listed. The <strong>Output folder</strong> follows the choice, so the video lands next to the photos it was made of;
     <strong>Output file name</strong> is its name.
-    <figure><img src="images/13-generate-video-dialog.png" alt="The Generate Video dialog as it opens" width="562" height="684"></figure>
+    <figure><img src="images/13-generate-video-dialog.png" alt="The Generate Video dialog as it opens" width="562" height="688"></figure>
   </li>
   <li>
     <strong>A title picture (optional).</strong> <strong>Cover</strong>: click <strong>Browse…</strong>, pick a picture and a preview shows it.
@@ -836,7 +836,7 @@ a title picture and with a song under it. Nothing else has to be installed.</p>
     <strong>How long each photo is shown.</strong> <strong>Frame time range (sec)</strong>: <strong>Start</strong> is the time of the first photo, <strong>End</strong> the time of the last, and the photos
     in between go in even steps. <strong>Use random</strong> gives every photo a time of its own between the two. <strong>Video length</strong> tells how long the video will
     be, and what becomes of the song, and follows every change you make.
-    <figure><img src="images/14-generate-video-settings.png" alt="The dialog with a cover, a song and the times filled in" width="562" height="684"></figure>
+    <figure><img src="images/14-generate-video-settings.png" alt="The dialog with a cover, a song and the times filled in" width="562" height="688"></figure>
   </li>
   <li>
     <strong>Repeat or once (needs a song).</strong> <em>Photos: Repeat</em> shows the photos over and over until a long song ends, instead of cutting the song.
@@ -863,7 +863,7 @@ a title picture and with a song under it. Nothing else has to be installed.</p>
     photos taken with the phone held upright are turned the right way. When the log says <em>Video generation completed</em>, the video is in the output folder
     and <strong>Play</strong> opens it. The settings of the dialog are kept in <code>photo-liker-video.json</code> in the folder of the photos, and are put back
     the next time you pick that folder.
-    <figure><img src="images/15-generate-video-done.png" alt="The finished video" width="842" height="834"></figure>
+    <figure><img src="images/15-generate-video-done.png" alt="The finished video" width="842" height="838"></figure>
   </li>
 </ol>
 
@@ -1377,109 +1377,224 @@ video) opens its folder at it in the same way.</p>
 into a video with a new voice</strong>, in another language if you like: the words are heard, the speakers are told apart, the text can be corrected, translated and read by a computer voice, and the
 video is made again with that voice, subtitles and an even loudness, ready for YouTube. Everything runs on this computer except what you choose to send to an AI service.</p>
 
-<figure><img src="images/56-computer-voice.png" alt="The Computer voice window in the dark theme: the settings of the three steps on the left; in the middle the script of a made-up family talk, a play button at the start of every line, what was said in Ukrainian and what the voice will say in English, with the AI box and the AI buttons over it and the three speakers with their names and voices under it; on the right the video stopped at the line that is picked, with what is said written under the picture, and the corrections that the names and terms propose."></figure>
+<figure><img src="images/56-computer-voice.png" width="1502" height="964" alt="The Computer voice window in the dark theme with a made-up family birthday talk. At the top the video, the sound recorded separately and the work folder. Below, on the left, the three steps; in the middle the script, with the AI buttons, a note to the AI, the row of small pictures that are the buttons that work on lines, a strip of coloured blocks, a grid with a play button, the start, the end, the speaker, what was said in Ukrainian and what the voice will say in English, and the three speakers with their names and voices; on the right the video stopped at the picked line with the words under the picture, and the corrections that the names and terms propose."><figcaption>The Computer voice window, with a made-up family talk heard in Ukrainian and to be said in English.</figcaption></figure>
 
-<p>(The window is shown with a made-up family talk and a made-up video, a picture with the time written on it.)</p>
+<p>(The windows in this section are shown in the dark theme, with made-up talks. The videos are made up too: a plain picture with its time written on it.)</p>
+
+<h3 id="voice-window">The window</h3>
+
+<p>At the top, across the window, are the <em>Video</em>, the <em>Audio</em> row for a sound recorded separately and the <em>Work folder</em>. Under them are three columns; the grey bars between them (and the one between the script and the speakers under it) can be dragged to give the script or the video more room, and where they are is kept for the next time.</p>
+
+<ul>
+  <li><strong>On the left, the steps</strong>, in the order they are done: <a href="#voice-hear"><em>Hear it</em></a>, with the <em>Names and terms</em> table and the corrections it proposes; <a href="#voice-voice"><em>Voice speaks</em>, <em>Voice from</em> and <em>Generate Voice</em></a>; and <a href="#voice-video">the sound, the subtitles, the codec and the loudness of the finished video, FilmCraft and <em>Make the video</em></a>. The column scrolls when the window is low.</li>
+  <li><strong>In the middle, the script.</strong> Over the grid are the AI buttons and the box where you tell the AI more, the buttons that work on lines (<a href="#voice-hand">add, split, join, delete, undo, import</a>, <a href="#voice-paste">paste text</a>, <a href="#voice-times">times</a>, <a href="#voice-subtitles">from the video</a>, <a href="#voice-fit">fit to voice</a>) and the <a href="#voice-strip">strip of lines</a> in the time of the video. In the grid each row is a line: its play button, <em>Start</em>, <em>End</em>, the <em>Speaker</em>, <em>Said</em> (what was heard) and <em>To say</em> (what the voice will say). Under the grid are the speakers, each with a name and a voice.</li>
+  <li><strong>On the right, the video and the corrections.</strong> The <a href="#voice-ai">preview</a> shows the video at the place where the picked line starts, with what is said written under it, and under the preview are the corrections that the names and terms propose.</li>
+  <li><strong>At the bottom</strong> the status line says what is going on and what went wrong, and <em>Do everything</em>, <em>Stop</em> and <em>Close</em> are at its right.</li>
+</ul>
+
+<div class="pair">
+  <figure><img src="images/57-voice-steps.png" width="380" height="724" alt="The left column of the window: Hear the video, with the language of the speech, the number of speakers and Hear it; Names and terms as a table; Voice, with the language and the speed of the voice and where the voices come from; The video, with the sound, the codec, the loudness and the FilmCraft row."><figcaption>The steps.</figcaption></figure>
+  <figure><img src="images/66-voice-preview.png" width="360" height="724" alt="The right column of the window: the video stopped at the picked line, with the words under the picture and a slider with a tick at the start of each line, and under it the corrections that the names and terms propose, ticked."><figcaption>The preview and the corrections.</figcaption></figure>
+</div>
+
+<h3 id="voice-quick">The short way</h3>
 
 <ol class="steps">
-  <li>
-    <strong>Show a video and press the button</strong> (or press it with a photo shown, and pick the video). The program keeps everything it makes in the <strong>work folder</strong>: next to the video, named
-    after it with <em>voice-over</em> added; change it if you like. What is done is not done again, and a video you come back to shows its script at once.
-  </li>
-  <li>
-    <strong>A sound recorded separately (if you have one).</strong> The <em>Audio</em> row under the video takes a sound that you recorded for the video by itself (a voice recorder, a microphone: any sound file; press
-    <em>Browse...</em>). It is used <strong>instead of the sound of the video</strong>: <em>Hear it</em> listens to it, so a clearer recording gives better words, and the finished video has it in place of the sound of the
-    video (which is muted) when <em>Sound of the video</em> is kept or lowered; taken away, the usual, leaves only the new voice. The recording has to begin together with the video. It is kept with the work of the video;
-    <em>Clear</em> goes back to the sound of the video. The words are heard again only when <em>Hear it</em> is pressed again.
-  </li>
-  <li>
-    <strong>Hear it.</strong> <em>Spoken language</em> is the language of the speech (or <em>Detect it</em>); <em>Speakers</em> is how many voices there are (0: the program decides); <em>Even out the sound</em>
-    makes a quiet recording louder before it is heard. The program takes the <strong>sound</strong> out of the video, writes down the <strong>words with their times</strong> (Whisper, the same speech model as the
-    search of speech, run on this computer), finds <strong>who speaks when</strong> (the pyannote segmentation model and the WeSpeaker speaker model, run on the processor, no Python) and puts them together as a
-    <strong>script</strong>: a line for each thing a speaker says. The first time it asks to download the models (Whisper small, 465 MB, if the search of speech has not; the speaker models, 6 MB and 27 MB).
-    <em>with</em>, on the heading, says where the words are heard: <em>This computer</em> (Whisper, as above), <em>OpenAI (needs a key)</em> or <em>Gemini (needs a key)</em>, which send the sound of the video (or of the separate audio) over the Internet to the transcription of that service (<code>whisper-1</code>, or <code>gemini-3.5-transcribe</code>; both give the time of every word) with the key of <em>AI services...</em>, in pieces of about ten minutes cut where it is quiet; the service charges for it. The Whisper model is not downloaded then, and who speaks when is still told on this computer. Gemini is asked not to keep the sound, takes no list of names (the AI correction does use them), and when it does not say which language it heard, the program tells it from the words, or asks you to choose the language of the talk instead of <em>Detect it</em>.
-    Each step leaves a file in the work folder (<code>original-audio.wav</code>, <code>transcript.json</code>, <code>speakers.json</code>, <code>script.json</code>) that you can read and use elsewhere.
-  </li>
-  <li>
-    <strong>Correct the script.</strong> Click a line's <em>Said</em> (what the model heard) or <em>To say</em> (what the voice will say, empty: the same as <em>Said</em>) and edit it; a line with no text is not said.
-    Under the script each <strong>speaker</strong> can be given a name and a voice (the list of speakers scrolls when there are more than it has room for). <em>Names and terms</em> is a <strong>table</strong> you can edit: the name or term the way it is to be written, and in the next column the other
-    ways it is called (<code>Lena, Olenka</code> for <code>Olena Kovalchuk</code>, separated by commas); the <strong>&times;</strong> at the end of a row takes the row away, and a new name is typed in the
-    empty row at the end. The speech model is told these words, and when the text has one written another way (an alias, another case or alphabet, a word that sounds like it) it is proposed under
-    <em>Corrections</em>, ticked; <em>Make the ticked corrections</em> writes them into the text. <em>Add names of people</em> adds the people you labelled in the photos of the folder.
-  </li>
-  <li>
-    <strong>Hear a line, see it, let an AI correct it.</strong> The <strong>play button</strong> at the start of a line plays it: its new voice when the voice has said it as it is now, and the sound of the
-    video where it is said when it has not, so that a word can be checked against what was really said; press it again to stop. The <strong>Preview</strong> at the right shows the video: pick a line and the video
-    goes to the place where it starts (stopped on the picture the first time, and a video that is playing goes on playing from there); what is said there is written under the picture, and the slider has a tick
-    at the start of every line. The grey bars between the steps and the script, between the script and the speakers under it, between the script and the preview, and between the preview and the corrections can be <strong>dragged</strong> to give the
-    script or the video more room; where they are is kept for the next time. <em>AI</em> corrects the line that is picked, <em>AI all</em> every line, the way the AI button of <em>Scan manuscripts</em> corrects a page. The box <em>AI:</em> picks the
-    <strong>language model on this computer</strong> (1.8 GB, downloaded the first time, nothing leaves the computer) or an <strong>AI service</strong> you gave a key for in <em>AI services...</em> (the text of
-    the lines goes to it, not the video; the <em>AI services...</em> button, where the keys are given, and the <em>Translate</em> buttons are in the same row as <em>AI</em> and <em>AI all</em>). The AI is told what a recording that was written down gets wrong (a word taken for one that sounds like it, a name spelled as it is heard) and the names and terms
-    of your list, and what you write in the box <em>Tell the AI more:</em> under the buttons (more context, or the problem explained: what the talk is about, who speaks, which words come out wrong and what they should be; up to 1500 characters, kept with the video; for the model on this computer keep it short). Its answer is taken <strong>word by word</strong>: only a word that is a little different from the word it replaces is taken, so the lines, the times and the speakers never change, and a note cannot make the AI translate or rewrite a line.
-    <kbd>Ctrl</kbd>+<kbd>Z</kbd> in the script takes the last correction back (the AI's, or <em>Make the ticked corrections</em>). A line that was translated keeps its translation: translate again to carry the
-    change into the new voice.
-  </li>
-  <li>
-    <strong>Pick the voice.</strong> <em>Voice speaks</em> is the language of the new voice. When it is not the language of the video, <em>Translate</em> (in the row of the AI buttons above the script) translates the line that is picked, by itself, and <em>Translate all</em> every line, with the AI service picked in
-    <em>AI services...</em> (ChatGPT, Gemini or Claude, with your key; the lines are sent to it, the names of your list are kept as written) and puts the translation in <em>To say</em>, where you can correct it. A service may decline
-    some lines (the safety rules of Claude decline harmless words now and then: <em>declined to answer (bio)</em>): the lines it declined are asked again in smaller pieces, down to one line, so that the others are
-    still translated. A line that stays declined has no translation and is listed in the status line, and <em>Do everything</em> stops there: write it in <em>To say</em>, or pick another service in the <em>AI:</em>
-    box and translate again.
-    <em>Voice from</em> is where the voices come from: <strong>Piper</strong> (neural voices on this computer, free; Ukrainian Lada, Mykyta and Tetiana, Russian Irina, Denis, Dmitri and Ruslan, English Lessac,
-    Ryan and Amy; 63 to 77 MB each, downloaded the first time they are used, after asking), the <strong>voices of Windows</strong> (nothing to download; usually English and Russian only), or <strong>OpenAI</strong>
-    or <strong>Google Gemini</strong> speech (a key is needed, and the text of each line goes to the service). Each speaker gets a voice of their own; the <em>play button</em> beside a voice says an example of it (the first words that speaker says, or a greeting in the language of the voice; a voice of a service on the Internet makes a short request for it, and an example that was made is kept while the window is open). <em>Speed</em> is how fast they speak. <em>Say lines that follow each other in one go</em> is for the voices of OpenAI and Gemini, which read a text as a whole: lines of one speaker with no long silence between them are said in one request, so that they sound like one story and not like separate sentences, and the sound is cut back into the lines (each is still put where its own line begins; changing one line says its whole run again; if a run cannot be cut with trust, its lines are said one by one). Piper and the voices of Windows say every line alone anyway, so the box is off for them.
-  </li>
-  <li>
-    <strong>Generate Voice.</strong> Every line is said (a sound file for each replica, in the <code>phrases\en</code> folder, <code>en</code> being the language of the voice; the <em>Open folder</em> button right after it opens that folder) and the phrases are laid on one voice track the length of the video: a phrase begins where its line does, is sped up by a third at most to fit before the next
-    one, and the next one waits when it is still too long. The <strong>subtitles</strong> (<code>subtitles.en.srt</code>) are timed by the voice. A line that was said and has not changed is not said again, so
-    correcting one line costs one line. A service that answers "too many requests" (a key allows only so many a minute: hearing, translating, correcting with the AI and every line said are all requests) is waited for as long as it asks, up to eight times for a request, and the status line shows the wait (<em>Stop</em> ends it); a key with no quota left stops it at once, with what the service said. The voice track is <code>voice.en.Ryan-male.wav</code> (the language, then the voice that says the lines: its name and whether it is a man's or a woman's; speakers with different voices are joined by a plus, <code>voice.en.Low-male+High-female.wav</code>); when a program has it open (a player that was used to hear it) the new track is saved as <code>voice.en.Ryan-male (2).wav</code>
-    instead, and the status line says so.
-    Everything the voice makes has the <strong>language of the voice</strong> in its name (<code>subtitles.en.srt</code>, the replicas in <code>phrases\en</code>, the finished video
-    <code>name (voice).en.mp4</code>), and the voice track, the FilmCraft project and the replicas have the <strong>voice</strong> in it too (<code>voice.en.Ryan-male.wav</code>, <code>name (voice).en.Ryan-male.fcproj</code>,
-    <code>0003-Ryan-male-&lt;hash&gt;.wav</code>), so a video can be given a voice in a second language without the first being written over: pick the other language in <em>Voice speaks</em> (or another voice for a speaker)
-    and the buttons show what is made
-    for that one; the replicas of the voice you leave are kept, so going back to it says nothing again. What belongs to the video as it is has no language in its name: the sound of the video (<code>original-audio.wav</code>), the words (<code>transcript.json</code>), who speaks
-    (<code>speakers.json</code>) and the script (<code>script.json</code>: the lines, and each line's translations into every language it was given, so picking a language again brings its translation back into <em>To say</em>).
-  </li>
-  <li>
-    <strong>Set the sound and the subtitles.</strong> <em>Sound of the video</em> is <strong>taken away</strong> at first (the new voice is all there is); it can be kept, or <strong>lowered</strong> (by so many dB: the
-    music and the noise of the place stay, the old voice is only a murmur). The subtitles are laid as a caption track and a <code>.srt</code> file is written beside the video; they are <strong>drawn into the
-    picture</strong> (and cannot be turned off) only when <em>Draw the subtitles into the picture</em> is ticked, which it is not at first. <em>Loudness</em> is made even (-14 LUFS is what YouTube plays at;
-    0 leaves it as it is). <em>Video codec</em> is <strong>H.265</strong> at first (the same look in a file about half the size; an old player or TV may not play it) or <strong>H.264</strong> (plays everywhere): FilmCraft has no H.265 encoder (version 0.21 says so), so it writes the picture as H.264 at a high quality and ffmpeg makes it H.265 after it, which takes longer (the sound is copied as it is). <em>Audio file</em> is <strong>MP3</strong> at first, or <strong>WAV</strong>: the kind that <em>Save the audio for YouTube...</em> offers first, and the kind the voice's own files are kept as (the replicas and the voice track: an MP3 takes a fourth of the room of a WAV, and costs a few seconds of ffmpeg's work for a hundred phrases; a file of the other kind that is there already is used as it is, so changing this says nothing again). <em>Keep the original sound as a second audio track</em> (not ticked at first) puts the original sound (the sound of the video, or the sound picked in <em>Audio</em>),
-    untouched, into the finished video as a <strong>second audio track</strong> after the new voice: a player plays the voice unless it is told otherwise, and in VLC, Media Player or MPC-HC you switch to the original in the
-    audio track menu; the two tracks are named by their language (<code>English</code>, <code>Original (Ukrainian)</code>). A website or a phone may play only the first track, and YouTube takes other languages as audio
-    files that are added to the video in YouTube Studio, not as a track inside it (an upload with two tracks was not tried). FilmCraft writes one sound track, so the program adds the second to the video it wrote, with ffmpeg
-    (the picture and the voice are copied, not encoded again); the FilmCraft project file does not have it. <em>Export subtitles (.srt)...</em> saves a copy of the subtitles that <em>Generate Voice</em> made (timed by the voice) where you say, named after the video with the
-    language of the voice in the name (<code>Birthday.en.srt</code>, <code>Birthday.uk.srt</code>), ready to give to a player or to YouTube. The subtitles that are written beside the finished video have the
-    language in their name too (<code>Birthday (voice).en.srt</code>).
-  </li>
-  <li>
-    <strong>FilmCraft.</strong> The name <em>FilmCraft:</em> is a <strong>link</strong> to the page of the free open source video editor on GitHub, where it is downloaded from; beside it is where the program was found
-    (<em>Find...</em> if it is somewhere else). <em>Make the video</em> hands the video, the voice track and the subtitles to FilmCraft through its MCP server (no window opens):
-    the voice is put on a track of its own, the sound of the video is treated as set above, the subtitles go on as captions, and the video is written with the loudness made even, as H.265 or H.264 (see <em>Set the sound and the subtitles</em> above).
-    <em>Save the FilmCraft project file</em> puts the same project, without making the video, into a <strong>FilmCraft project file</strong> (<code>name (voice).en.fcproj</code> in the work folder) that you open in
-    FilmCraft to go on there: cut, add titles, music or effects. <em>Open in FilmCraft</em>, right beside it, does that for you: Windows does not know the files of FilmCraft, so it starts the window program of
-    FilmCraft (<code>filmcraft.exe</code>, beside <code>filmcraft-cli.exe</code>) with the project file as its argument. The project points at the video and the voice track in the work folder, so leave them where they are; the loudness and the drawing in of the
-    subtitles are settings of FilmCraft's export. FilmCraft cannot read some old kinds of video (DivX, DV, interlaced H.264): the program converts the video to H.264 once (<code>video-h264.mp4</code> in the work
-    folder) and goes on with that. The video is <code>name (voice).en.mp4</code> in the work folder, and the status line says where.
-    <em>Save the audio for YouTube...</em>, beside <em>Make the video</em> (it is on once the video is made), saves the sound of the finished video (the new voice, with the original sound under it as set above) as a sound file
-    of the same length: <code>.mp3</code> is much smaller, <code>.wav</code> keeps everything, <code>.flac</code> keeps everything in half the size (the kind of the <em>Audio file</em> box is offered first); it is named after the video with the language of the voice
-    (<code>Birthday.en.mp3</code>). YouTube Studio takes such a file as the audio of another language of a video (<em>multi-language audio</em>: it asks for sound only, about as long as the video, and not every channel
-    has it yet); a file from here was not uploaded to YouTube to try it.
-  </li>
+  <li>Show a video in PhotoLiker and press the <strong>Computer voice</strong> button.</li>
+  <li>Press <em>Hear it</em>: the words and the speakers appear as the lines of the script. (A video with no sound starts an empty script, <a href="#voice-hand">see below</a>.)</li>
+  <li>Correct what was heard in the <em>Said</em> column and give the speakers names. If the video is to be in another language, pick it in <em>Voice speaks</em> and press <em>Translate all</em>.</li>
+  <li>Press <em>Generate Voice</em>, and listen to a line with its play button.</li>
+  <li>Press <em>Make the video</em>. <em>Do everything</em> does all of this that is not done yet, one step after the other.</li>
 </ol>
 
+<p>The rest of this section explains each part, in the order of the window.</p>
+
+<h3 id="voice-open">Open a video</h3>
+
+<p><strong>Show a video and press the button</strong> (or press it with a photo shown, and pick the video). The program keeps everything it makes in the <strong>work folder</strong>: next to the video, named
+after it with <em>voice-over</em> added; change it if you like. What is done is not done again, and a video you come back to shows its script at once.</p>
+<h3 id="voice-hear">1. Hear the video</h3>
+
+<p><strong>A sound recorded separately (if you have one).</strong> The <em>Audio</em> row under the video takes a sound that you recorded for the video by itself (a voice recorder, a microphone: any sound file; press
+<em>Browse...</em>). It is used <strong>instead of the sound of the video</strong>: <em>Hear it</em> listens to it, so a clearer recording gives better words, and the finished video has it in place of the sound of the
+video (which is muted) when <em>Sound of the video</em> is kept or lowered; taken away, the usual, leaves only the new voice. The recording has to begin together with the video. It is kept with the work of the video;
+<em>Clear</em> goes back to the sound of the video. The words are heard again only when <em>Hear it</em> is pressed again.</p>
+<p><strong>Hear it.</strong> <em>Spoken language</em> is the language of the speech (or <em>Detect it</em>); <em>Speakers</em> is how many voices there are (0: the program decides); <em>Even out the sound</em>
+makes a quiet recording louder before it is heard. The program takes the <strong>sound</strong> out of the video, writes down the <strong>words with their times</strong> (Whisper, the same speech model as the
+search of speech, run on this computer), finds <strong>who speaks when</strong> (the pyannote segmentation model and the WeSpeaker speaker model, run on the processor, no Python) and puts them together as a
+<strong>script</strong>: a line for each thing a speaker says. The first time it asks to download the models (Whisper small, 465 MB, if the search of speech has not; the speaker models, 6 MB and 27 MB).
+<em>with</em>, on the heading, says where the words are heard: <em>This computer</em> (Whisper, as above), <em>OpenAI (needs a key)</em> or <em>Gemini (needs a key)</em>, which send the sound of the video (or of the separate audio) over the Internet to the transcription of that service (<code>whisper-1</code>, or <code>gemini-3.5-transcribe</code>; both give the time of every word) with the key of <em>AI services...</em>, in pieces of about ten minutes cut where it is quiet; the service charges for it. The Whisper model is not downloaded then, and who speaks when is still told on this computer. Gemini is asked not to keep the sound, takes no list of names (the AI correction does use them), and when it does not say which language it heard, the program tells it from the words, or asks you to choose the language of the talk instead of <em>Detect it</em>.
+Each step leaves a file in the work folder (<code>original-audio.wav</code>, <code>transcript.json</code>, <code>speakers.json</code>, <code>script.json</code>) that you can read and use elsewhere.</p>
+<h3 id="voice-script">Correct the script</h3>
+
+<p>Click a line's <em>Said</em> (what the model heard) or <em>To say</em> (what the voice will say, empty: the same as <em>Said</em>) and edit it; a line with no text is not said.
+Under the script each <strong>speaker</strong> can be given a name and a voice (the list of speakers scrolls when there are more than it has room for). <em>Names and terms</em> is a <strong>table</strong> you can edit: the name or term the way it is to be written, and in the next column the other
+ways it is called (<code>Lena, Olenka</code> for <code>Olena Kovalchuk</code>, separated by commas); the <strong>&times;</strong> at the end of a row takes the row away, and a new name is typed in the
+empty row at the end. The speech model is told these words, and when the text has one written another way (an alias, another case or alphabet, a word that sounds like it) it is proposed under
+<em>Corrections</em>, ticked; <em>Make the ticked corrections</em> writes them into the text. <em>Add names of people</em> adds the people you labelled in the photos of the folder.</p>
+<figure><img src="images/58-voice-script.png" width="726" height="724" alt="The middle column: the row of the AI buttons, the box where the AI is told more, the buttons that work on lines as a row of small pictures, the strip of lines, the grid of lines with the speaker of each in a list, and the speakers under it with their names and voices."><figcaption>The script: the AI buttons, the buttons for the lines, the strip, the grid and the speakers.</figcaption></figure>
+
+<h3 id="voice-ai">Hear a line, see it, let an AI correct it</h3>
+
+<p>The <strong>play button</strong> at the start of a line plays it: its new voice when the voice has said it as it is now, and the sound of the
+video where it is said when it has not, so that a word can be checked against what was really said; press it again to stop. The <strong>Preview</strong> at the right shows the video: pick a line and the video
+goes to the place where it starts (stopped on the picture the first time, and a video that is playing goes on playing from there); what is said there is written under the picture, and the slider has a tick
+at the start of every line.</p>
+<p>The grey bars between the steps and the script, between the script and the speakers under it, between the script and the preview, and between the preview and the corrections can be <strong>dragged</strong> to give the
+script or the video more room; where they are is kept for the next time.</p>
+<p><em>AI</em> corrects the line that is picked, <em>AI all</em> every line, the way the AI button of <em>Scan manuscripts</em> corrects a page. The box <em>AI:</em> picks the
+<strong>language model on this computer</strong> (1.8 GB, downloaded the first time, nothing leaves the computer) or an <strong>AI service</strong> you gave a key for in <em>AI services...</em> (the text of
+the lines goes to it, not the video; the <em>AI services...</em> button, where the keys are given, and the <em>Translate</em> buttons are in the same row as <em>AI</em> and <em>AI all</em>). The AI is told what a recording that was written down gets wrong (a word taken for one that sounds like it, a name spelled as it is heard) and the names and terms
+of your list, and what you write in the box <em>Tell the AI more:</em> under the buttons (more context, or the problem explained: what the talk is about, who speaks, which words come out wrong and what they should be; up to 1500 characters, kept with the video; for the model on this computer keep it short). Its answer is taken <strong>word by word</strong>: only a word that is a little different from the word it replaces is taken, so the lines, the times and the speakers never change, and a note cannot make the AI translate or rewrite a line.
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> in the script takes the last correction back (the AI's, or <em>Make the ticked corrections</em>). A line that was translated keeps its translation: translate again to carry the
+change into the new voice.</p>
+<h3 id="voice-hand">Lines by hand: a video with no sound, or words of your own</h3>
+
+<p>A script is a list of lines, and each line is something that is said from its <em>Start</em> to its <em>End</em>. It does not have to come from the sound of the video: when the video has none, you write the lines yourself, paste a text, or take subtitles you have; and the same buttons correct a script that was heard. These are the buttons above the grid. They are pictures only, in one row: hold the pointer over one to see its name and what it does (the name is the first line of the tip).</p>
+
+<div class="table-scroll"><table class="wide-first">
+<tr><th>Button</th><th>Key</th><th>What it does</th></tr>
+<tr><td><img src="images/tool-add-line.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Add line</em></td><td><kbd>Insert</kbd></td><td>Adds an empty line after the picked one (at the end when none is picked) and puts the cursor in it.</td></tr>
+<tr><td><img src="images/tool-split.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Split</em></td><td><kbd>Ctrl+Enter</kbd></td><td>Cuts the picked line in two where the cursor is; the time is shared by the letters of each part.</td></tr>
+<tr><td><img src="images/tool-join.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Join</em></td><td></td><td>Joins the picked line with the next one, or the picked lines when they follow each other.</td></tr>
+<tr><td><img src="images/tool-delete.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Delete</em></td><td><kbd>Delete</kbd></td><td>Takes the picked lines away.</td></tr>
+<tr><td><img src="images/tool-undo.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Undo</em></td><td><kbd>Ctrl+Z</kbd></td><td>Takes back the last change of the lines, or the last correction (the key works when the cursor is not in a cell).</td></tr>
+<tr><td><img src="images/tool-import-subtitles.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Import subtitles...</em></td><td></td><td>Takes the lines and their times from a <code>.srt</code> or <code>.vtt</code> file.</td></tr>
+<tr><td><img src="images/tool-from-video.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>From the video...</em></td><td></td><td>Takes them from the subtitles that are inside the video file (it is off when there are none).</td></tr>
+<tr><td><img src="images/tool-paste-text.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Paste text...</em></td><td></td><td>Makes lines of a text you paste, <a href="#voice-paste">see below</a>.</td></tr>
+<tr><td><img src="images/tool-times.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Times...</em></td><td></td><td>Lays the picked lines over a time again, moves them or stretches them, <a href="#voice-times">see below</a>.</td></tr>
+<tr><td><img src="images/tool-fit-to-voice.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Fit to voice</em></td><td></td><td>Writes the real times of the voice to the lines, <a href="#voice-fit">see below</a>.</td></tr>
+<tr><td><img src="images/tool-add-here.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Add here</em>, <img src="images/tool-start-here.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>Start here</em>, <img src="images/tool-end-here.png" width="24" height="24" alt="" style="vertical-align: middle; margin-right: 6px"><em>End here</em></td><td></td><td>Take a time from the place where the player is.</td></tr>
+</table></div>
+
+<p>When the video has no sound, <em>Hear it</em> does not fail: it starts an empty script, and you write the lines. The columns <em>Start</em> and <em>End</em> can be edited: write a time like <code>1:05.250</code>, <code>1:05</code> or <code>65.25</code>; a line that is moved goes to its place in the order. Lines
+may overlap: the start of such a line is orange, and the voice says them one after the other. <em>Import subtitles...</em> takes the lines, with their times, from a <code>.srt</code> or <code>.vtt</code> file
+(UTF-8, UTF-16 or an old Windows code page) instead of the lines there are; it asks first, and <em>Undo</em> brings them back. <em>Hear it</em> on a video that has a script asks first too, because it makes the
+script anew. Then the video is voiced like any other: the voice track is as long as the video, and the second audio track (the sound of the video) is not made, as there is none.</p>
+<figure><img src="images/59-voice-by-hand.png" width="1502" height="964" alt="A video with no sound whose script was written by hand: six lines said by two speakers, the strip of coloured blocks above the grid with one line put under another, the start of the fourth line in orange because it begins before the line before it is over, and the video at the second line."><figcaption>A script written by hand over a video with no sound. The orange start is a line that begins before the one before it is over.</figcaption></figure>
+
+<h3 id="voice-paste">Paste text</h3>
+
+<p><em>Paste text...</em> cuts a text you paste into sentences, paragraphs or lines (a full stop after an abbreviation such as <code>Dr.</code>, or after an initial, does not end a sentence) and lays the
+pieces one after the other over the time you give: from, to, a silence between them, and the time shared by the length of the words or the same for each line. It can replace the lines there are (after asking);
+<em>Undo</em> takes it back.</p>
+<p>The window has: <em>The words to say</em> (paste or type the text); <em>Cut into</em> sentences, paragraphs or lines, with the count of the lines it will make shown at once; <em>Said by</em> (the speaker of the lines; at first the speaker of the picked line); <em>From</em> and <em>to</em> (the time the lines are laid over; at first the whole video); <em>Pause</em> (the silence between the lines); the way the time is shared, <em>Time by the length of the words</em> or <em>The same time for each line</em>; and, when there are lines already, <em>Replace the lines there are</em> (the window asks once more before it does). <em>Make lines</em> lays them out. The times are written like <code>1:05.250</code>, <code>1:05</code> or <code>65.25</code>.</p>
+
+<figure><img src="images/60-voice-paste-text.png" width="589" height="411" alt="The Paste text window: a text of six sentences in the box, cut into sentences (5 lines), said by Narrator, from 0:01 to 0:29 with a pause of 0.3 seconds, the time shared by the length of the words, and the buttons Make lines and Cancel."><figcaption>The Paste text window.</figcaption></figure>
+
+<h3 id="voice-many">Many lines at once</h3>
+
+<p>Pick several lines together (<kbd>Ctrl</kbd> or <kbd>Shift</kbd> and click, or drag over the rows): <em>Delete</em>, <em>Join</em> (for lines that follow each other) and the
+<em>Speaker</em> item of the menu of the right button work on all of them. The <em>Speaker</em> column of the script is a list: pick who says the line. <em>Add speaker</em> makes one more speaker
+(<em>Speaker &rarr; New speaker</em> in the menu makes one and gives it the lines that are picked); a speaker who says nothing is taken away with the <strong>&times;</strong> at the end of its row, and one who says some line
+stays until those lines are given to another.</p>
+<figure><img src="images/61-voice-many-lines.png" width="1502" height="964" alt="Three lines of the script picked together, and the menu of the right button open: Add line, Split, Join, Delete, Speaker with its list of the speakers and New speaker, Times, Paste text, Import subtitles and From the video."><figcaption>Three lines picked together, and the menu of the right button with the Speaker item open.</figcaption></figure>
+
+<h3 id="voice-times">The times of the lines</h3>
+
+<p><em>Times...</em> works on the picked lines (on all of them when none is picked): <em>Spread over a time</em> lays them one after the other again, <em>Move by</em> moves
+them by some seconds (a minus makes them earlier; the lines after them too, if you tick it), and <em>Stretch to a time</em> fits them to a new start and end, keeping the spaces between them in proportion. Each is one
+step of <em>Undo</em>, and lines that end up in another order are put in order.</p>
+<p><em>Add here</em>, <em>Start here</em> and <em>End here</em> take a time from where the player (at the right of the script) is: move the video to the place, then press the button
+(the first press opens the player). <em>Add here</em> makes a line that starts there; the other two set the start or the end of the picked line.</p>
+<figure><img src="images/62-voice-times.png" width="589" height="357" alt="The Times window for three picked lines: Spread over a time, Move by (minus 1.5 seconds, the lines after them too) and Stretch to a time, with Apply and Cancel."><figcaption>The Times window: the three ways to change the times of the picked lines.</figcaption></figure>
+
+<h3 id="voice-strip">The strip of lines</h3>
+
+<p>Above the script every line is a block in the time of the video, in the colour of its speaker (lines that lie over each other are above each other). Click a block to pick it
+(<kbd>Ctrl</kbd> adds it to the picked ones), drag it to move the lines that are picked, drag its edges to change the start or the end (they snap to the edges of other lines, the ends of the video and the place of the player),
+click an empty place to move the video there, and turn the wheel to zoom. A drag is one step of <em>Undo</em>.</p>
+<p>A block is as long as its line; a line that lies over another is put under it (up to four rows). The lines that are picked have a white frame, the place of the video (the player) is a red line, and the ruler on top counts the seconds. A drag on an empty place moves the strip along the time. Because a dragged block or edge <strong>snaps</strong>, two lines can be made to meet exactly. When a block is let go, the lines go to their places in the order. Once the voice is made, each block also shows its voice as a bar along its bottom edge: <a href="#voice-fit">see The voice and the time</a>.</p>
+
+<figure><img src="images/63-voice-strip.png" width="730" height="203" alt="The strip over the grid, with its ruler: blocks in the time of the video in the colour of their speaker, the picked line with a white frame, the place of the video as a red line, and one line under another where they overlap; the first rows of the grid are under it."><figcaption>The strip of lines.</figcaption></figure>
+
+<h3 id="voice-subtitles">Subtitles you have, and who speaks</h3>
+
+<p>Subtitles that you already have give the lines and their times at once. <em>Import subtitles...</em> reads a <code>.srt</code> or <code>.vtt</code> file, and <em>From the video...</em> reads the ones inside the video file. Both replace the lines there are, after asking, and <em>Undo</em> brings the old lines back.</p>
+
+<p><em>From the video...</em> takes the lines from the subtitles that are inside the video file (a film often has some; only a track of text can be read, not one of pictures
+of the words; the window asks which one when there are many). When subtitles tell who speaks (<code>ANNA: Hello</code>, <code>[Ivan] Hello</code>, or a dash for each person of a talk), the window asks whether to make those people
+the speakers of the lines; the names are kept, and so are the voices you chose for speakers of the same number.</p>
+<figure><img src="images/64-voice-subtitle-track.png" width="504" height="260" alt="The window that asks which subtitles of the video to take: three tracks, each with its name, its language and its kind, the first one picked, and the buttons Take and Cancel."><figcaption>A video with several kinds of subtitles asks which to take.</figcaption></figure>
+
+<h3 id="voice-voice">2. Voice</h3>
+
+<p><strong>Pick the voice.</strong> <em>Voice speaks</em> is the language of the new voice. When it is not the language of the video, <em>Translate</em> (in the row of the AI buttons above the script) translates the line that is picked, by itself, and <em>Translate all</em> every line, with the AI service picked in
+<em>AI services...</em> (ChatGPT, Gemini or Claude, with your key; the lines are sent to it, the names of your list are kept as written) and puts the translation in <em>To say</em>, where you can correct it. A service may decline
+some lines (the safety rules of Claude decline harmless words now and then: <em>declined to answer (bio)</em>): the lines it declined are asked again in smaller pieces, down to one line, so that the others are
+still translated. A line that stays declined has no translation and is listed in the status line, and <em>Do everything</em> stops there: write it in <em>To say</em>, or pick another service in the <em>AI:</em>
+box and translate again.
+<em>Voice from</em> is where the voices come from: <strong>Piper</strong> (neural voices on this computer, free; Ukrainian Lada, Mykyta and Tetiana, Russian Irina, Denis, Dmitri and Ruslan, English Lessac,
+Ryan and Amy; 63 to 77 MB each, downloaded the first time they are used, after asking), <strong>Kokoro</strong> (neural voices on this computer too, free; thirteen English voices, American and British, three Spanish, two Italian and one French; none for Ukrainian or Russian; about 260 MB, downloaded once after asking: the model, its voice file and the phonemizer that turns words into sounds; on a 12-core processor a line takes about three quarters of its own length to say, a little longer than with Piper), the <strong>voices of Windows</strong> (nothing to download; usually English and Russian only), or <strong>OpenAI</strong>
+or <strong>Google Gemini</strong> speech (a key is needed, and the text of each line goes to the service). Each speaker gets a voice of their own; the <em>play button</em> beside a voice says an example of it (the first words that speaker says, or a greeting in the language of the voice; a voice of a service on the Internet makes a short request for it, and an example that was made is kept while the window is open). <em>Speed</em> is how fast they speak. <em>Say lines that follow each other in one go</em> is for the voices of OpenAI and Gemini, which read a text as a whole: lines of one speaker with no long silence between them are said in one request, so that they sound like one story and not like separate sentences, and the sound is cut back into the lines (each is still put where its own line begins; changing one line says its whole run again; if a run cannot be cut with trust, its lines are said one by one). Piper, Kokoro and the voices of Windows say every line alone anyway, so the box is off for them.</p>
+<p><strong>Generate Voice.</strong> Every line is said (a sound file for each replica, in the <code>phrases\en</code> folder, <code>en</code> being the language of the voice; the <em>Open folder</em> button right after it opens that folder) and the phrases are laid on one voice track the length of the video: a phrase begins where its line does, is sped up by a third at most to fit before the next
+one, and the next one waits when it is still too long. The <strong>subtitles</strong> (<code>subtitles.en.srt</code>) are timed by the voice. A line that was said and has not changed is not said again, so
+correcting one line costs one line. A service that answers "too many requests" (a key allows only so many a minute: hearing, translating, correcting with the AI and every line said are all requests) is waited for as long as it asks, up to eight times for a request, and the status line shows the wait (<em>Stop</em> ends it); a key with no quota left stops it at once, with what the service said. The voice track is <code>voice.en.Ryan-male.wav</code> (the language, then the voice that says the lines: its name and whether it is a man's or a woman's; speakers with different voices are joined by a plus, <code>voice.en.Low-male+High-female.wav</code>); when a program has it open (a player that was used to hear it) the new track is saved as <code>voice.en.Ryan-male (2).wav</code>
+instead, and the status line says so.
+Everything the voice makes has the <strong>language of the voice</strong> in its name (<code>subtitles.en.srt</code>, the replicas in <code>phrases\en</code>, the finished video
+<code>name (voice).en.mp4</code>), and the voice track, the FilmCraft project and the replicas have the <strong>voice</strong> in it too (<code>voice.en.Ryan-male.wav</code>, <code>name (voice).en.Ryan-male.fcproj</code>,
+<code>0003-Ryan-male-&lt;hash&gt;.wav</code>), so a video can be given a voice in a second language without the first being written over: pick the other language in <em>Voice speaks</em> (or another voice for a speaker)
+and the buttons show what is made
+for that one; the replicas of the voice you leave are kept, so going back to it says nothing again. What belongs to the video as it is has no language in its name: the sound of the video (<code>original-audio.wav</code>), the words (<code>transcript.json</code>), who speaks
+(<code>speakers.json</code>) and the script (<code>script.json</code>: the lines, and each line's translations into every language it was given, so picking a language again brings its translation back into <em>To say</em>).</p>
+<h3 id="voice-fit">The voice and the time</h3>
+
+<p>After <em>Generate Voice</em> the end of a line whose voice is longer than its time is marked: <strong>orange</strong> when the voice is said a little faster to fit, <strong>red</strong> when it runs on
+into the next line (the tip of the cell says how long the voice is and how much room it has). <em>Fit to voice</em> writes the real times of the voice to the lines: each starts when its voice does and ends when it is over, and the
+lines after a voice that runs on are made later.</p>
+<p>To read the marks: no colour means that the voice is over before the next line begins; <strong>orange</strong> means that it is said a little faster (by a third at most) to fit; <strong>red</strong> means that it is too long even then and runs on into the next line, which begins later. Rest the pointer on the end of a line to see how long its voice is and how much room it has. A red line is mended by giving it more room (move the next line later with <em>Times...</em> or on the strip), by shortening what is in <em>To say</em>, or by pressing <em>Fit to voice</em>, which lets every line be as long as its voice and puts the next ones later.</p>
+
+<p><strong>On the strip, and in words under it.</strong> Once the voice is made, each block of the <a href="#voice-strip">strip</a> has a bar along its bottom edge: the voice of that line, where it really is on the voice track. It is <strong>green</strong> when it is over before the next line begins, <strong>orange</strong> when it is said a little faster to fit, and <strong>red</strong> when it is too long; the part that sticks out past the next line is taller, with a red wash above it. A short voice ends before its block does, and a voice that the one before it has pushed later begins to the right of the start of its block. When the voice goes on after the video is over, the strip goes on too: the place after the end of the video is hatched in red and marked <em>end of video</em>.</p>
+<p>Under the strip one line says it in words: how long the voice takes against the lines (a translation is often longer or shorter than what was said, and Spanish is usually longer than Ukrainian), where the voice ends against the end of the video, how many lines run on or are said faster, and how far behind its line the latest voice is. It is <strong>red</strong> when a line runs on or the voice goes past the end of the video, <strong>orange</strong> when some lines are said faster, <strong>green</strong> when every line fits, and plain when the voice is only shorter or some lines have no voice yet. It is worked out again when the video is opened and when the language, the voice, the pace or <em>Say lines that follow each other in one go</em> is changed, so you can go from one language that has a voice to another and see how each fits, without saying anything again. <em>Fit to voice</em> mends it by letting every line be as long as its voice.</p>
+
+<figure><img src="images/65-voice-and-time.png" width="1502" height="964" alt="The window after Generate Voice: the end of the first line is orange, and the end of the second line is red."><figcaption>After Generate Voice: the end of the first line is orange (its voice is said a little faster) and the end of the second is red (its voice runs on).</figcaption></figure>
+
+<h3 id="voice-video">3. The video</h3>
+
+<p><strong>Set the sound and the subtitles.</strong> <em>Sound of the video</em> is <strong>taken away</strong> at first (the new voice is all there is); it can be kept, or <strong>lowered</strong> (by so many dB: the
+music and the noise of the place stay, the old voice is only a murmur). The subtitles are laid as a caption track and a <code>.srt</code> file is written beside the video; they are <strong>drawn into the
+picture</strong> (and cannot be turned off) only when <em>Draw the subtitles into the picture</em> is ticked, which it is not at first. <em>Loudness</em> is made even (-14 LUFS is what YouTube plays at;
+0 leaves it as it is). <em>Video codec</em> is <strong>H.265</strong> at first (the same look in a file about half the size; an old player or TV may not play it) or <strong>H.264</strong> (plays everywhere): FilmCraft has no H.265 encoder (version 0.21 says so), so it writes the picture as H.264 at a high quality and ffmpeg makes it H.265 after it, which takes longer (the sound is copied as it is). <em>Audio file</em> is <strong>MP3</strong> at first, or <strong>WAV</strong>: the kind that <em>Save the audio for YouTube...</em> offers first, and the kind the voice's own files are kept as (the replicas and the voice track: an MP3 takes a fourth of the room of a WAV, and costs a few seconds of ffmpeg's work for a hundred phrases; a file of the other kind that is there already is used as it is, so changing this says nothing again). <em>Keep the original sound as a second audio track</em> (not ticked at first) puts the original sound (the sound of the video, or the sound picked in <em>Audio</em>),
+untouched, into the finished video as a <strong>second audio track</strong> after the new voice: a player plays the voice unless it is told otherwise, and in VLC, Media Player or MPC-HC you switch to the original in the
+audio track menu; the two tracks are named by their language (<code>English</code>, <code>Original (Ukrainian)</code>). A website or a phone may play only the first track, and YouTube takes other languages as audio
+files that are added to the video in YouTube Studio, not as a track inside it (an upload with two tracks was not tried). FilmCraft writes one sound track, so the program adds the second to the video it wrote, with ffmpeg
+(the picture and the voice are copied, not encoded again); the FilmCraft project file does not have it. <em>Export subtitles (.srt)...</em> saves a copy of the subtitles that <em>Generate Voice</em> made (timed by the voice) where you say, named after the video with the
+language of the voice in the name (<code>Birthday.en.srt</code>, <code>Birthday.uk.srt</code>), ready to give to a player or to YouTube. The subtitles that are written beside the finished video have the
+language in their name too (<code>Birthday (voice).en.srt</code>).</p>
+<p><strong>FilmCraft.</strong> The name <em>FilmCraft:</em> is a <strong>link</strong> to the page of the free open source video editor on GitHub, where it is downloaded from; beside it is where the program was found
+(<em>Find...</em> if it is somewhere else). <em>Make the video</em> hands the video, the voice track and the subtitles to FilmCraft through its MCP server (no window opens):
+the voice is put on a track of its own, the sound of the video is treated as set above, the subtitles go on as captions, and the video is written with the loudness made even, as H.265 or H.264 (see <em>Set the sound and the subtitles</em> above).
+<em>Save the FilmCraft project file</em> puts the same project, without making the video, into a <strong>FilmCraft project file</strong> (<code>name (voice).en.fcproj</code> in the work folder) that you open in
+FilmCraft to go on there: cut, add titles, music or effects. <em>Open in FilmCraft</em>, right beside it, does that for you: Windows does not know the files of FilmCraft, so it starts the window program of
+FilmCraft (<code>filmcraft.exe</code>, beside <code>filmcraft-cli.exe</code>) with the project file as its argument. The project points at the video and the voice track in the work folder, so leave them where they are; the loudness and the drawing in of the
+subtitles are settings of FilmCraft's export. FilmCraft cannot read some old kinds of video (DivX, DV, interlaced H.264): the program converts the video to H.264 once (<code>video-h264.mp4</code> in the work
+folder) and goes on with that. The video is <code>name (voice).en.mp4</code> in the work folder, and the status line says where.
+<em>Save the audio for YouTube...</em>, beside <em>Make the video</em> (it is on once the video is made), saves the sound of the finished video (the new voice, with the original sound under it as set above) as a sound file
+of the same length: <code>.mp3</code> is much smaller, <code>.wav</code> keeps everything, <code>.flac</code> keeps everything in half the size (the kind of the <em>Audio file</em> box is offered first); it is named after the video with the language of the voice
+(<code>Birthday.en.mp3</code>). YouTube Studio takes such a file as the audio of another language of a video (<em>multi-language audio</em>: it asks for sound only, about as long as the video, and not every channel
+has it yet); a file from here was not uploaded to YouTube to try it.</p>
 <div class="tip"><p><strong>Do everything</strong> does the steps that are not done yet, one after the other, and stops at the first that does not go; <strong>Stop</strong> ends what is running. A voice or a
 translation you did not like: change the line or the voice and press <em>Generate Voice</em> again, only what changed is said again.</p></div>
 
 <p>The values of the window are <strong>remembered</strong> for the next video.</p>
 
-<p><strong>If something is not right.</strong> <em>The words are wrong:</em> pick the language instead of <em>Detect it</em>, put the names in <em>Names and terms</em>, or correct the text by hand; the model makes
-many mistakes with children and with noise. <em>Two people are one speaker, or one is two:</em> set <em>Speakers</em>; people who talk at the same time are not told apart. <em>The AI changes nothing or too little:</em> it only takes a word that is a little different from the one it replaces; put the names it should know in <em>Names and terms</em>, or pick a service instead of the
-model on this computer (the model is small, and does best with English and Russian). <em>The preview is black or says there is no player:</em> the engine that plays videos (VLC) is downloaded the first time
-it is wanted; say yes when asked. <em>No voice for this language:</em>
-pick another engine; Piper has Ukrainian, Russian and English. <em>Translate says that a service declined lines:</em> see which in the status line; write them by hand, or pick another service and translate again. <em>Translate says it needs a service:</em> press <em>AI services...</em> and give a key. <em>FilmCraft is not installed:</em> download it from the page the <em>FilmCraft:</em> link opens
-(or press <em>Find...</em> if it is somewhere else). <em>A message that ffmpeg was not found:</em> reinstall PhotoLiker (its <code>ffmpeg</code> folder is missing).</p>
+<p><strong>If something is not right.</strong></p>
+<ul>
+  <li><strong>The video has no sound:</strong> <em>Hear it</em> starts an empty script; add the lines yourself, or import subtitles (.srt or .vtt).</li>
+  <li><strong>A time is not taken:</strong> write it like 1:05.250 or 65.25, and the end after the start.</li>
+  <li><strong>The words are wrong:</strong> pick the language instead of <em>Detect it</em>, put the names in <em>Names and terms</em>, or correct the text by hand; the model makes many mistakes with children and with noise.</li>
+  <li><strong>Two people are one speaker, or one is two:</strong> set <em>Speakers</em>; people who talk at the same time are not told apart.</li>
+  <li><strong>The AI changes nothing or too little:</strong> it only takes a word that is a little different from the one it replaces; put the names it should know in <em>Names and terms</em>, or pick a service instead of the model on this computer (the model is small, and does best with English and Russian).</li>
+  <li><strong>The preview is black or says there is no player:</strong> the engine that plays videos (VLC) is downloaded the first time it is wanted; say yes when asked.</li>
+  <li><strong>No voice for this language:</strong> pick another engine; Piper has Ukrainian, Russian and English, Kokoro has English, French, Spanish and Italian but not Ukrainian or Russian.</li>
+  <li><strong>Translate says that a service declined lines:</strong> see which in the status line; write them by hand, or pick another service and translate again.</li>
+  <li><strong>Translate says it needs a service:</strong> press <em>AI services...</em> and give a key.</li>
+  <li><strong>FilmCraft is not installed:</strong> download it from the page the <em>FilmCraft:</em> link opens (or press <em>Find...</em> if it is somewhere else).</li>
+  <li><strong>The end of a line is orange or red:</strong> its voice does not fit its time, see <a href="#voice-fit">The voice and the time</a>.</li>
+  <li><strong>The subtitles are out of step with the video:</strong> <em>Times...</em> with <em>Move by</em> mends a delay that is the same all along, and <em>Stretch to a time</em> one that grows.</li>
+  <li><strong>From the video... is off:</strong> the video has no subtitles in it, or only ones that are pictures of the words, which cannot be read.</li>
+  <li><strong>A message that ffmpeg was not found:</strong> reinstall PhotoLiker (its <code>ffmpeg</code> folder is missing).</li>
+</ul>
 
 <!-- ─────────────────────────────────────────────────────────── -->
 <h2 id="theme">28. Dark and light theme</h2>
@@ -1515,7 +1630,7 @@ keys and mouse moves (the list in <a href="#keys">Keyboard and mouse</a>), and t
 You do not need the box for that: <kbd>F3</kbd> opens the English manual and <kbd>F2</kbd> the Ukrainian one, from the main window.</p>
 
 <figure>
-  <img src="images/16-about.png" alt="The About box with the keys and the manual buttons" width="818" height="791">
+  <img src="images/16-about.png" alt="The About box with the keys and the manual buttons" width="818" height="926">
   <figcaption>The About box.</figcaption>
 </figure>
 
@@ -1528,7 +1643,7 @@ A copy that was unpacked from the zip, or run from the source, cannot be replace
 case where <strong>Install</strong> asks first. The copy you ran it from stays where it is.</p>
 
 <figure>
-  <img src="images/27-about-update.png" alt="The About box after Check for updates found a newer version" width="818" height="900">
+  <img src="images/27-about-update.png" alt="The About box after Check for updates found a newer version" width="818" height="1005">
   <figcaption>A newer version was found.</figcaption>
 </figure>
 

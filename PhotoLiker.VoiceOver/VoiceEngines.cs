@@ -49,7 +49,7 @@ namespace PhotoLiker.VoiceOver
     /// <summary>Something that says a text with a voice and writes it as a WAV file: Piper on the processor, the voices of Windows, a speech service of the Internet. A test gives its own.</summary>
     public interface IVoiceEngine
     {
-        /// <summary>Short and stable: "piper", "windows", "openai", "gemini".</summary>
+        /// <summary>Short and stable: "piper", "kokoro", "windows", "openai", "gemini".</summary>
         string Id { get; }
 
         /// <summary>The voices that can be used now for a language (a two letter code), best first. Empty when there are none (no voice of that language is installed, no key is given).</summary>

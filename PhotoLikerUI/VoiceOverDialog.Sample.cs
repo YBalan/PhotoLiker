@@ -59,7 +59,7 @@ namespace PhotoLikerUI
                     return;
                 }
 
-                if (engine.Id == PiperEngine.EngineId && _env.EnsurePiper is { } ensure && !await ensure([voice]))
+                if (DownloadsItsVoices(engine.Id) && _env.EnsureVoices is { } ensure && !await ensure([voice]))
                     throw new StepStop(VoiceOverStrings.StatusModelDeclined);
 
                 SetStatus(string.Format(VoiceOverStrings.StatusSamplingFormat, title));

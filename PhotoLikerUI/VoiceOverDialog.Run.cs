@@ -15,6 +15,7 @@ namespace PhotoLikerUI
         private CancellationTokenSource? _running;
         private string? _video;
         private double _videoSeconds;
+        private bool _videoHasNoSound;
         private VoiceOverWork? _work;
         private Script? _script;
         private IReadOnlyList<Correction> _proposals = [];
@@ -134,7 +135,7 @@ namespace PhotoLikerUI
             AudioBrowseButton.Click += (_, _) => BrowseAudio();
             AudioClearButton.Click += (_, _) => ClearAudio();
             OpenProjectButton.Click += (_, _) => OpenProject();
-            ListenButton.Click += async (_, _) => await ListenAsync();
+            ListenButton.Click += async (_, _) => await ListenClickedAsync();
             AddPeopleButton.Click += (_, _) => AddPeople();
             ApplyCorrectionsButton.Click += (_, _) => ApplyCorrections();
             AiServicesButton.Click += async (_, _) => await OpenAiServicesAsync();
@@ -153,6 +154,8 @@ namespace PhotoLikerUI
             FilmCraftLink.LinkClicked += (_, _) => OpenShell(FilmCraftLocator.RepositoryPage);
             EngineCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
             VoiceLanguageCombo.SelectedIndexChanged += async (_, _) => await OnVoiceLanguageChangedAsync();
+            SpeedNumeric.ValueChanged += (_, _) => ScheduleVoiceFit(); // a faster or slower voice is a shorter or longer one
+            JoinLinesCheck.CheckedChanged += (_, _) => ScheduleVoiceFit(); // lines said together are other files
             OriginalCombo.SelectedIndexChanged += (_, _) => OriginalDbNumeric.Enabled = Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             NamesGrid.CellEndEdit += (_, _) => OnNamesChanged();
             NamesGrid.CellContentClick += (_, e) => OnNamesClicked(e.RowIndex, e.ColumnIndex);
@@ -162,6 +165,7 @@ namespace PhotoLikerUI
             AiLineButton.Click += async (_, _) => await FixPickedAsync();
             AiAllButton.Click += async (_, _) => await FixAllAsync();
             AiNotesBox.Leave += (_, _) => KeepAiNotes();
+            WireLineEvents();
             WirePlay();
         }
 
@@ -214,18 +218,17 @@ namespace PhotoLikerUI
             DoAllButton.Enabled = idle && haveVideo;
             StopButton.Enabled = !idle;
             ScriptGrid.ReadOnly = !idle;
-            foreach (var sample in SpeakersPanel.Controls.OfType<Button>())
+            foreach (var sample in SpeakersPanel.Controls.OfType<Button>().Where(b => b.Name.StartsWith("SpeakerSample", StringComparison.Ordinal)))
                 sample.Enabled = idle && _voices.Count > 0;
 
-            // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the time, the speaker and the button are not texts to edit
-            if (idle)
-            {
-                foreach (var name in new[] { "Play", "Time", "Speaker" })
-                {
-                    if (ScriptGrid.Columns[name] is { } column)
-                        column.ReadOnly = true;
-                }
-            }
+            UpdateLineButtons(idle, haveVideo, haveScript);
+
+            // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the button is not a text to edit (the times are written, the speaker is picked)
+            if (idle && ScriptGrid.Columns["Play"] is { } play)
+                play.ReadOnly = true;
+
+            Timeline.Enabled = idle;
+            RefreshTimeline();
         }
 
         // ── The video and the folder ────────────────────────────────────────
@@ -243,6 +246,7 @@ namespace PhotoLikerUI
             VideoBox.Text = string.Empty;
             AudioBox.Text = string.Empty;
             ShowAiNotes(null);
+            _embedded = [];
             _infoLabel.Text = VoiceOverStrings.NoVideo;
             ShowScript(null);
         }
@@ -290,11 +294,14 @@ namespace PhotoLikerUI
             FolderBox.Text = VoiceOverWork.DefaultFolder(path);
             _work = null;
             _videoSeconds = 0;
+            _videoHasNoSound = false;
+            _embedded = [];
             _infoLabel.Text = VoiceOverStrings.InfoUnknown;
             try
             {
                 var info = await VideoProbe.ReadAsync(path, _lifetime.Token);
                 _videoSeconds = info.DurationSeconds;
+                _videoHasNoSound = string.IsNullOrWhiteSpace(info.Audio);
                 _infoLabel.Text = info.DurationSeconds > 0 ? string.Format(VoiceOverStrings.InfoFormat, Transcript.Format(info.DurationSeconds)) : VoiceOverStrings.InfoUnknown;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -306,12 +313,20 @@ namespace PhotoLikerUI
             if (IsDisposed)
                 return;
 
+            await ReadEmbeddedSubtitlesAsync(path);
+            if (IsDisposed)
+                return;
+
+            _scriptEmpty.Text = _videoHasNoSound ? VoiceOverStrings.ScriptEmptyNoSound : VoiceOverStrings.ScriptEmpty;
             LoadWorkOfFolder();
             await ResetPreviewAsync();
 
             // A script that was made before has lines that can be played with the voice that was chosen for them: the voices of the engine are listed for it
             if (_script is { Lines.Count: > 0 } && !IsDisposed)
+            {
                 await RefreshVoicesAsync();
+                await RefreshVoiceFitAsync(); // a video that was voiced before shows at once how its voice fits
+            }
 
             if (IsDisposed)
                 return;
@@ -460,23 +475,27 @@ namespace PhotoLikerUI
 
         // ── The script ──────────────────────────────────────────────────────
 
-        private static string TimeOf(ScriptLine line) => Transcript.Format(line.Start);
-
-        private void ShowScript(Script? script)
+        /// <param name="script">The script to show (null for none).</param>
+        /// <param name="keepUndo">Whether what can be taken back stays: it does when the lines are the same script after a change that can be taken back, not when they are another script.</param>
+        private void ShowScript(Script? script, bool keepUndo = false)
         {
             StopSound();
+            if (!ReferenceEquals(_script, script))
+                _voiceLengths.Clear(); // how long the voices of the lines are was measured for the lines that were
             _script = script;
             // To say shows what the voice says in the language that is picked: the translation into it that was made before, not one into another language the video was given a voice in last time
             script?.UseSpokenLanguage(VoiceCode());
-            _undo.Clear(); // what is taken back is of the lines that were
+            if (!keepUndo)
+                _undo.Clear(); // what is taken back is of the lines that were
             _fillingGrid = true;
             try
             {
                 ScriptGrid.Rows.Clear();
+                RefreshSpeakerChoices();
                 if (script is not null)
                 {
                     foreach (var line in script.Lines)
-                        ScriptGrid.Rows.Add(PlayGlyph, TimeOf(line), script.LabelOf(line.Speaker), line.Text, line.Spoken);
+                        ScriptGrid.Rows.Add(RowOf(script, line));
                 }
             }
             finally
@@ -500,18 +519,8 @@ namespace PhotoLikerUI
             RebuildSpeakers();
             RecomputeProposals();
             UpdatePreviewMarks();
+            MarkTimes();
             UpdateEnabled();
-        }
-
-        private void RefreshSpeakerColumn()
-        {
-            if (_script is null)
-                return;
-
-            _fillingGrid = true;
-            for (var i = 0; i < _script.Lines.Count && i < ScriptGrid.Rows.Count; i++)
-                ScriptGrid.Rows[i].Cells["Speaker"].Value = _script.LabelOf(_script.Lines[i].Speaker);
-            _fillingGrid = false;
         }
 
         private void RefreshTextColumns()
@@ -529,7 +538,8 @@ namespace PhotoLikerUI
             _fillingGrid = false;
         }
 
-        private void OnCellEdited(int row, int column)
+        /// <param name="now">True when the lines are being worked on and the text typed in the cell is taken in (see <c>CommitTyping</c>), false when the grid says that a cell was let go of.</param>
+        private void OnCellEdited(int row, int column, bool now = false)
         {
             if (_fillingGrid || _script is null || row < 0 || row >= _script.Lines.Count)
                 return;
@@ -544,6 +554,9 @@ namespace PhotoLikerUI
                 case "Spoken":
                     _script.Lines[row].Spoken = value;
                     break;
+                case "Start" or "End":
+                    EditTime(row, ScriptGrid.Columns[column].Name == "Start", value, now);
+                    return; // it saves what it changed
                 default:
                     return;
             }
@@ -584,7 +597,7 @@ namespace PhotoLikerUI
                 {
                     SpeakersPanel.RowCount = 1;
                     SpeakersPanel.Controls.Add(new Label { Text = VoiceOverStrings.NoSpeakersYet, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 0) }, 0, 0);
-                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 4);
+                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 5);
                     return;
                 }
 
@@ -602,7 +615,7 @@ namespace PhotoLikerUI
                         if (_fillingSpeakers)
                             return;
                         captured.Name = name.Text;
-                        RefreshSpeakerColumn();
+                        RefreshSpeakerChoices();
                         SaveScript();
                     };
                     _toolTip.SetToolTip(name, VoiceOverStrings.HintSpeakerName);
@@ -619,6 +632,7 @@ namespace PhotoLikerUI
                         captured.Voice = Pick(voice, "");
                         SaveScript();
                         UpdateEnabled(); // the voice track and the project are named after the voices: the buttons are for the ones of this voice
+                        ScheduleVoiceFit(); // another voice is another length
                     };
                     _toolTip.SetToolTip(voice, VoiceOverStrings.HintSpeakerVoice);
 
@@ -643,6 +657,24 @@ namespace PhotoLikerUI
                     SpeakersPanel.Controls.Add(name, 1, row);
                     SpeakersPanel.Controls.Add(voice, 2, row);
                     SpeakersPanel.Controls.Add(sample, 3, row);
+
+                    // The button that takes the speaker away: for one that says nothing (a line that is said by them keeps them), and not the only one
+                    var remove = new Button
+                    {
+                        Text = ((char)0x00D7).ToString(),
+                        Name = $"SpeakerRemove{speaker.Number}",
+                        Dock = DockStyle.Fill,
+                        Margin = new Padding(4, 2, 0, 2),
+                        Enabled = !IsRunning && _script.Speakers.Count > 1 && !_script.Lines.Any(l => l.Speaker == speaker.Number),
+                        FlatStyle = _dark ? FlatStyle.Flat : FlatStyle.Standard,
+                        BackColor = _dark ? ThemeManager.DarkBackAlt : SystemColors.Control,
+                        ForeColor = _dark ? ThemeManager.DarkFore : SystemColors.ControlText,
+                    };
+                    if (_dark)
+                        remove.FlatAppearance.BorderColor = ThemeManager.DarkBorder;
+                    remove.Click += (_, _) => RemoveSpeaker(captured.Number);
+                    _toolTip.SetToolTip(remove, VoiceOverStrings.HintRemoveSpeaker);
+                    SpeakersPanel.Controls.Add(remove, 4, row);
                     row++;
                 }
             }
@@ -672,6 +704,9 @@ namespace PhotoLikerUI
         /// <summary>The language of the subtitles: the one the voice speaks (never empty: English when nothing is known).</summary>
         internal string SubtitleLanguage() => VoiceCode() is { Length: > 0 } code ? code : "en";
 
+        /// <summary>Whether the voices of an engine are files that are downloaded the first time they are used (Piper and Kokoro).</summary>
+        private static bool DownloadsItsVoices(string engineId) => engineId is PiperEngine.EngineId or KokoroEngine.EngineId;
+
         /// <summary>The engine of an id; null when it can not be had (no key for it).</summary>
         private IVoiceEngine? GetEngine(string id)
         {
@@ -681,6 +716,7 @@ namespace PhotoLikerUI
             return id switch
             {
                 PiperEngine.EngineId => new PiperEngine(_env.ModelsFolder),
+                KokoroEngine.EngineId => new KokoroEngine(_env.ModelsFolder),
                 WindowsVoiceEngine.EngineId => new WindowsVoiceEngine(),
                 "openai" => _env.Ai.Get(AiVendor.OpenAI) is { } account ? new CloudSpeechEngine(SpeechService.OpenAi, account.ApiKey, _openAiModel, CloudClient) : null,
                 "gemini" => _env.Ai.Get(AiVendor.Gemini) is { } account ? new CloudSpeechEngine(SpeechService.Gemini, account.ApiKey, _geminiModel, CloudClient) : null,
@@ -719,6 +755,9 @@ namespace PhotoLikerUI
             // Another language is another set of files (the voice, the subtitles, the video): what can be done with them is what the folder has for it
             if (!IsDisposed)
                 UpdateEnabled();
+
+            // ... and how long its voice is: one language is longer than another, and the strip shows by how much
+            await RefreshVoiceFitAsync();
         }
 
         /// <summary>Lists the voices of the engine that is picked for the language of the voice, and gives each speaker's box the list.</summary>
@@ -1154,7 +1193,12 @@ namespace PhotoLikerUI
 
         private VoiceOverWork RequireWork() => EnsureWork() ?? throw new StepStop(VoiceOverStrings.StatusPickVideo);
 
-        private Script RequireScript() => _script is { Lines.Count: > 0 } script ? script : throw new StepStop(VoiceOverStrings.StatusNoScript);
+        private Script RequireScript()
+        {
+            var script = _script is { Lines.Count: > 0 } found ? found : throw new StepStop(VoiceOverStrings.StatusNoScript);
+            EnsureScriptLanguage(script); // a script that was written has none until its words are looked at
+            return script;
+        }
 
         private IProgress<double> Fraction(string statusFormat) => new Progress<double>(fraction =>
         {
@@ -1199,7 +1243,17 @@ namespace PhotoLikerUI
             token.ThrowIfCancellationRequested();
 
             SetStatus(VoiceOverStrings.StatusSound);
-            await work.ExtractSoundAsync(settings.NormalizeSound, token);
+            try
+            {
+                await work.ExtractSoundAsync(settings.NormalizeSound, token);
+            }
+            catch (VoiceOverException ex) when (ex.Reason == VoiceOverFailure.NoSound)
+            {
+                // There is nothing to hear: the person writes the lines (or takes them from subtitles). The script they start is there to write in, and one they have is left as it is
+                if (_script is null)
+                    ShowScript(ScriptEditor.NewByHand(LanguageHint()));
+                throw new StepStop(VoiceOverStrings.StatusNoSoundWrite);
+            }
 
             var glossary = Glossary.Parse(settings.Glossary);
             Transcript transcript;
@@ -1309,7 +1363,7 @@ namespace PhotoLikerUI
 
             var chosen = VoiceOverWork.ChooseVoices(script, _voices);
             work.VoiceLabel = VoiceOverWork.LabelOf(script, chosen); // the voices were listed again just now: the track is named after the ones that say the lines
-            if (id == PiperEngine.EngineId && _env.EnsurePiper is { } ensure && !await ensure([.. chosen.Values.DistinctBy(v => v.Key)]))
+            if (DownloadsItsVoices(id) && _env.EnsureVoices is { } ensure && !await ensure([.. chosen.Values.DistinctBy(v => v.Key)]))
                 throw new StepStop(VoiceOverStrings.StatusModelDeclined);
             token.ThrowIfCancellationRequested();
 
@@ -1329,6 +1383,7 @@ namespace PhotoLikerUI
             SetStatus(VoiceOverStrings.StatusTrack);
             var seconds = Math.Max(_videoSeconds, File.Exists(work.AudioPath) ? WavFile.Read(work.AudioPath).Seconds : 0);
             var placed = await work.BuildTrackAsync(script, phrases, seconds, new VoiceTrackOptions(), null, token);
+            await MeasureVoiceAsync(); // the lines whose voice does not fit their time are marked
             // A track that another program had open (a player) could not be written over: it has a name of its own, and the person is told which
             SetStatus(Path.GetFileName(work.VoicePath) is var trackName && !string.Equals(trackName, Path.GetFileName(work.CanonicalVoicePath), StringComparison.OrdinalIgnoreCase)
                 ? string.Format(VoiceOverStrings.StatusVoicedOtherNameFormat, placed.Count, trackName)

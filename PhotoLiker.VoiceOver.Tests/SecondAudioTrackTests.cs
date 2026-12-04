@@ -171,6 +171,25 @@ public class SecondAudioTrackTests
     }
 
     [Fact]
+    public async Task A_video_with_no_sound_has_no_original_to_keep_and_that_is_not_a_failure()
+    {
+        if (RealFfmpeg.Path is null)
+            return;
+
+        using var folder = new TempFolder();
+        var video = RealFfmpeg.MakeVideo(folder.Path, "silent.mp4", 3, null, "libx264")!;
+        var finished = RealFfmpeg.MakeVideo(folder.Path, "finished.mp4", 3, Tone(folder, "voice.wav", 300, 3), "libx264")!;
+        var work = new VoiceOverWork(folder.File("work"), video, RealFfmpeg.Path) { Language = "en" };
+        Directory.CreateDirectory(work.Folder);
+        File.Copy(Tone(folder, "voice-of-work.wav", 300, 3), work.VoicePath);
+
+        // The second track is asked for, and there is nothing to put in it: the video is made with the voice alone
+        await work.MakeVideoAsync(Maker(finished), new VoiceOverSettings { VideoCodec = FinalVideoCodec.H264, Original = OriginalSound.Mute, KeepOriginalTrack = true }, "en", false, null, null, CancellationToken.None, "uk");
+
+        Assert.Single(AudioLines(work.OutputPath));
+    }
+
+    [Fact]
     public async Task The_sound_recorded_separately_is_the_original_when_there_is_one()
     {
         if (RealFfmpeg.Path is null)

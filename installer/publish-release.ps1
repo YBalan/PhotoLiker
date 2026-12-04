@@ -24,7 +24,8 @@ Do not ask anything (for a script), which includes the commit of the renamed hea
 Run every check and say what would happen; change nothing, commit nothing, tag nothing, push nothing.
 
 .PARAMETER Watch
-After the push, follow the workflow run until it ends (needs the GitHub CLI, gh, signed in).
+After the push, follow the workflow run until it ends (needs the GitHub CLI, gh, signed in), with watch-release.ps1: whether it succeeded is what GitHub says about
+the run, not the exit code of the watching, so a dropped connection is not reported as a failed release. The same script follows a run that is going already.
 #>
 [CmdletBinding()]
 param(
@@ -44,7 +45,7 @@ function Invoke-Git {
     $output
 }
 
-$Version = $Version.Trim().TrimStart('v', 'V')
+$Version =$Version.Trim().TrimStart('v', 'V')
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     throw "'$Version' is not a version. Use <major>.<minor>.<patch>, for example 2.1.0."
 }
@@ -175,16 +176,6 @@ Write-Host "  Progress: $repo/actions/workflows/release.yml"
 Write-Host "  Release : $repo/releases/tag/$tag"
 
 if ($Watch) {
-    $runId = $null
-    for ($i = 0; $i -lt 30 -and -not $runId; $i++) {
-        Start-Sleep -Seconds 2
-        $runId = gh run list --workflow release.yml --branch $tag --limit 1 --json databaseId --jq '.[0].databaseId' 2>$null
-    }
-    if (-not $runId) {
-        Write-Host 'The run did not show up yet; follow it on the page above.'
-        return
-    }
-    gh run watch $runId --exit-status
-    if ($LASTEXITCODE -ne 0) { throw "The release run failed. See $repo/actions/runs/$runId" }
-    Write-Host "Published: $repo/releases/tag/$tag"
+    # watch-release.ps1 finds the run of the tag (it may take a minute to show up) and follows it; it throws unless the release was published
+    & (Join-Path $PSScriptRoot 'watch-release.ps1') -Version $Version
 }

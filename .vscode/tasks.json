@@ -78,6 +78,19 @@
       "problemMatcher": []
     },
     {
+      "label": "watch-release",
+      "detail": "Follow the latest release run on GitHub until it ends: published or not (for a run that is going already)",
+      "command": "pwsh",
+      "type": "process",
+      "args": [
+        "-NoProfile",
+        "-File",
+        "${workspaceFolder}/installer/watch-release.ps1"
+      ],
+      "presentation": { "reveal": "always", "focus": true, "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
       "label": "remove-tag",
       "detail": "Delete a tag here and on GitHub (lists the tags and asks which; refuses if GitHub has a release for it or a release run is going)",
       "command": "pwsh",

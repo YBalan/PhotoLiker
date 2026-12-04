@@ -20,8 +20,14 @@ namespace PhotoLikerUI
         private bool _fillingAi;
         private ITextCorrector? _corrector;
 
-        // What each correction changed, newest on top: the line and its text before
-        private readonly Stack<IReadOnlyList<(int Row, string Text)>> _undo = new();
+        // What each step back does, newest on top
+        private readonly Stack<UndoStep> _undo = new();
+
+        /// <summary>
+        /// One step back: the texts that a correction changed (the line and its text before), or the whole script as it was before the lines were added, cut, joined, taken away, moved in time or replaced (as text,
+        /// <see cref="Script.ToJson"/>).
+        /// </summary>
+        private sealed record UndoStep(IReadOnlyList<(int Row, string Text)>? Texts = null, string? Script = null);
 
         /// <summary>Whether the corrector (the language model, more than a gigabyte of memory) is held: only while it works (for the tests).</summary>
         internal bool HasCorrector => _corrector is not null;
@@ -321,17 +327,23 @@ namespace PhotoLikerUI
             }
 
             if (changed.Count > 0)
-                _undo.Push(changed);
+                _undo.Push(new UndoStep(changed));
             return changed.Count;
         }
 
-        /// <summary>Takes the last correction back (the AI's, or the names and terms'). Does nothing while a step works.</summary>
+        /// <summary>Takes the last change back: a correction (the AI's, or the names and terms'), or what was done to the lines (see <see cref="UndoStep"/>). Does nothing while a step works.</summary>
         internal bool UndoCorrection()
         {
-            if (_script is null || IsRunning || !_undo.TryPop(out var changes))
+            if (_script is null || IsRunning || !_undo.TryPop(out var step))
                 return false;
 
-            foreach (var (row, text) in changes)
+            if (step.Script is { } before)
+            {
+                RestoreScript(before);
+                return true;
+            }
+
+            foreach (var (row, text) in step.Texts ?? [])
             {
                 if (row < _script.Lines.Count)
                     _script.Lines[row].Text = text;
@@ -353,13 +365,6 @@ namespace PhotoLikerUI
             return control;
         }
 
-        // Ctrl+Z in the script (not while a word is being typed, which has its own undo)
-        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
-        {
-            if (keyData == (Keys.Control | Keys.Z) && FocusedControl() == ScriptGrid && !ScriptGrid.IsCurrentCellInEditMode && UndoCorrection())
-                return true;
-
-            return base.ProcessCmdKey(ref msg, keyData);
-        }
+        // The keys of the script are in VoiceOverDialog.Lines.cs (ProcessCmdKey)
     }
 }

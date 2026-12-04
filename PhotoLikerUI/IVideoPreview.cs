@@ -14,6 +14,9 @@ namespace PhotoLikerUI
 
         bool IsPlaying { get; }
 
+        /// <summary>Where the video is now (milliseconds): the place a time is taken from when a line is marked while the video plays.</summary>
+        long TimeMs { get; }
+
         /// <summary>The video is at this place (milliseconds); raised a few times a second while it plays or is paused.</summary>
         event Action<long>? TimeChanged;
 

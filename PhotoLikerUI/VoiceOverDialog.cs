@@ -94,6 +94,9 @@ namespace PhotoLikerUI
 
         private bool _loading = true;
 
+        /// <summary>The part of the screen the window may use when it is made: the working area of the screen the mouse is on. A test of the 1024 x 768 screen of the GitHub runner gives its own, so that the window is made as it is there.</summary>
+        internal static Func<Rectangle> WorkingAreaOfScreen { get; set; } = () => Screen.FromPoint(MousePosition).WorkingArea;
+
         /// <param name="videoPath">The video to give a voice; null opens the window empty and asks for one.</param>
         /// <param name="settingsFile">Where the values of the window are kept between two uses.</param>
         /// <param name="environment">What the window needs from the program around it: the models and where they come from, the keys of the AI services, FilmCraft.</param>
@@ -112,7 +115,7 @@ namespace PhotoLikerUI
             MinimizeBox = false;
 
             // Big enough for the steps, the script and the preview, but never bigger than the screen it opens on (a laptop has 768 lines)
-            var screen = Screen.FromPoint(MousePosition).WorkingArea;
+            var screen = WorkingAreaOfScreen();
             MinimumSize = new Size(Math.Min(1240, screen.Width - 40), Math.Min(700, screen.Height - 60));
             ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(990, screen.Height - 100));
 
@@ -141,7 +144,15 @@ namespace PhotoLikerUI
 
             Shown += async (_, _) =>
             {
-                ArrangeSplitters();
+                try
+                {
+                    ArrangeSplitters();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+                {
+                    // A window too small for its splitters leaves them where they are: the window still opens the video (it did not, once, on a screen of 768 lines)
+                }
+
                 await OpenAsync();
             };
             FormClosing += (_, e) => OnClosing(e);
@@ -154,6 +165,8 @@ namespace PhotoLikerUI
                 _soundTimer.Dispose();
                 AiLineButton.Image?.Dispose();
                 TranslateLineButton.Image?.Dispose();
+                foreach (var button in _iconButtons)
+                    button.Image?.Dispose();
             };
         }
 
@@ -178,6 +191,27 @@ namespace PhotoLikerUI
             button.AutoSize = true;
             button.MinimumSize = new Size(minimumWidth, 26);
             button.Margin = new Padding(0, 1, 6, 1);
+            return button;
+        }
+
+        private readonly List<Button> _iconButtons = [];
+
+        /// <summary>
+        /// A button that shows a picture and no words, so that a row of many is small: its name is the first line of its tip, and what a screen reader says. <paramref name="gapAfter"/> is the room to leave after it,
+        /// to tell one kind of tool from the next.
+        /// </summary>
+        private Button MakeIconButton(Button button, Func<Bitmap> picture, string name, string hint, int gapAfter = 0)
+        {
+            button.Text = string.Empty;
+            button.AccessibleName = name;
+            button.Image = AppIcons.Sized(LogicalToDeviceUnits(16), picture);
+            button.ImageAlign = ContentAlignment.MiddleCenter;
+            button.AutoSize = false;
+            button.MinimumSize = Size.Empty;
+            button.Size = new Size(LogicalToDeviceUnits(32), LogicalToDeviceUnits(28));
+            button.Margin = new Padding(0, 1, LogicalToDeviceUnits(4 + gapAfter), 1);
+            _toolTip.SetToolTip(button, name + Environment.NewLine + hint);
+            _iconButtons.Add(button);
             return button;
         }
 
@@ -246,6 +280,9 @@ namespace PhotoLikerUI
         internal const int DefaultPreviewHeight = 262;
         internal const int DefaultSpeakersHeight = 150;
 
+        /// <summary>The height the script column needs: the title, the notes, the row of tools and the timeline, and the smallest sizes of the script and of the speakers under them (120 + 70 and a bar). A lower window scrolls it.</summary>
+        internal const int MinimumScriptColumnHeight = 520;
+
         private int _stepsWidth, _sideWidth, _previewHeight, _speakersHeight; // pixels; 0 is the usual size
         private bool _arranging, _arranged;
 
@@ -258,7 +295,7 @@ namespace PhotoLikerUI
 
             ScriptSplit.Dock = DockStyle.Fill;
             ScriptSplit.FixedPanel = FixedPanel.Panel2;
-            ScriptSplit.Panel1.Controls.Add(BuildScript());
+            ScriptSplit.Panel1.Controls.Add(Scrolling(BuildScript(), MinimumScriptColumnHeight));
             ScriptSplit.Panel2.Controls.Add(BuildSide());
             StepsSplit.Panel2.Controls.Add(ScriptSplit);
 
@@ -281,27 +318,23 @@ namespace PhotoLikerUI
             _arranging = true;
             try
             {
-                StepsSplit.Panel1MinSize = 280;
-                StepsSplit.Panel2MinSize = 520; // what the script and the side need: the smallest sizes of the two panels of the next splitter and its bar
+                SetMinimums(StepsSplit, 280, 520); // 520: what the script and the side need, the smallest sizes of the two panels of the next splitter and its bar
                 Place(StepsSplit, _stepsWidth > 0 ? _stepsWidth : DefaultStepsWidth);
 
                 // The inner splitter lives in the panel that the first one has just made: its size is known once that has been laid out
                 StepsSplit.Panel2.PerformLayout();
                 ScriptSplit.PerformLayout();
-                ScriptSplit.Panel1MinSize = 300;
-                ScriptSplit.Panel2MinSize = 200;
+                SetMinimums(ScriptSplit, 300, 200);
                 Place(ScriptSplit, ScriptSplit.Width - ScriptSplit.SplitterWidth - (_sideWidth > 0 ? _sideWidth : DefaultSideWidth));
 
-                PreviewSplit.Panel1MinSize = 140;
-                PreviewSplit.Panel2MinSize = 90;
                 PreviewSplit.PerformLayout();
+                SetMinimums(PreviewSplit, 140, 90);
                 Place(PreviewSplit, _previewHeight > 0 ? _previewHeight : DefaultPreviewHeight);
 
                 // The speakers are the lower part of the script's column: the splitter is placed from the bottom
                 ScriptSplit.Panel1.PerformLayout();
-                SpeakersSplit.Panel1MinSize = 120;
-                SpeakersSplit.Panel2MinSize = 70;
                 SpeakersSplit.PerformLayout();
+                SetMinimums(SpeakersSplit, 120, 70);
                 Place(SpeakersSplit, SpeakersSplit.Height - SpeakersSplit.SplitterWidth - (_speakersHeight > 0 ? _speakersHeight : DefaultSpeakersHeight));
             }
             finally
@@ -309,6 +342,23 @@ namespace PhotoLikerUI
                 _arranging = false;
                 _arranged = true;
             }
+        }
+
+        // The smallest sizes of the two panels of a splitter, as far as its container has room for both: a container that is too small for them (a low window) is given what it can hold, so that arranging the
+        // splitters never fails for the size of a window. Both are lowered first (lowering never asks the splitter to move), then raised one after the other, each to what fits.
+        private static void SetMinimums(SplitContainer split, int first, int second)
+        {
+            var room = (split.Orientation == Orientation.Vertical ? split.Width : split.Height) - split.SplitterWidth;
+            if (room < first + second)
+            {
+                first = Math.Max(0, room * first / (first + second));
+                second = Math.Max(0, room - first);
+            }
+
+            split.Panel1MinSize = 0;
+            split.Panel2MinSize = 0;
+            split.Panel1MinSize = first;
+            split.Panel2MinSize = second;
         }
 
         // A place for a splitter, inside what its panels' smallest sizes allow (a window that is small gives less than was asked for)
@@ -355,6 +405,16 @@ namespace PhotoLikerUI
             column.RowCount = column.RowStyles.Count;
             steps.Controls.Add(column);
             return steps;
+        }
+
+        // A column that is never lower than <minimumHeight> and scrolls when its window is lower (a laptop screen has 768 lines): squeezed below that, the script and the speakers would have no room at all
+        private Panel Scrolling(Control column, int minimumHeight)
+        {
+            var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
+            scroller.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(minimumHeight));
+            column.Dock = DockStyle.Fill;
+            scroller.Controls.Add(column);
+            return scroller;
         }
 
         private static TableLayoutPanel Group(int rows)
@@ -602,12 +662,23 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildScript()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(4, 0, 4, 0) };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = new Padding(4, 0, 4, 0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             panel.Controls.Add(BuildScriptHeader(), 0, 0);
             panel.Controls.Add(BuildAiNotes(), 0, 1);
+            panel.Controls.Add(BuildLineTools(), 0, 2); // what is done to the lines: add, cut, join, take away, take from subtitles
+            Timeline.Dock = DockStyle.Top; // the lines in the time of the video
+            Timeline.Margin = new Padding(0, 0, 0, 4);
+            _toolTip.SetToolTip(Timeline, VoiceOverStrings.HintTimeline);
+            panel.Controls.Add(Timeline, 0, 3);
+
+            // Under the strip, when the voice is known: is it longer or shorter than the lines and the video (nothing is there, and no room is taken, until it is)
+            panel.Controls.Add(VoiceFitLabel, 0, 4);
 
             // The grid, with the words that are said while there is nothing in it laid over it
             var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -628,7 +699,7 @@ namespace PhotoLikerUI
             SpeakersSplit.FixedPanel = FixedPanel.Panel2; // a window made higher gives the room to the script
             SpeakersSplit.Panel1.Controls.Add(host);
             SpeakersSplit.Panel2.Controls.Add(BuildSpeakers());
-            panel.Controls.Add(SpeakersSplit, 0, 2);
+            panel.Controls.Add(SpeakersSplit, 0, 5);
             return panel;
         }
 
@@ -743,15 +814,27 @@ namespace PhotoLikerUI
             var group = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 4, 0, 0) };
             group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            group.Controls.Add(Heading(VoiceOverStrings.GroupSpeakers), 0, 0);
+
+            // The title of the speakers, with the button that adds one (a script that is written by hand may have more than the one it starts with)
+            var heading = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            var title = Heading(VoiceOverStrings.GroupSpeakers);
+            title.Margin = new Padding(0, 6, 12, 2);
+            MakeButton(AddSpeakerButton, VoiceOverStrings.AddSpeaker, 100);
+            AddSpeakerButton.Name = "addSpeakerButton";
+            AddSpeakerButton.Margin = new Padding(0, 2, 0, 0);
+            _toolTip.SetToolTip(AddSpeakerButton, VoiceOverStrings.HintAddSpeaker);
+            heading.Controls.AddRange([title, AddSpeakerButton]);
+            group.Controls.Add(heading, 0, 0);
 
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
             SpeakersPanel.AutoSize = true;
-            SpeakersPanel.ColumnCount = 4;
+            SpeakersPanel.ColumnCount = 6;
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36)); // the button that plays an example of the voice
+            SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 32)); // the button that takes the speaker away
+            SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // what is left over: the buttons keep their size
             SpeakersPanel.Dock = DockStyle.Top;
             scroll.Controls.Add(SpeakersPanel);
             group.Controls.Add(scroll, 0, 1);
@@ -866,6 +949,7 @@ namespace PhotoLikerUI
             EngineCombo.Items.AddRange(
             [
                 new Choice<string>(PiperEngine.EngineId, VoiceOverStrings.EnginePiper),
+                new Choice<string>(KokoroEngine.EngineId, VoiceOverStrings.EngineKokoro),
                 new Choice<string>(WindowsVoiceEngine.EngineId, VoiceOverStrings.EngineWindows),
                 new Choice<string>("openai", VoiceOverStrings.EngineOpenAi),
                 new Choice<string>("gemini", VoiceOverStrings.EngineGemini),
@@ -1028,7 +1112,7 @@ namespace PhotoLikerUI
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
             _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton })
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)
@@ -1047,6 +1131,9 @@ namespace PhotoLikerUI
             oldTranslate?.Dispose();
 
             ThemeGrid(dark);
+            Timeline.Dark = dark;
+            Timeline.Invalidate();
+            ShowVoiceFit(); // the words under the strip that are not red, amber or green are coloured like the rest
         }
 
         private void ThemeGrid(bool dark)
@@ -1100,7 +1187,7 @@ namespace PhotoLikerUI
             ScriptGrid.AllowUserToAddRows = false;
             ScriptGrid.AllowUserToDeleteRows = false;
             ScriptGrid.AllowUserToResizeRows = false;
-            ScriptGrid.MultiSelect = false;
+            ScriptGrid.MultiSelect = true; // Ctrl and Shift pick many lines: what is done to lines (take away, join, move in time, a speaker) is done to all of them
             ScriptGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             ScriptGrid.EditMode = DataGridViewEditMode.EditOnEnter;
             ScriptGrid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
@@ -1108,8 +1195,11 @@ namespace PhotoLikerUI
             ScriptGrid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
             // The first column is the button that plays the line (its text is the picture of the button: a triangle, a square while it plays)
             ScriptGrid.Columns.Add(new DataGridViewButtonColumn { Name = "Play", HeaderText = string.Empty, ReadOnly = true, Width = 34, FlatStyle = FlatStyle.Flat, Resizable = DataGridViewTriState.False, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintPlayLine });
-            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Time", HeaderText = VoiceOverStrings.ColumnTime, ReadOnly = true, Width = 92, SortMode = DataGridViewColumnSortMode.NotSortable });
-            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Speaker", HeaderText = VoiceOverStrings.ColumnSpeaker, ReadOnly = true, Width = 100, SortMode = DataGridViewColumnSortMode.NotSortable });
+            // The times are written by the person (1:05.250); a line starts and ends there in the video
+            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Start", HeaderText = VoiceOverStrings.ColumnStart, Width = 74, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintTimes });
+            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "End", HeaderText = VoiceOverStrings.ColumnEnd, Width = 74, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintTimes });
+            // The speaker of the line is picked from the list of the speakers of the script (the cell holds the number of the speaker)
+            ScriptGrid.Columns.Add(MakeSpeakerColumn());
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Text", HeaderText = VoiceOverStrings.ColumnText, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Spoken", HeaderText = VoiceOverStrings.ColumnSpoken, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
         }
@@ -1139,8 +1229,8 @@ namespace PhotoLikerUI
         /// <summary>The two models that tell the speakers apart, after asking and downloading; null when the person said no.</summary>
         public Func<Task<(string Segmentation, string Embedding)?>>? EnsureSpeakerModels { get; init; }
 
-        /// <summary>Piper and the voice files of these voices, after asking and downloading; false when the person said no.</summary>
-        public Func<IReadOnlyList<VoiceInfo>, Task<bool>>? EnsurePiper { get; init; }
+        /// <summary>The files of these voices (Piper and its voice files, or the Kokoro model, voices and phonemizer), after asking and downloading; false when the person said no.</summary>
+        public Func<IReadOnlyList<VoiceInfo>, Task<bool>>? EnsureVoices { get; init; }
 
         public Func<string, IWordRecognizer> NewRecognizer { get; init; } = path => new WhisperWordRecognizer(path);
 
