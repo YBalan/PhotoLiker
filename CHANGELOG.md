@@ -13,6 +13,11 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
+## Unreleased
+
+- Added lines you write yourself in Computer voice (add, split, join, delete, set times, import .srt or .vtt), so a video with no sound can be voiced.
+- Changed Hear it to ask before it makes a script anew over the one you have.
+
 ## 4.8.17 - 2026-12-03
 
 - Added Computer voice: hears a video (here or by OpenAI or Gemini), AI-corrects, translates and voices each line, then makes the video, subtitles or a project.

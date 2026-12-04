@@ -1408,6 +1408,16 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     <em>Corrections</em>, ticked; <em>Make the ticked corrections</em> writes them into the text. <em>Add names of people</em> adds the people you labelled in the photos of the folder.
   </li>
   <li>
+    <strong>A video with no sound, or words of your own.</strong> When the video has no sound, <em>Hear it</em> does not fail: it starts an empty script, and you write the lines. Above the script are the buttons:
+    <em>Add line</em> (<kbd>Insert</kbd>) adds an empty line after the picked one, <em>Split</em> (<kbd>Ctrl+Enter</kbd>) cuts the picked line in two where the cursor is (the time is shared by the letters of each part),
+    <em>Join</em> joins it with the next one, <em>Delete</em> (<kbd>Delete</kbd>) takes it away, and <em>Undo</em> (<kbd>Ctrl+Z</kbd>, when the cursor is not in a cell) takes back the last change of the lines, or the last
+    correction. The columns <em>Start</em> and <em>End</em> can be edited: write a time like <code>1:05.250</code>, <code>1:05</code> or <code>65.25</code>; a line that is moved goes to its place in the order. Lines
+    may overlap: the start of such a line is orange, and the voice says them one after the other. <em>Import subtitles...</em> takes the lines, with their times, from a <code>.srt</code> or <code>.vtt</code> file
+    (UTF-8, UTF-16 or an old Windows code page) instead of the lines there are; it asks first, and <em>Undo</em> brings them back. <em>Hear it</em> on a video that has a script asks first too, because it makes the
+    script anew. Then the video is voiced like any other: the voice track is as long as the video, and the second audio track (the sound of the video) is not made, as there is none. Not done yet: the speaker of a line
+    picked from a list, pasting a text and spreading it over a time, picking several lines, moving all the lines together, and reading the subtitles that are inside the video file.
+  </li>
+  <li>
     <strong>Hear a line, see it, let an AI correct it.</strong> The <strong>play button</strong> at the start of a line plays it: its new voice when the voice has said it as it is now, and the sound of the
     video where it is said when it has not, so that a word can be checked against what was really said; press it again to stop. The <strong>Preview</strong> at the right shows the video: pick a line and the video
     goes to the place where it starts (stopped on the picture the first time, and a video that is playing goes on playing from there); what is said there is written under the picture, and the slider has a tick
@@ -1474,7 +1484,7 @@ translation you did not like: change the line or the voice and press <em>Generat
 
 <p>The values of the window are <strong>remembered</strong> for the next video.</p>
 
-<p><strong>If something is not right.</strong> <em>The words are wrong:</em> pick the language instead of <em>Detect it</em>, put the names in <em>Names and terms</em>, or correct the text by hand; the model makes
+<p><strong>If something is not right.</strong> <em>The video has no sound:</em> <em>Hear it</em> starts an empty script; add the lines yourself, or import subtitles (.srt or .vtt). <em>A time is not taken:</em> write it like 1:05.250 or 65.25, and the end after the start. <em>The words are wrong:</em> pick the language instead of <em>Detect it</em>, put the names in <em>Names and terms</em>, or correct the text by hand; the model makes
 many mistakes with children and with noise. <em>Two people are one speaker, or one is two:</em> set <em>Speakers</em>; people who talk at the same time are not told apart. <em>The AI changes nothing or too little:</em> it only takes a word that is a little different from the one it replaces; put the names it should know in <em>Names and terms</em>, or pick a service instead of the
 model on this computer (the model is small, and does best with English and Russian). <em>The preview is black or says there is no player:</em> the engine that plays videos (VLC) is downloaded the first time
 it is wanted; say yes when asked. <em>No voice for this language:</em>

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -459,8 +460,10 @@ public sealed class VoiceOverDialogTests : IDisposable
 
             Assert.False(await dialog.ListenAsync());
 
-            Assert.Equal(VoiceOverStrings.FailNoSound, dialog.StatusText);
+            // There is nothing to hear: the window says what to do instead, and has a script ready to write the lines in
+            Assert.Equal(VoiceOverStrings.StatusNoSoundWrite, dialog.StatusText);
             Assert.True(dialog.ListenButton.Enabled);
+            Assert.Empty(dialog.Script!.Lines);
         });
     }
 
@@ -1632,7 +1635,7 @@ public sealed class VoiceOverDialogTests : IDisposable
     private static string Square => ((char)0x25A0).ToString();
 
     // A line is picked the way a click does: the cell of a column that is not edited becomes the current one
-    private static void Pick(VoiceOverDialog dialog, int row) => dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[row].Cells["Time"];
+    private static void Pick(VoiceOverDialog dialog, int row) => dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[row].Cells["Start"];
 
     private static void ClickPlay(VoiceOverDialog dialog, int row)
     {
@@ -1658,7 +1661,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             var column = Assert.IsType<DataGridViewButtonColumn>(dialog.ScriptGrid.Columns[0]);
             Assert.Equal("Play", column.Name);
             Assert.Equal(VoiceOverStrings.HintPlayLine, column.ToolTipText);
-            Assert.Equal("Time", dialog.ScriptGrid.Columns[1].Name);
+            Assert.Equal("Start", dialog.ScriptGrid.Columns[1].Name);
+            Assert.Equal("End", dialog.ScriptGrid.Columns[2].Name);
             Assert.Equal(2, dialog.ScriptGrid.Rows.Count);
             Assert.All(Enumerable.Range(0, 2), row => Assert.Equal(Triangle, GlyphOf(dialog, row)));
             Assert.True(column.ReadOnly); // the button is not edited as a text
@@ -2219,7 +2223,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             dialog.FixerOverride = (text, _, _) => text.Replace("Лена", "Олена").Replace("Добрий", "Добрим");
             Pick(dialog, 0);
             Assert.True(await dialog.FixPickedAsync()); // Лена -> Олена
-            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Time"];
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Speaker"]; // a cell that is not typed in (the times are, now)
             Assert.True(await dialog.FixPickedAsync()); // Добрий -> Добрим
             Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.Script!.Lines.Select(l => l.Text));
 
@@ -4450,6 +4454,698 @@ public sealed class VoiceOverDialogTests : IDisposable
             await Task.CompletedTask;
         }, seconds: 60);
     }
+    // ── The lines by hand: a video with no sound, subtitles, add / split / join / take away, the times ──
+
+    private string? SilentVideo(string name = "silent.mp4", int seconds = 3) => TestFfmpeg.Path is null ? null : TestFfmpeg.MakeMp4(_folder.Path, name, "2020-01-01T00:00:00Z", seconds: seconds, sound: false);
+
+    // Writes in a cell of the script the way a person does: the text, then the cell is let go of
+    private static void Type(VoiceOverDialog dialog, int row, string column, string text)
+    {
+        dialog.ScriptGrid.Rows[row].Cells[column].Value = text;
+        InvokeCellEnd(dialog, row, column);
+    }
+
+    private static bool PressKey(VoiceOverDialog dialog, Keys keys)
+    {
+        var method = typeof(Form).GetMethod("ProcessCmdKey", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        object?[] arguments = [new Message(), keys];
+        return (bool)method.Invoke(dialog, arguments)!;
+    }
+
+    private static string[] TextsOfGrid(VoiceOverDialog dialog) => [.. dialog.ScriptGrid.Rows.Cast<DataGridViewRow>().Select(r => (string)r.Cells["Text"].Value!)];
+
+    private static void AssertGridShowsScript(VoiceOverDialog dialog)
+    {
+        var lines = dialog.Script!.Lines;
+        Assert.Equal(lines.Count, dialog.ScriptGrid.Rows.Count);
+        for (var i = 0; i < lines.Count; i++)
+        {
+            var cells = dialog.ScriptGrid.Rows[i].Cells;
+            Assert.Equal(Transcript.Format(lines[i].Start), cells["Start"].Value);
+            Assert.Equal(Transcript.Format(lines[i].End), cells["End"].Value);
+            Assert.Equal(lines[i].Text, cells["Text"].Value);
+            Assert.Equal(lines[i].Spoken, cells["Spoken"].Value);
+            Assert.Equal(dialog.Script.LabelOf(lines[i].Speaker), cells["Speaker"].Value);
+        }
+    }
+
+    [Fact]
+    public void TheScriptHasAStartAndAnEnd_ThatAreWrittenByThePerson_AndNotTheOldTimeColumn()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Assert.Equal(["Play", "Start", "End", "Speaker", "Text", "Spoken"], dialog.ScriptGrid.Columns.Cast<DataGridViewColumn>().Select(c => c.Name));
+            Assert.False(dialog.ScriptGrid.Columns["Start"]!.ReadOnly);
+            Assert.False(dialog.ScriptGrid.Columns["End"]!.ReadOnly);
+            Assert.True(dialog.ScriptGrid.Columns["Speaker"]!.ReadOnly);
+            Assert.Equal(VoiceOverStrings.HintTimes, dialog.ScriptGrid.Columns["Start"]!.ToolTipText);
+            Assert.Equal("0:00.100", dialog.ScriptGrid.Rows[0].Cells["Start"].Value);
+            Assert.Equal("0:01.000", dialog.ScriptGrid.Rows[0].Cells["End"].Value);
+            AssertGridShowsScript(dialog);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void AVideoWithNoSound_IsGivenItsLinesByHand_AndTheyAreSavedSaidAndLaidOnATrack()
+    {
+        var video = SilentVideo();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            Assert.Contains(Ui.Controls<Label>(dialog), l => l.Visible && l.Text == VoiceOverStrings.ScriptEmptyNoSound); // the empty script says there is no sound to hear
+
+            // Hearing finds nothing to hear: it says what to do, starts a script to write in, and does not call the speech model
+            Assert.False(await dialog.ListenAsync());
+            Assert.Equal(VoiceOverStrings.StatusNoSoundWrite, dialog.StatusText);
+            Assert.Equal(0, doubles.Recognizer.Calls);
+            Assert.NotNull(dialog.Script);
+            Assert.Empty(dialog.Script.Lines);
+            Assert.Single(dialog.Script.Speakers);
+            Assert.True(dialog.AddLineButton.Enabled);
+            Assert.True(dialog.ImportSubtitlesButton.Enabled);
+            Assert.False(dialog.VoiceButton.Enabled); // nothing to say yet
+
+            // A line is added: it starts at the start of the video, two seconds long
+            dialog.AddLine();
+            Assert.Single(dialog.ScriptGrid.Rows);
+            Assert.Equal(0, dialog.PickedLine);
+            Assert.Equal("0:00.000", dialog.ScriptGrid.Rows[0].Cells["Start"].Value);
+            Assert.Equal("0:02.000", dialog.ScriptGrid.Rows[0].Cells["End"].Value);
+            Type(dialog, 0, "Text", "Hello there.");
+
+            // The next one would run past the end of the 3 second video: it is laid back over the first, which is allowed and shown
+            dialog.AddLine();
+            Assert.Equal(1, dialog.PickedLine);
+            Assert.Equal("0:01.000", dialog.ScriptGrid.Rows[1].Cells["Start"].Value);
+            Assert.Equal("0:03.000", dialog.ScriptGrid.Rows[1].Cells["End"].Value);
+            Assert.NotEqual(Color.Empty, dialog.ScriptGrid.Rows[1].Cells["Start"].Style.ForeColor);
+            Assert.Equal(VoiceOverStrings.HintOverlap, dialog.ScriptGrid.Rows[1].Cells["Start"].ToolTipText);
+            Assert.Equal(Color.Empty, dialog.ScriptGrid.Rows[0].Cells["Start"].Style.ForeColor);
+            Type(dialog, 1, "Text", "Second one.");
+
+            var saved = Script.Load(dialog.Work!.ScriptPath)!;
+            Assert.Equal(["Hello there.", "Second one."], saved.Lines.Select(l => l.Text));
+            Assert.True(dialog.VoiceButton.Enabled);
+
+            // The words are said, one after the other (they overlap), on a track as long as the video; the language is found out from the words
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal("en", dialog.Script.Language);
+            Assert.Contains(doubles.Voices.Said, s => s.EndsWith("Hello there."));
+            Assert.Contains(doubles.Voices.Said, s => s.EndsWith("Second one."));
+            Assert.True(File.Exists(dialog.Work.VoicePath));
+            Assert.Equal(3, WavFile.Read(dialog.Work.VoicePath).Seconds, 1);
+            Assert.Contains("Second one.", File.ReadAllText(dialog.Work.SubtitlesPath));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ALineThatWasWrittenByHand_IsThereWhenTheVideoIsOpenedAgain()
+    {
+        var video = SilentVideo();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            dialog.AddLine();
+            Type(dialog, 0, "Text", "Written by hand.");
+        }, seconds: 120);
+
+        var (second, _) = Env();
+        Ui.Run(() => Create(video, second), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.Equal(["Written by hand."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal(["Written by hand."], TextsOfGrid(dialog));
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void ANoSoundVideo_StopsDoEverything_WithTheSameWords_AndKeepsTheLinesThatWereWritten()
+    {
+        var video = SilentVideo();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+
+            Assert.False(await dialog.DoAllAsync());
+            Assert.Equal(VoiceOverStrings.StatusNoSoundWrite, dialog.StatusText);
+
+            // With a line written, Do everything goes on from there: it does not try to hear a video that has no sound
+            dialog.AddLine();
+            Type(dialog, 0, "Text", "Only line.");
+            Assert.True(await dialog.VoiceAsync());
+            Assert.False(await dialog.ListenAsync());
+            Assert.Equal(["Only line."], dialog.Script!.Lines.Select(l => l.Text)); // the lines are still there
+            Assert.Equal(0, doubles.Recognizer.Calls);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheTimes_AreWrittenInTheCells_AndWhatIsNotATimeOrEndsBeforeItStartsIsRefused()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var script = dialog.Script!;
+
+            Type(dialog, 0, "Start", "0:00.5");
+            Assert.Equal(0.5, script.Lines[0].Start, 6);
+            Assert.Equal("0:00.500", dialog.ScriptGrid.Rows[0].Cells["Start"].Value); // shown the way the window shows times
+            Assert.Equal(0.5, Script.Load(dialog.Work!.ScriptPath)!.Lines[0].Start, 6);
+
+            Type(dialog, 0, "End", "1:5");
+            Assert.Equal(65, script.Lines[0].End, 6);
+            Assert.Equal("1:05.000", dialog.ScriptGrid.Rows[0].Cells["End"].Value);
+
+            // Something that is no time is put back as it was, and the person is told
+            Type(dialog, 0, "End", "tomorrow");
+            Assert.Equal(65, script.Lines[0].End, 6);
+            Assert.Equal("1:05.000", dialog.ScriptGrid.Rows[0].Cells["End"].Value);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNotATimeFormat, "tomorrow"), dialog.StatusText);
+
+            // An end at or before the start is refused too
+            Type(dialog, 0, "End", "0:00.2");
+            Assert.Equal(65, script.Lines[0].End, 6);
+            Assert.Equal(VoiceOverStrings.StatusEndBeforeStart, dialog.StatusText);
+
+            // A start past the end takes the end with it (the line keeps its length: 0.7 s)
+            Type(dialog, 1, "Start", "0:05");
+            Assert.Equal(5, script.Lines[1].Start, 6);
+            Assert.Equal(5.7, script.Lines[1].End, 6);
+
+            // The refused ones changed nothing, so they are not there to be taken back: Undo goes straight to the changes that were made
+            Assert.True(dialog.UndoCorrection()); // the start of the second line (the script that comes back is another object)
+            Assert.Equal(1.2, dialog.Script!.Lines[1].Start, 6);
+            Assert.Equal(1.9, dialog.Script.Lines[1].End, 6);
+            Assert.Equal("0:01.200", dialog.ScriptGrid.Rows[1].Cells["Start"].Value);
+            Assert.True(dialog.UndoCorrection()); // the end of the first
+            Assert.True(dialog.UndoCorrection()); // its start
+            Assert.False(dialog.UndoCorrection());
+            Assert.Equal([0.1, 1.0], dialog.Script.Lines.Take(1).SelectMany(l => new[] { l.Start, l.End }).Select(x => Math.Round(x, 3)));
+            AssertGridShowsScript(dialog);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ALineMovedBeforeAnotherOne_TakesItsPlaceInTheOrder_AndStaysPicked()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            Type(dialog, 1, "Start", "0:00.0"); // before the first line, which starts at 0.1
+
+            Assert.True(await Ui.Until(() => (string)dialog.ScriptGrid.Rows[0].Cells["Text"].Value! == "Добрий день.", 10000));
+            Assert.Equal(["Добрий день.", "Привіт, це Лена."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal(0, dialog.PickedLine); // the line that was moved is the one that is picked
+            AssertGridShowsScript(dialog);
+            Assert.Equal(["Добрий день.", "Привіт, це Лена."], Script.Load(dialog.Work!.ScriptPath)!.Lines.Select(l => l.Text));
+            // The first now starts at 0 and ends at 1.9, the other starts inside it: shown
+            Assert.NotEqual(Color.Empty, dialog.ScriptGrid.Rows[1].Cells["Start"].Style.ForeColor);
+
+            Assert.True(dialog.UndoCorrection());
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script.Lines.Select(l => l.Text));
+            AssertGridShowsScript(dialog);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ALineIsCutInTheMiddle_JoinedAgain_AndTakenAway_EachOneCanBeTakenBack()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var script = dialog.Script!;
+            Pick(dialog, 0);
+
+            // Split with no cursor in a cell: at the word nearest the middle, the time shared by the letters
+            Assert.True(dialog.SplitLineButton.Enabled);
+            dialog.SplitLineButton.PerformClick();
+            Assert.Equal(["Привіт,", "це Лена.", "Добрий день."], script.Lines.Select(l => l.Text));
+            Assert.Equal(1, dialog.PickedLine); // the second part is picked
+            Assert.Equal(0.1 + 0.9 * 0.5, script.Lines[0].End, 6);
+            Assert.Equal(script.Lines[0].End, script.Lines[1].Start, 6);
+            Assert.Equal(1.0, script.Lines[1].End, 6);
+            Assert.Equal(script.Lines[0].Speaker, script.Lines[1].Speaker);
+            AssertGridShowsScript(dialog);
+            Assert.Equal(["Привіт,", "це Лена.", "Добрий день."], Script.Load(dialog.Work!.ScriptPath)!.Lines.Select(l => l.Text));
+
+            // Joined (the picked line with the one after it): the texts, the start of the first and the end of the later one
+            Pick(dialog, 0);
+            dialog.MergeLinesButton.PerformClick();
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], script.Lines.Select(l => l.Text));
+            Assert.Equal((0.1, 1.0), (script.Lines[0].Start, script.Lines[0].End));
+            Assert.Equal(0, dialog.PickedLine);
+            AssertGridShowsScript(dialog);
+
+            // Taken away: the line after it is picked
+            dialog.DeleteLineButton.PerformClick();
+            Assert.Equal(["Добрий день."], script.Lines.Select(l => l.Text));
+            Assert.Equal(0, dialog.PickedLine);
+            Assert.False(dialog.MergeLinesButton.Enabled); // the last line has none after it
+            AssertGridShowsScript(dialog);
+
+            // And back, every step, the last change first
+            Assert.True(dialog.UndoLinesButton.Enabled);
+            dialog.UndoLinesButton.PerformClick();
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text)); // the line that was taken away is back
+            AssertGridShowsScript(dialog);
+            dialog.UndoLinesButton.PerformClick();
+            Assert.Equal(["Привіт,", "це Лена.", "Добрий день."], dialog.Script.Lines.Select(l => l.Text)); // the join is taken back
+            AssertGridShowsScript(dialog);
+            dialog.UndoLinesButton.PerformClick();
+            AssertGridShowsScript(dialog); // and the cut
+
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script.Lines.Select(l => l.Text));
+            Assert.Equal(dialog.Script.Lines.Select(l => (l.Start, l.End)), [(0.1, 1.0), (1.2, 1.9)]);
+            Assert.False(dialog.UndoLinesButton.Enabled); // nothing more to take back
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], Script.Load(dialog.Work.ScriptPath)!.Lines.Select(l => l.Text));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ALineIsCutWhereTheCursorIs_InTheTextThatIsBeingTypedIn()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Pick(dialog, 0);
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[0].Cells["Text"];
+            Assert.True(dialog.ScriptGrid.BeginEdit(false));
+            var editor = Assert.IsAssignableFrom<TextBox>(dialog.ScriptGrid.EditingControl);
+
+            // What was typed is the text of the line (it has not been let go of yet), and it is cut at the cursor
+            editor.Text = "один два три чотири";
+            editor.SelectionStart = 8; // after "один два"
+
+            dialog.SplitLine();
+
+            Assert.Equal(["один два", "три чотири", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal(0.1 + 0.9 * 7.0 / 16, dialog.Script.Lines[0].End, 6); // 7 of the 16 letters are before the cursor
+            AssertGridShowsScript(dialog);
+            Assert.Equal(1, dialog.PickedLine);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ALineWithATranslation_IsCutInTheBoxTheCursorIsIn_AndTheOtherIsCutAtTheSameShare()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Type(dialog, 0, "Text", "Так. Ні.");
+            Type(dialog, 0, "Spoken", "Yes. No.");
+            Pick(dialog, 0);
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[0].Cells["Spoken"];
+            Assert.True(dialog.ScriptGrid.BeginEdit(false));
+            ((TextBox)dialog.ScriptGrid.EditingControl!).SelectionStart = 4; // after "Yes."
+
+            dialog.SplitLine();
+
+            Assert.Equal(["Yes.", "No.", ""], dialog.Script!.Lines.Select(l => l.Spoken));
+            Assert.Equal(["Так.", "Ні.", "Добрий день."], dialog.Script.Lines.Select(l => l.Text));
+            AssertGridShowsScript(dialog);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void ALineAddedAfterThePickedOne_IsPickedWithTheCursorInIt_AndInsertAndDeleteAreKeysOfTheScript()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var script = dialog.Script!;
+            Pick(dialog, 0);
+
+            dialog.AddLineButton.PerformClick();
+
+            Assert.Equal(3, script.Lines.Count);
+            Assert.Equal(["Привіт, це Лена.", "", "Добрий день."], script.Lines.Select(l => l.Text)); // after the picked line, where its time says
+            Assert.Equal((0.1, 2.0), (script.Lines[1].Start, script.Lines[1].End)); // no room in the 2 second video after the first line: laid back over it, not before it
+            Assert.Equal(1, dialog.PickedLine);
+            Assert.Equal("Text", dialog.ScriptGrid.CurrentCell.OwningColumn.Name); // the cursor is where the words are typed
+            Assert.Equal(0, script.Lines[1].Speaker); // the speaker of the line it follows
+            AssertGridShowsScript(dialog);
+
+            // The keys: not while a cell is typed in (there they are the keys of the text), then they are the keys of the script
+            dialog.ActiveControl = dialog.ScriptGrid;
+            Assert.True(dialog.ScriptGrid.BeginEdit(false));
+            Assert.True(dialog.ScriptGrid.IsCurrentCellInEditMode);
+            Assert.False(PressKey(dialog, Keys.Delete));
+            Assert.False(PressKey(dialog, Keys.Insert));
+            Assert.Equal(3, script.Lines.Count);
+
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Speaker"]; // a cell that is not typed in
+            Assert.False(dialog.ScriptGrid.IsCurrentCellInEditMode);
+            Assert.True(PressKey(dialog, Keys.Insert));
+            Assert.Equal(4, script.Lines.Count);
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[dialog.PickedLine].Cells["Speaker"];
+            Assert.True(PressKey(dialog, Keys.Delete));
+            Assert.Equal(3, script.Lines.Count);
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[0].Cells["Speaker"];
+            Assert.True(PressKey(dialog, Keys.Control | Keys.Enter)); // cut in the middle
+            Assert.Equal(4, script.Lines.Count);
+            Assert.True(PressCtrlZ(dialog) || dialog.UndoCorrection());
+            AssertGridShowsScript(dialog);
+
+            // Another control has the keyboard: the keys are not taken
+            dialog.ActiveControl = dialog.NamesGrid;
+            Assert.False(PressKey(dialog, Keys.Insert));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheButtonsOfTheLines_AreOnlyEnabledWhereTheyCanWork()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(null, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.True(await Ui.Until(() => dialog.StatusText == VoiceOverStrings.StatusPickVideo, 10000), dialog.StatusText);
+            // No video: nothing to write lines for
+            Assert.All(new[] { dialog.AddLineButton, dialog.SplitLineButton, dialog.MergeLinesButton, dialog.DeleteLineButton, dialog.ImportSubtitlesButton, dialog.UndoLinesButton }, b => Assert.False(b.Enabled));
+
+            await dialog.OpenVideoAsync(video);
+
+            // A video and no script: lines can be added, or taken from subtitles; nothing is picked to cut
+            Assert.True(dialog.AddLineButton.Enabled);
+            Assert.True(dialog.ImportSubtitlesButton.Enabled);
+            Assert.All(new[] { dialog.SplitLineButton, dialog.MergeLinesButton, dialog.DeleteLineButton, dialog.UndoLinesButton }, b => Assert.False(b.Enabled));
+
+            Assert.True(await dialog.ListenAsync());
+            Pick(dialog, 0);
+            Assert.All(new[] { dialog.AddLineButton, dialog.SplitLineButton, dialog.MergeLinesButton, dialog.DeleteLineButton, dialog.ImportSubtitlesButton }, b => Assert.True(b.Enabled));
+            Pick(dialog, 1);
+            Assert.False(dialog.MergeLinesButton.Enabled); // the last line has none after it
+            Assert.True(dialog.DeleteLineButton.Enabled);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheRightButtonMenu_HasTheSameThingsAsTheButtons_AndThemeDoesNotMatter()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, dark: true), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var menu = Assert.IsType<ContextMenuStrip>(dialog.ScriptGrid.ContextMenuStrip);
+
+            Assert.Equal([VoiceOverStrings.AddLine, VoiceOverStrings.SplitLine, VoiceOverStrings.MergeLines, VoiceOverStrings.DeleteLine, VoiceOverStrings.ImportSubtitles], menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text));
+            Assert.Equal(VoiceOverStrings.HintAddLine, ToolTipOf(dialog, dialog.AddLineButton));
+
+            // Its items work on the picked line
+            Pick(dialog, 0);
+            menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == VoiceOverStrings.DeleteLine).PerformClick();
+            Assert.Equal(["Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+            menu.Items.OfType<ToolStripMenuItem>().First(i => i.Text == VoiceOverStrings.AddLine).PerformClick();
+            Assert.Equal(2, dialog.Script.Lines.Count);
+            AssertGridShowsScript(dialog);
+        }, seconds: 180);
+    }
+
+    private static string? ToolTipOf(VoiceOverDialog dialog, Control control)
+    {
+        var field = typeof(VoiceOverDialog).GetField("_toolTip", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        return ((ToolTip)field.GetValue(dialog)!).GetToolTip(control);
+    }
+
+    // ── Subtitles ───────────────────────────────────────────────────────────
+
+    private string WriteSubtitles(string name, string content, Encoding? encoding = null)
+    {
+        var path = _folder.File(name);
+        File.WriteAllText(path, content, encoding ?? new UTF8Encoding(false));
+        return path;
+    }
+
+    [Fact]
+    public void Subtitles_BecomeTheLinesOfAVideoWithNoSound_WithTheirTimesAndTheLanguageTheyAreIn()
+    {
+        var video = SilentVideo(seconds: 12);
+        if (video is null)
+            return;
+
+        var file = WriteSubtitles("talk.srt", "1\r\n00:00:01,000 --> 00:00:03,500\r\nДобрий день.\r\n\r\n2\r\n00:00:05,000 --> 00:00:08,000\r\n<i>Як ваші справи?</i>\r\n- Дякую, добре.\r\n");
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            string? asked = null;
+            dialog.AskSubtitlesToImport = (title, filter, folder) =>
+            {
+                asked = filter;
+                return file;
+            };
+
+            Assert.True(dialog.ImportSubtitles());
+
+            Assert.Contains("*.srt;*.vtt", asked);
+            Assert.Equal(["Добрий день.", "Як ваші справи? Дякую, добре."], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal([(1.0, 3.5), (5.0, 8.0)], dialog.Script.Lines.Select(l => (l.Start, l.End)));
+            Assert.Equal("uk", dialog.Script.Language); // told from the letters: the language of the video was left to be found out
+            AssertGridShowsScript(dialog);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusImportedFormat, 2, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
+            Assert.Equal(["Добрий день.", "Як ваші справи? Дякую, добре."], Script.Load(dialog.Work!.ScriptPath)!.Lines.Select(l => l.Text));
+
+            // The voice says them where their times are
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+            Assert.Equal(2, doubles.Voices.Said.Count);
+            Assert.Contains("Добрий день.", File.ReadAllText(dialog.Work.SubtitlesPath));
+
+            dialog.UndoLinesButton.PerformClick();
+            Assert.Empty(dialog.Script.Lines); // the script there was (none) is back
+            Assert.Empty(dialog.ScriptGrid.Rows);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void Subtitles_TakenWhenThereAreLines_AreAskedAbout_AndTheOldLinesAndTheirSpeakersComeBackWithUndo()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var file = WriteSubtitles("new.vtt", "WEBVTT\n\n00:00.500 --> 00:02.000\nOne.\n\n00:03.000 --> 00:04.000\nTwo.\n");
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            var name = Ui.Controls<TextBox>(dialog.SpeakersPanel).First(t => t.Name == "SpeakerName0");
+            name.Text = "Olena";
+            dialog.AskSubtitlesToImport = (_, _, _) => file;
+            var questions = new List<string>();
+            var answer = false;
+            dialog.AskYesNo = question =>
+            {
+                questions.Add(question);
+                return answer;
+            };
+
+            Assert.False(dialog.ImportSubtitles()); // "no"
+            Assert.Equal([string.Format(VoiceOverStrings.ConfirmImportFormat, 2, 2)], questions);
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text)); // nothing changed
+
+            answer = true;
+            Assert.True(dialog.ImportSubtitles());
+            Assert.Equal(["One.", "Two."], dialog.Script.Lines.Select(l => l.Text));
+            Assert.Equal("en", dialog.Script.Language);
+            Assert.Equal("Olena", dialog.Script.Speakers[0].Name); // the speakers are kept
+            AssertGridShowsScript(dialog);
+
+            Assert.True(dialog.UndoCorrection());
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script.Lines.Select(l => l.Text));
+            Assert.Equal("uk", dialog.Script.Language);
+            AssertGridShowsScript(dialog);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void AFileOfSubtitles_InAnOldCodePage_IsReadByTheLanguageThePersonSaid()
+    {
+        var video = SilentVideo();
+        if (video is null)
+            return;
+
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        var file = WriteSubtitles("old.srt", "1\r\n00:00:00,500 --> 00:00:01,500\r\nПривіт, світе\r\n", Encoding.GetEncoding(1251));
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, settings: new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram(), SourceLanguage = "uk" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            dialog.AskSubtitlesToImport = (_, _, _) => file;
+
+            Assert.True(dialog.ImportSubtitles());
+
+            Assert.Equal(["Привіт, світе"], dialog.Script!.Lines.Select(l => l.Text));
+            Assert.Equal("uk", dialog.Script.Language); // the language of the video, as the person said it
+        }, seconds: 120);
+    }
+
+    [Fact]
+    public void AFileThatHasNoSubtitles_SaysSo_AndChangesNothing_AndNoFilePickedIsNoChange()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var file = WriteSubtitles("none.srt", "this is not a file of subtitles\r\n");
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            dialog.AskYesNo = _ => throw new InvalidOperationException("nothing is asked about a file that has no subtitles");
+
+            dialog.AskSubtitlesToImport = (_, _, _) => file;
+            Assert.False(dialog.ImportSubtitles());
+            Assert.Equal(VoiceOverStrings.StatusImportNone, dialog.StatusText);
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script!.Lines.Select(l => l.Text));
+
+            dialog.AskSubtitlesToImport = (_, _, _) => null; // the window was closed
+            Assert.False(dialog.ImportSubtitles());
+            dialog.AskSubtitlesToImport = (_, _, _) => _folder.File("gone.srt");
+            Assert.False(dialog.ImportSubtitles()); // a file that is not there
+            Assert.Equal(["Привіт, це Лена.", "Добрий день."], dialog.Script.Lines.Select(l => l.Text));
+            Assert.False(dialog.UndoLinesButton.Enabled); // nothing was changed, so nothing is kept to be taken back
+        }, seconds: 180);
+    }
+
+    // ── Hearing again does not throw the script away without asking ─────────
+
+    [Fact]
+    public void HearAgain_AsksBeforeItReplacesALineThatIsThere_AndNoMeansNoHearing()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+            Type(dialog, 0, "Text", "My own words.");
+            var questions = new List<string>();
+            var answer = false;
+            dialog.AskYesNo = question =>
+            {
+                questions.Add(question);
+                return answer;
+            };
+
+            dialog.ListenButton.PerformClick();
+            Assert.Equal([string.Format(VoiceOverStrings.ConfirmHearAgainFormat, 2)], questions);
+            await Task.Delay(300);
+            Assert.Equal(1, doubles.Recognizer.Calls);
+            Assert.Equal("My own words.", dialog.Script!.Lines[0].Text);
+
+            answer = true;
+            dialog.ListenButton.PerformClick();
+            Assert.True(await Ui.Until(() => doubles.Recognizer.Calls == 2 && !dialog.IsRunning, 60000), dialog.StatusText);
+            Assert.Equal("Привіт, це Лена.", dialog.Script.Lines[0].Text);
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void HearingTheFirstTime_AsksNothing()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, doubles) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            dialog.AskYesNo = _ => throw new InvalidOperationException("there is nothing to lose");
+
+            dialog.ListenButton.PerformClick();
+
+            Assert.True(await Ui.Until(() => doubles.Recognizer.Calls == 1 && !dialog.IsRunning, 60000), dialog.StatusText);
+            Assert.Equal(2, dialog.Script!.Lines.Count);
+        }, seconds: 180);
+    }
+
 }
 
 /// <summary>The words of the Computer voice window: each one is in the English file and in the Ukrainian one, with the same {0} places, so a text that is asked for is never shown as a name in brackets.</summary>

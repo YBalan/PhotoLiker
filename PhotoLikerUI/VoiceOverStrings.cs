@@ -71,12 +71,37 @@ namespace PhotoLikerUI
 
         // The script
         public static string GroupScript => T();
-        public static string ColumnTime => T();
         public static string ColumnSpeaker => T();
         public static string ColumnText => T();
         public static string ColumnSpoken => T();
         public static string ScriptEmpty => T();
         public static string HintScript => T();
+        public static string ColumnStart => T();
+        public static string ColumnEnd => T();
+        public static string HintTimes => T();
+        public static string ScriptEmptyNoSound => T();
+        public static string AddLine => T();
+        public static string HintAddLine => T();
+        public static string SplitLine => T();
+        public static string HintSplitLine => T();
+        public static string MergeLines => T();
+        public static string HintMergeLines => T();
+        public static string DeleteLine => T();
+        public static string HintDeleteLine => T();
+        public static string ImportSubtitles => T();
+        public static string HintImportSubtitles => T();
+        public static string UndoLines => T();
+        public static string HintUndoLines => T();
+        public static string PickSubtitlesTitle => T();
+        public static string FilterSubtitlesImport => T();
+        public static string StatusImportedFormat => T();
+        public static string StatusImportNone => T();
+        public static string ConfirmImportFormat => T();
+        public static string ConfirmHearAgainFormat => T();
+        public static string StatusNoSoundWrite => T();
+        public static string StatusNotATimeFormat => T();
+        public static string StatusEndBeforeStart => T();
+        public static string HintOverlap => T();
 
         // The speakers and the corrections
         public static string GroupSpeakers => T();

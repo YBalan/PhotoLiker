@@ -740,6 +740,10 @@ namespace PhotoLiker.VoiceOver
 
             // The sound that becomes the second track is looked for before the video is made: a sound that is gone is not found out after a long wait
             var original = settings.KeepOriginalTrack ? AlternativeAudioThere() ?? Video : null;
+
+            // A video that has no sound (the voice is all it will have) has no original to keep: that is no reason to fail after the video is made
+            if (original is not null && !await SecondAudioTrack.HasSoundAsync(ffmpeg, original, cancellationToken).ConfigureAwait(false))
+                original = null;
             var source = VideoForFilmCraft;
             try
             {

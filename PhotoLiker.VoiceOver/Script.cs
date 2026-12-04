@@ -68,6 +68,22 @@ namespace PhotoLiker.VoiceOver
 
         public void Save(string path) => AtomicFile.Write(path, JsonSerializer.Serialize(this, Options), createFolder: true);
 
+        /// <summary>The script as text (the same as the file holds), to keep how it was and bring it back.</summary>
+        public string ToJson() => JsonSerializer.Serialize(this, Options);
+
+        /// <summary>A script from the text <see cref="ToJson"/> made; null when it is not one.</summary>
+        public static Script? FromJson(string json)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<Script>(json, Options);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
         /// <summary>Reads the file; null when it is not there or is not a script.</summary>
         public static Script? Load(string path)
         {

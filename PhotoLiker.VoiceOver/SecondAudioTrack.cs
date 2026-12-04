@@ -87,6 +87,16 @@ namespace PhotoLiker.VoiceOver
         [GeneratedRegex(@"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")]
         private static partial Regex DurationLine();
 
+        /// <summary>Whether a video (or a sound file) has a sound track: ffmpeg lists its streams when it is given a file and nothing to make.</summary>
+        internal static async Task<bool> HasSoundAsync(string? ffmpeg, string file, CancellationToken cancellationToken)
+        {
+            var result = await FfmpegRun.RunAsync(ffmpeg, ["-hide_banner", "-nostdin", "-i", file], cancellationToken).ConfigureAwait(false);
+            return AudioStream().IsMatch(result.Messages);
+        }
+
+        [GeneratedRegex(@"Stream #\d+:\d+.*: Audio:")]
+        private static partial Regex AudioStream();
+
         /// <summary>
         /// The three letter code of a language (<c>ukr</c> for <c>uk</c>), which is what the container of an MP4 holds. A language that is not known is <c>und</c> (undetermined), which players list without a language.
         /// </summary>

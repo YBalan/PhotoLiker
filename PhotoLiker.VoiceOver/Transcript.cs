@@ -64,5 +64,43 @@ namespace PhotoLiker.VoiceOver
                 ? string.Create(CultureInfo.InvariantCulture, $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}.{t.Milliseconds:000}")
                 : string.Create(CultureInfo.InvariantCulture, $"{t.Minutes}:{t.Seconds:00}.{t.Milliseconds:000}");
         }
+
+        /// <summary>
+        /// Reads a time as a person writes it: <c>1:05.250</c>, <c>1:05</c>, <c>65.25</c>, <c>1:02:03.5</c> (a comma may be the decimal point, as in an .srt). False when it is not a time, or is less than nothing,
+        /// or has minutes or seconds of 60 or more where there is a bigger part before them.
+        /// </summary>
+        public static bool TryParseTime(string? text, out double seconds)
+        {
+            seconds = 0;
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+
+            var parts = text.Trim().Replace(',', '.').Split(':');
+            if (parts.Length > 3)
+                return false;
+
+            var total = 0.0;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                var part = parts[i].Trim();
+                if (i == parts.Length - 1)
+                {
+                    // The seconds, with their fraction
+                    if (!double.TryParse(part, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var s) || !double.IsFinite(s) || (parts.Length > 1 && s >= 60))
+                        return false;
+                    total = total * 60 + s;
+                }
+                else
+                {
+                    // The hours, or the minutes (which are less than 60 when the hours are before them)
+                    if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || (i > 0 && n >= 60))
+                        return false;
+                    total = total * 60 + n;
+                }
+            }
+
+            seconds = total;
+            return true;
+        }
     }
 }

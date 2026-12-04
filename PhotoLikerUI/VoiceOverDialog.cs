@@ -602,12 +602,14 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildScript()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Margin = new Padding(4, 0, 4, 0) };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(4, 0, 4, 0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             panel.Controls.Add(BuildScriptHeader(), 0, 0);
             panel.Controls.Add(BuildAiNotes(), 0, 1);
+            panel.Controls.Add(BuildLineTools(), 0, 2); // what is done to the lines: add, cut, join, take away, take from subtitles
 
             // The grid, with the words that are said while there is nothing in it laid over it
             var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -628,7 +630,7 @@ namespace PhotoLikerUI
             SpeakersSplit.FixedPanel = FixedPanel.Panel2; // a window made higher gives the room to the script
             SpeakersSplit.Panel1.Controls.Add(host);
             SpeakersSplit.Panel2.Controls.Add(BuildSpeakers());
-            panel.Controls.Add(SpeakersSplit, 0, 2);
+            panel.Controls.Add(SpeakersSplit, 0, 3);
             return panel;
         }
 
@@ -1028,7 +1030,7 @@ namespace PhotoLikerUI
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
             _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton })
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)
@@ -1108,7 +1110,9 @@ namespace PhotoLikerUI
             ScriptGrid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
             // The first column is the button that plays the line (its text is the picture of the button: a triangle, a square while it plays)
             ScriptGrid.Columns.Add(new DataGridViewButtonColumn { Name = "Play", HeaderText = string.Empty, ReadOnly = true, Width = 34, FlatStyle = FlatStyle.Flat, Resizable = DataGridViewTriState.False, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintPlayLine });
-            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Time", HeaderText = VoiceOverStrings.ColumnTime, ReadOnly = true, Width = 92, SortMode = DataGridViewColumnSortMode.NotSortable });
+            // The times are written by the person (1:05.250); a line starts and ends there in the video
+            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Start", HeaderText = VoiceOverStrings.ColumnStart, Width = 74, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintTimes });
+            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "End", HeaderText = VoiceOverStrings.ColumnEnd, Width = 74, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintTimes });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Speaker", HeaderText = VoiceOverStrings.ColumnSpeaker, ReadOnly = true, Width = 100, SortMode = DataGridViewColumnSortMode.NotSortable });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Text", HeaderText = VoiceOverStrings.ColumnText, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Spoken", HeaderText = VoiceOverStrings.ColumnSpoken, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
