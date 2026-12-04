@@ -20,13 +20,14 @@ namespace PhotoLikerUI
             Timeline.LinesDragged += OnTimelineDragged;
             Timeline.DragFinished += OnTimelineDragFinished;
             Timeline.SeekRequested += async seconds => await SeekToAsync(seconds);
+            VoiceFitLabel.SizeChanged += (_, _) => OnVoiceFitLabelResized();
         }
 
         // The strip shows the lines that there are, which of them are picked, and how long the video is
         private void RefreshTimeline()
         {
             Timeline.Dark = _dark;
-            Timeline.SetLines(_script?.Lines ?? [], _videoSeconds);
+            Timeline.SetLines(_script?.Lines ?? [], _videoSeconds, _fitInfo);
             Timeline.SetSelected(SelectedLines);
         }
 

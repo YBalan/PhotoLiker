@@ -963,6 +963,7 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
 
   ![The Paste text window](docs/images/60-voice-paste-text.png)
 - **The voice and the time.** After **Generate Voice** the end of a line whose voice is longer than its time is marked: orange when the voice is said a little faster to fit, red when it runs on into the next line (the tip says how long the voice and the room are).
+  The voice is also drawn on the strip: under each block is a bar where the voice of that line really is (green fits, orange is said faster, red is too long, and the part that sticks out past the next line is taller), the place after the end of the video is hatched in red when the voice goes on into it, and a line under the strip says in words how long the voice is against the lines (a translation is often longer or shorter than what was said: Spanish than Ukrainian), where it ends against the video, and how many lines run on. It is worked out again when you open the video or change the language, the voice or the pace.
   **Fit to voice** writes the real times of the voice to the lines: each starts when its voice does and ends when it is over, and the lines after a voice that runs on are made later. **Add here**, **Start here** and **End here** take a time from where the player
   (at the right of the script) is: move the video to the place, then press the button (the first press opens the player). **Add here** makes a line that starts there, the other two set the start or the end of the picked line.
 

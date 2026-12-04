@@ -12,6 +12,16 @@ namespace PhotoLikerUI
     {
         private const int RulerHeight = 16;
         private const int DragPixels = 3;
+        private const double OverhangSeconds = 0.02;
+
+        /// <summary>The colour of a voice that fits the time of its line.</summary>
+        internal static readonly Color FitsColor = Color.FromArgb(52, 168, 83);
+
+        /// <summary>The colour of a voice that is said a little faster to fit.</summary>
+        internal static readonly Color SpedUpColor = Color.FromArgb(205, 150, 20);
+
+        /// <summary>The colour of a voice that is too long for its time, and of the part of it that sticks out.</summary>
+        internal static readonly Color RunsOnColor = Color.FromArgb(214, 72, 60);
 
         // The colours of the speakers, one after the other (the number of the speaker, round)
         private static readonly Color[] Palette =
@@ -23,6 +33,7 @@ namespace PhotoLikerUI
         private readonly TimelineModel _model = new();
         private IReadOnlyList<TimelineBlock> _blocks = [];
         private IReadOnlySet<int> _selected = new HashSet<int>();
+        private IReadOnlyList<VoiceFitInfo>? _voice;
         private long _playheadMs;
 
         private enum Gesture
@@ -73,10 +84,14 @@ namespace PhotoLikerUI
         /// <summary>An empty place was clicked: the time of it (seconds), where the video is asked to go.</summary>
         public event Action<double>? SeekRequested;
 
-        /// <summary>The lines (the ones of the script) and how long the video is (0 when that is not known).</summary>
-        public void SetLines(IReadOnlyList<ScriptLine> lines, double videoSeconds)
+        /// <summary>
+        /// The lines (the ones of the script), how long the video is (0 when that is not known), and how the voice of each line goes with its time (null when the voices are not known): the voice of each line is drawn
+        /// along the bottom of its block where it really is on the track, and when the voice goes on after the end of the video, the strip does too, and the place after the video is marked.
+        /// </summary>
+        public void SetLines(IReadOnlyList<ScriptLine> lines, double videoSeconds, IReadOnlyList<VoiceFitInfo>? voice = null)
         {
-            _model.SetLines(lines, videoSeconds);
+            _voice = voice is not null && voice.Count == lines.Count && voice.Any(v => v.Fit != LineFit.NoVoice) ? voice : null;
+            _model.SetLines(lines, videoSeconds, _voice is null ? 0 : _voice.Where(v => v.Fit != LineFit.NoVoice).Max(v => v.End));
             Invalidate();
         }
 
@@ -110,6 +125,57 @@ namespace PhotoLikerUI
 
         /// <summary>The colour of a speaker's blocks.</summary>
         internal static Color ColorOf(int speaker) => Palette[((speaker % Palette.Length) + Palette.Length) % Palette.Length];
+
+        /// <summary>The colour of the voice of a line by how it goes with its time (none for a line that has no voice).</summary>
+        internal static Color VoiceColorOf(LineFit fit) => fit switch
+        {
+            LineFit.SpedUp => SpedUpColor,
+            LineFit.RunsOn => RunsOnColor,
+            LineFit.Fits => FitsColor,
+            _ => Color.Empty,
+        };
+
+        /// <summary>Where the voice of a line is drawn: the band along the bottom of its row (where the voice is over before the next line, and where it goes on after it) and, past the next line or the end of the video, what sticks out.</summary>
+        internal readonly record struct VoiceBar(int Index, LineFit Fit, RectangleF Band, RectangleF? Overhang, RectangleF Lane);
+
+        /// <summary>The voice bars as they are drawn now (a test reads them). Empty when the voices are not known.</summary>
+        internal IReadOnlyList<VoiceBar> VoiceBars()
+        {
+            Relayout();
+            return VoiceBarsOf(_blocks);
+        }
+
+        private List<VoiceBar> VoiceBarsOf(IReadOnlyList<TimelineBlock> blocks)
+        {
+            var bars = new List<VoiceBar>();
+            if (_voice is null)
+                return bars;
+
+            var laneHeight = LaneHeight;
+            var band = Math.Clamp(laneHeight / 4, 5, 9);
+            foreach (var block in blocks)
+            {
+                var info = _voice[block.Index];
+                if (info.Fit == LineFit.NoVoice)
+                    continue;
+
+                var top = RulerHeight + 1 + block.Lane * laneHeight + 1;
+                var lane = new RectangleF(0, top, Width, laneHeight - 2);
+                var y = top + laneHeight - 2 - band;
+
+                // What is over before the next line begins (or the video is over) is in time; what goes on after it sticks out
+                var limit = info.NextStart ?? (_model.VideoSeconds > 0 ? _model.VideoSeconds : double.PositiveInfinity);
+                var fitsUntil = Math.Min(info.End, Math.Max(limit, info.Start));
+                var left = (float)_model.ToX(info.Start);
+                var middle = (float)_model.ToX(fitsUntil);
+                var right = (float)_model.ToX(info.End);
+                var main = new RectangleF(left, y, Math.Max(2, middle - left), band);
+                RectangleF? over = info.End > limit + OverhangSeconds ? new RectangleF(Math.Min(middle, right - 2), y, Math.Max(2, right - middle), band) : null;
+                bars.Add(new VoiceBar(block.Index, info.Fit, main, over, lane));
+            }
+
+            return bars;
+        }
 
         private void Relayout()
         {
@@ -289,7 +355,9 @@ namespace PhotoLikerUI
             var border = Dark ? ThemeManager.DarkBorder : ThemeManager.LightBorder;
             graphics.Clear(back);
 
-            DrawScale(graphics, fore, border);
+            var tag = VideoEndTag(graphics);
+            DrawScale(graphics, fore, border, tag);
+            DrawAfterTheVideo(graphics, tag);
             var laneHeight = LaneHeight;
             foreach (var block in _blocks)
             {
@@ -315,6 +383,8 @@ namespace PhotoLikerUI
                 }
             }
 
+            DrawVoice(graphics);
+
             if (_playheadMs > 0)
             {
                 var x = (float)_model.ToX(_playheadMs / 1000.0);
@@ -331,8 +401,86 @@ namespace PhotoLikerUI
             graphics.DrawRectangle(edge, 0, 0, Width - 1, Height - 1);
         }
 
-        // The marks of the time and their numbers along the top
-        private void DrawScale(Graphics graphics, Color fore, Color border)
+        // Where the tag that says the video ends is (null when the video does not end in the strip, or nothing goes on after it): on the side of the line that has room for it
+        private RectangleF? VideoEndTag(Graphics graphics)
+        {
+            var end = _model.VideoSeconds;
+            if (end <= 0 || _model.Duration <= end + OverhangSeconds)
+                return null;
+
+            var x = (float)_model.ToX(end);
+            if (x < 0 || x >= Width)
+                return null;
+
+            var text = VoiceOverStrings.TimelineVideoEnd;
+            using var small = SmallFont();
+            var size = TextRenderer.MeasureText(graphics, text, small, new Size(int.MaxValue, RulerHeight), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            var left = x + 2 + size.Width + 4 <= Width ? x + 2 : x - 2 - size.Width - 4;
+            return new RectangleF(Math.Max(0, left), 0, size.Width + 4, RulerHeight - 1);
+        }
+
+        private Font SmallFont() => Font.Size > 8 ? new Font(Font.FontFamily, Font.Size - 1) : (Font)Font.Clone();
+
+        // The time after the end of the video, when the voice (or a line) goes on into it: hatched in red, with a mark where the picture ends
+        private void DrawAfterTheVideo(Graphics graphics, RectangleF? tag)
+        {
+            var end = _model.VideoSeconds;
+            if (end <= 0 || _model.Duration <= end + OverhangSeconds)
+                return;
+
+            var x = (float)_model.ToX(end);
+            if (x >= Width)
+                return;
+
+            var left = Math.Max(0, x);
+            using (var hatch = new System.Drawing.Drawing2D.HatchBrush(System.Drawing.Drawing2D.HatchStyle.WideUpwardDiagonal, Color.FromArgb(120, RunsOnColor), Color.FromArgb(28, RunsOnColor)))
+                graphics.FillRectangle(hatch, left, RulerHeight + 1, Width - left, Height - RulerHeight - 2);
+
+            if (x < 0)
+                return;
+
+            using (var pen = new Pen(RunsOnColor, 2f))
+                graphics.DrawLine(pen, x, 0, x, Height);
+
+            if (tag is { } place)
+            {
+                using var small = SmallFont();
+                using (var fill = new SolidBrush(RunsOnColor))
+                    graphics.FillRectangle(fill, place);
+                TextRenderer.DrawText(graphics, VoiceOverStrings.TimelineVideoEnd, small, new Point((int)place.X + 2, 0), Color.White, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            }
+        }
+
+        // How the voice of each line goes with its time: a bar along the bottom of the row where the voice really is, and what sticks out past the next line (or the end of the video) is taller and red
+        private void DrawVoice(Graphics graphics)
+        {
+            foreach (var bar in VoiceBarsOf(_blocks))
+            {
+                var color = VoiceColorOf(bar.Fit);
+                if (bar.Band.Right < 0 || bar.Band.Left > Width)
+                    continue;
+
+                using (var fill = new SolidBrush(color))
+                    graphics.FillRectangle(fill, bar.Band);
+                using (var frame = new Pen(ControlPaint.Dark(color)))
+                    graphics.DrawRectangle(frame, bar.Band.X, bar.Band.Y, bar.Band.Width, bar.Band.Height);
+
+                if (bar.Overhang is { } over)
+                {
+                    // Up from the bar to the top of the row, so that it is seen at once where the voice goes past what it may
+                    var tall = new RectangleF(over.X, bar.Lane.Y, over.Width, bar.Lane.Height);
+                    using (var wash = new SolidBrush(Color.FromArgb(70, RunsOnColor)))
+                        graphics.FillRectangle(wash, tall);
+                    using (var fill = new SolidBrush(RunsOnColor))
+                        graphics.FillRectangle(fill, over);
+                    using var frame = new Pen(ControlPaint.Dark(RunsOnColor), 1.5f);
+                    graphics.DrawRectangle(frame, tall.X, tall.Y, tall.Width, tall.Height);
+                }
+            }
+        }
+
+        // The marks of the time and their numbers along the top (a number that would run under the tag that says where the video ends is left out)
+        private void DrawScale(Graphics graphics, Color fore, Color border, RectangleF? keepClear)
         {
             using var line = new Pen(border);
             graphics.DrawLine(line, 0, RulerHeight, Width, RulerHeight);
@@ -349,6 +497,10 @@ namespace PhotoLikerUI
 
                     graphics.DrawLine(line, x, RulerHeight - 4, x, RulerHeight);
                     var text = step >= 1 ? Transcript.Format(t)[..^4] : Transcript.Format(t)[..^1]; // 1:05, or 1:05.20 when the marks are close
+                    var size = TextRenderer.MeasureText(graphics, text, small, new Size(int.MaxValue, RulerHeight), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+                    if (keepClear is { } avoid && new RectangleF(x, 0, size.Width + 4, RulerHeight).IntersectsWith(avoid))
+                        continue;
+
                     TextRenderer.DrawText(graphics, text, small, new Point((int)x + 2, 0), fore, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
                 }
             }

@@ -37,14 +37,19 @@ namespace PhotoLikerUI
 
         private IReadOnlyList<ScriptLine> _lines = [];
         private double _duration = 10;
+        private double _end = 10;
+        private double _videoSeconds;
         private double _viewStart;
         private double _viewSpan = 10;
 
         /// <summary>The width of the strip, in pixels.</summary>
         public int Width { get; set; } = 400;
 
-        /// <summary>How long the whole of the time is, in seconds (the length of the video, or where the last line ends when that is later).</summary>
+        /// <summary>How long the whole of the time is, in seconds (the length of the video, or where the last line ends or the voice is over when that is later).</summary>
         public double Duration => _duration;
+
+        /// <summary>How long the video is, in seconds (0 when that is not known): where the picture ends, whatever the lines and the voice do after it.</summary>
+        public double VideoSeconds => _videoSeconds;
 
         /// <summary>The time at the left edge of the strip.</summary>
         public double ViewStart => _viewStart;
@@ -55,15 +60,20 @@ namespace PhotoLikerUI
         /// <summary>The lines the strip shows.</summary>
         public IReadOnlyList<ScriptLine> Lines => _lines;
 
-        /// <summary>The lines (the ones of the script) and how long the video is (0 when that is not known). The window on the time stays where it was when it still fits.</summary>
-        public void SetLines(IReadOnlyList<ScriptLine> lines, double videoSeconds)
+        /// <summary>
+        /// The lines (the ones of the script), how long the video is (0 when that is not known), and when the voice of the last line is over (0 when the voices are not known: when it is after the end of the video, the strip
+        /// goes on to show it). The window on the time stays where it was when it still fits.
+        /// </summary>
+        public void SetLines(IReadOnlyList<ScriptLine> lines, double videoSeconds, double voiceEnd = 0)
         {
             _lines = lines;
             var last = lines.Count == 0 ? 0 : lines.Max(l => l.End);
             var wasAll = _viewStart <= 0 && _viewSpan >= _duration - 1e-9;
-            _duration = Math.Max(MinimumSpan, Math.Max(videoSeconds, last));
+            _end = Math.Max(MinimumSpan, Math.Max(videoSeconds, last));
             if (lines.Count == 0 && videoSeconds <= 0)
-                _duration = 10;
+                _end = 10;
+            _videoSeconds = Math.Max(0, videoSeconds);
+            _duration = Math.Max(_end, voiceEnd);
 
             if (wasAll)
             {
@@ -187,7 +197,7 @@ namespace PhotoLikerUI
             }
 
             Try(0);
-            Try(_duration);
+            Try(_end); // the end of the video or of the lines, not where the voice ends: that is not a place to put a line
             if (playhead is { } at)
                 Try(at);
             for (var i = 0; i < _lines.Count; i++)

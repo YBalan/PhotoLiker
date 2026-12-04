@@ -503,6 +503,79 @@ public sealed partial class VoiceOverDialogTests
         }, seconds: 240);
     }
 
+    [Fact]
+    public void TheVoiceThatIsLongerThanItsTime_IsSaidUnderTheStrip_AndDrawnOnIt_AndGoesWhenTheVoiceDoesNotExistForTheLanguage()
+    {
+        var video = TenSeconds();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            await Opened(dialog);
+            Assert.False(dialog.VoiceFitLabel.Visible); // no voice yet: nothing to say about it
+            Assert.Empty(dialog.Timeline.VoiceBars());
+
+            // The first line has 0.5 s and a second line begins at 1.0 s, but the words of the first take 1.6 s: it runs on; the second is short and fits
+            dialog.AddLine();
+            Type(dialog, 0, "Text", "Hello there my friend how are you today.");
+            Type(dialog, 0, "End", "0:00.5");
+            dialog.AddLine();
+            Type(dialog, 1, "Text", "Second one.");
+            Type(dialog, 1, "Start", "0:01.0");
+            Type(dialog, 1, "End", "0:02.0");
+            Assert.False(dialog.VoiceFitLabel.Visible); // lines alone say nothing about a voice
+
+            Assert.True(await dialog.VoiceAsync(), dialog.StatusText);
+
+            // The words: the voice takes 2.0 s and the lines 1.5 s, and one line runs on, in red
+            var summary = dialog.VoiceFitOverall;
+            Assert.NotNull(summary);
+            Assert.Equal(1, summary.RunsOn);
+            Assert.True(dialog.VoiceFitLabel.Visible);
+            Assert.Equal(VoiceFitText.Of(summary)!.Value.Text, dialog.VoiceFitLabel.Text);
+            Assert.Contains(string.Format(VoiceOverStrings.VoiceFitRunOnFormat, 1), dialog.VoiceFitLabel.Text);
+            Assert.Equal(TimelineStrip.RunsOnColor, dialog.VoiceFitLabel.ForeColor);
+
+            // The strip: a bar for each voice; the first sticks out past the second line, the second is in its time
+            var bars = dialog.Timeline.VoiceBars();
+            Assert.Equal([LineFit.RunsOn, LineFit.Fits], bars.Select(b => b.Fit));
+            Assert.NotNull(bars[0].Overhang);
+            Assert.Null(bars[1].Overhang);
+            Assert.True(bars[1].Band.Left > bars[1].Lane.Left); // laid where the voice begins, not at the left edge
+
+            // Fitting the lines to the voice makes every line fit: green words, and nothing sticks out
+            Assert.True(await dialog.FitToVoiceAsync());
+            Assert.Contains(VoiceOverStrings.VoiceFitAllFit, dialog.VoiceFitLabel.Text);
+            Assert.Equal(TimelineStrip.FitsColor, dialog.VoiceFitLabel.ForeColor);
+            Assert.All(dialog.Timeline.VoiceBars(), b => Assert.Null(b.Overhang));
+
+            // Another language has no voice yet: what was shown of this one is not shown of it
+            var first = dialog.VoiceLanguageCombo.SelectedIndex;
+            PickVoiceLanguage(dialog, "de");
+            await WaitUntil(() => !dialog.VoiceFitLabel.Visible);
+            Assert.False(dialog.VoiceFitLabel.Visible);
+            Assert.Empty(dialog.Timeline.VoiceBars());
+            Assert.Null(dialog.VoiceFitOverall);
+
+            // ... and when the first one is picked again, the voice that is there is measured and shown at once, without saying it again
+            dialog.VoiceLanguageCombo.SelectedIndex = first;
+            await WaitUntil(() => dialog.VoiceFitLabel.Visible);
+            Assert.True(dialog.VoiceFitLabel.Visible);
+            Assert.Equal(2, dialog.Timeline.VoiceBars().Count);
+        }, seconds: 240);
+    }
+
+    // Waits for something that happens a moment after a change of the window (a measuring that is done in the background)
+    private static async Task WaitUntil(Func<bool> done)
+    {
+        for (var i = 0; i < 60 && !done(); i++)
+            await Task.Delay(100);
+    }
+
     // ── A time from the player ──────────────────────────────────────────
 
     [Fact]
@@ -1058,5 +1131,218 @@ public sealed class TimelineModelTests
         Assert.True(model.MarkStep(50) < 1);
         var long_ = Of(7200, 600, (0, 2));
         Assert.True(long_.MarkStep(50) >= 600);
+    }
+}
+
+/// <summary>The voice of the lines on the strip: a bar for each where it really is, what sticks out past the next line in red, and the place after the video when the voice goes on into it.</summary>
+public sealed class TimelineVoiceTests
+{
+    private static Script ScriptOf(params (double Start, double End)[] lines)
+    {
+        var script = ScriptEditor.NewByHand("en");
+        script.Lines.AddRange(lines.Select(l => new ScriptLine { Start = l.Start, End = l.End, Text = "x" }));
+        return script;
+    }
+
+    // A strip 600 pixels wide in a window of its own, filled with the lines and how their voices (null for none) go with them
+    private static void WithStrip(double video, double?[] voices, (double Start, double End)[] lines, Action<TimelineStrip, Script> body)
+    {
+        Ui.Run(() => new Form { ClientSize = new Size(600, 70) }, form =>
+        {
+            var script = ScriptOf(lines);
+            var strip = new TimelineStrip { Left = 0, Top = 0, Width = 600, Height = 66 };
+            form.Controls.Add(strip);
+            strip.SetLines(script.Lines, video, voices.Any(v => v is not null) ? VoiceFit.Check(script, voices) : null);
+            body(strip, script);
+            return Task.CompletedTask;
+        });
+    }
+
+    private static Bitmap Picture(TimelineStrip strip)
+    {
+        var picture = new Bitmap(strip.Width, strip.Height);
+        strip.DrawToBitmap(picture, new Rectangle(Point.Empty, strip.Size));
+        return picture;
+    }
+
+    private static Color At(Bitmap picture, RectangleF area) => picture.GetPixel((int)(area.X + area.Width / 2), (int)(area.Y + area.Height / 2));
+
+    private static void AssertColor(Color expected, Color actual) =>
+        Assert.True(Math.Abs(expected.R - actual.R) <= 3 && Math.Abs(expected.G - actual.G) <= 3 && Math.Abs(expected.B - actual.B) <= 3, $"Expected {expected} but the strip has {actual}.");
+
+    [Fact]
+    public void TheVoiceOfEachLine_IsABarWhereItReallyIs_AndWhatSticksOutPastTheNextLineIsApart()
+    {
+        // 2.0 s fit in 3; 4.2 s in 3 are too long even 1.3 times faster (3.23 s: it ends 0.23 s after the next line begins); the third is pushed to where the second is over
+        WithStrip(10, [2.0, 4.2, 1.0], [(0, 3), (3, 6), (6, 9)], (strip, _) =>
+        {
+            var bars = strip.VoiceBars();
+            Assert.Equal([LineFit.Fits, LineFit.RunsOn, LineFit.Fits], bars.Select(b => b.Fit));
+            var model = strip.Model;
+
+            Assert.Equal(model.ToX(0), bars[0].Band.Left, 1);
+            Assert.Equal(model.ToX(2.0) - model.ToX(0), bars[0].Band.Width, 1);
+            Assert.Null(bars[0].Overhang);
+
+            // The part that is in time ends where the next line begins; the part that sticks out goes on to where the voice ends
+            Assert.Equal(model.ToX(3), bars[1].Band.Left, 1);
+            Assert.Equal(model.ToX(6) - model.ToX(3), bars[1].Band.Width, 1);
+            Assert.NotNull(bars[1].Overhang);
+            Assert.Equal(model.ToX(6), bars[1].Overhang!.Value.Left, 1);
+            Assert.Equal(model.ToX(3 + 4.2 / 1.3) - model.ToX(6), bars[1].Overhang!.Value.Width, 1);
+
+            // The third does not begin with its line: it begins when the one before it is over (and a little gap)
+            Assert.Equal(model.ToX(3 + 4.2 / 1.3 + 0.15), bars[2].Band.Left, 1);
+            Assert.True(bars[2].Band.Left > model.ToX(6));
+            Assert.Null(bars[2].Overhang);
+        });
+    }
+
+    [Fact]
+    public void TheBars_AreInTheColourOfHowTheVoiceFits_AndWhatSticksOutIsRed()
+    {
+        // The first is said 1.2 times faster to fit (amber), the second runs on (red, and the part that sticks out is taller), the third fits (green)
+        WithStrip(10, [3.6, 4.2, 1.0], [(0, 3), (3, 6), (6, 9)], (strip, _) =>
+        {
+            var bars = strip.VoiceBars();
+            Assert.Equal([LineFit.SpedUp, LineFit.RunsOn, LineFit.Fits], bars.Select(b => b.Fit));
+            using var picture = Picture(strip);
+
+            AssertColor(TimelineStrip.SpedUpColor, At(picture, bars[0].Band));
+            AssertColor(TimelineStrip.RunsOnColor, At(picture, bars[1].Band));
+            AssertColor(TimelineStrip.RunsOnColor, At(picture, bars[1].Overhang!.Value));
+            AssertColor(TimelineStrip.FitsColor, At(picture, bars[2].Band));
+
+            // The part that sticks out reaches up the row, to be seen at once: a red wash above the bar, where the row has nothing else
+            var over = bars[1].Overhang!.Value;
+            var y = (int)(bars[1].Lane.Y + 4);
+            var washed = picture.GetPixel((int)(over.X + over.Width / 2), y);
+            var plain = picture.GetPixel((int)(over.Right + 8), y); // the same block of the next line, where nothing sticks out
+            Assert.True(washed.R - plain.R >= 12 && washed.B <= plain.B, $"The part that sticks out is not washed with red: {washed} over {plain}.");
+        });
+    }
+
+    [Fact]
+    public void WhenTheVoiceGoesOnAfterTheVideo_TheStripGoesOnToo_AndThePlaceAfterTheVideoIsMarked()
+    {
+        // The video is 10 s and its only line ends at 3, but its voice takes 6 s from 9.0 (a line that begins at 9)
+        WithStrip(10, [2.0, 6.0], [(0, 3), (9, 10)], (strip, _) =>
+        {
+            var model = strip.Model;
+            Assert.Equal(10, model.VideoSeconds);
+            Assert.True(model.Duration > 14.9); // 9 + 6 s: the strip shows all of it
+            Assert.Equal(model.Duration, model.ViewSpan, 6);
+
+            var bars = strip.VoiceBars();
+            Assert.NotNull(bars[1].Overhang); // past the end of the video: the last line has the rest of the video, and no more
+            Assert.Equal(model.ToX(10), bars[1].Overhang!.Value.Left, 1);
+
+            using var picture = Picture(strip);
+            static bool Reddish(Color c) => c.R - c.G > 25 && c.R - c.B > 25; // the hatching is a see-through red: a tint of the grey it is on
+            var after = Enumerable.Range((int)model.ToX(10) + 4, (int)(model.ToX(model.Duration) - model.ToX(10)) - 6).SelectMany(x => Enumerable.Range(22, 20).Select(y => picture.GetPixel(x, y))).Count(Reddish);
+            var before = Enumerable.Range((int)model.ToX(4), (int)(model.ToX(8) - model.ToX(4))).SelectMany(x => Enumerable.Range(22, 20).Select(y => picture.GetPixel(x, y))).Count(Reddish);
+            Assert.True(after > 40, $"The place after the video is not marked: {after} red points.");
+            Assert.Equal(0, before); // the empty place inside the video is not
+        });
+    }
+
+    [Fact]
+    public void WithNoVoice_TheStripIsAsItWas_AndAVoiceThatEndsInsideTheVideoLeavesItsLengthAlone()
+    {
+        WithStrip(10, [null, null], [(0, 3), (4, 6)], (strip, _) =>
+        {
+            Assert.Empty(strip.VoiceBars());
+            Assert.Equal(10, strip.Model.Duration);
+        });
+
+        WithStrip(10, [2.0, 1.0], [(0, 3), (4, 6)], (strip, _) =>
+        {
+            Assert.Equal(2, strip.VoiceBars().Count);
+            Assert.Equal(10, strip.Model.Duration); // nothing sticks out past the video
+            Assert.All(strip.VoiceBars(), b => Assert.Null(b.Overhang));
+        });
+    }
+
+    [Fact]
+    public void TheEndOfTheVideo_StaysThePlaceToSnapTo_AndTheEndOfTheVoiceIsNot()
+    {
+        var model = new TimelineModel { Width = 600 };
+        model.SetLines([new ScriptLine { Start = 0, End = 3, Text = "x" }], 10, voiceEnd: 14);
+
+        Assert.Equal(14, model.Duration, 6);
+        Assert.Equal(10, model.VideoSeconds, 6);
+        Assert.Equal((0, 14), (model.ViewStart, model.ViewSpan));
+        Assert.Equal(10, model.Snap(9.95, [0]), 6); // the end of the video
+        Assert.Equal(13.95, model.Snap(13.95, [0]), 6); // not where the voice ends
+
+        // A voice that is over before the video is does not change the length of the time
+        model.SetLines([new ScriptLine { Start = 0, End = 3, Text = "x" }], 10, voiceEnd: 8);
+        Assert.Equal(10, model.Duration, 6);
+    }
+}
+
+/// <summary>The words under the strip that say whether the voice is longer or shorter than the lines and the video.</summary>
+public sealed class VoiceFitTextTests
+{
+    private static VoiceFitSummary Summary(int voiced = 4, int notVoiced = 0, int spedUp = 0, int runsOn = 0, double voice = 12, double lines = 12, double end = 12, double video = 12, double late = 0) =>
+        new(voiced, notVoiced, spedUp, runsOn, voice, lines, end, video, late);
+
+    [Fact]
+    public void ALongerVoice_SaysByHowMuch_WhereItEndsAfterTheVideo_AndHowManyLinesRunOn_InRed()
+    {
+        var (text, mood) = VoiceFitText.Of(Summary(runsOn: 3, voice: 16.8, end: 14.4, late: 1.1))!.Value;
+
+        Assert.Equal(VoiceFitMood.Bad, mood);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitPaceLongerFormat, "0:17", "0:12", 40), text);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitAfterEndFormat, "0:02"), text);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitRunOnFormat, 3), text);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitLateFormat, "0:01"), text);
+        Assert.DoesNotContain(VoiceOverStrings.VoiceFitAllFit, text);
+    }
+
+    [Fact]
+    public void AShorterVoice_SaysSo_WhereItEndsBeforeTheVideo_AndIsNotAWarning()
+    {
+        var (text, mood) = VoiceFitText.Of(Summary(voice: 8, end: 11, video: 14))!.Value;
+
+        Assert.Equal(VoiceFitMood.Good, mood); // every line is said in its time
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitPaceShorterFormat, "0:08", "0:12", 33), text);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitBeforeEndFormat, "0:03"), text);
+        Assert.Contains(VoiceOverStrings.VoiceFitAllFit, text);
+    }
+
+    [Fact]
+    public void AVoiceThatIsAboutAsLongAsTheLines_AndEndsWithTheVideo_SaysNothingOfTheEnd()
+    {
+        var (text, _) = VoiceFitText.Of(Summary(voice: 12.2, end: 11.5))!.Value;
+
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitPaceSameFormat, "0:12", "0:12"), text);
+        Assert.DoesNotContain(string.Format(VoiceOverStrings.VoiceFitBeforeEndFormat, "0:00"), text);
+        Assert.DoesNotContain(string.Format(VoiceOverStrings.VoiceFitAfterEndFormat, "0:00"), text);
+    }
+
+    [Fact]
+    public void LinesSaidFasterAreAWarning_LinesWithNoVoiceYetAreOnlyToldAbout_AndNoVoiceSaysNothing()
+    {
+        var (faster, warning) = VoiceFitText.Of(Summary(spedUp: 2))!.Value;
+        Assert.Equal(VoiceFitMood.Warning, warning);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitSpedUpFormat, 2), faster);
+        Assert.DoesNotContain(VoiceOverStrings.VoiceFitAllFit, faster);
+
+        var (some, neutral) = VoiceFitText.Of(Summary(notVoiced: 3))!.Value;
+        Assert.Equal(VoiceFitMood.Neutral, neutral);
+        Assert.Contains(string.Format(VoiceOverStrings.VoiceFitNotVoicedFormat, 3), some);
+
+        Assert.Null(VoiceFitText.Of(Summary(voiced: 0, voice: 0, lines: 0, end: 0)));
+    }
+
+    [Fact]
+    public void TheLengthsAreMinutesAndSeconds_WithHoursWhenThereAreSome()
+    {
+        Assert.Equal("1:05", VoiceFitText.Clock(65));
+        Assert.Equal("0:00", VoiceFitText.Clock(0.4));
+        Assert.Equal("0:00", VoiceFitText.Clock(-3));
+        Assert.Equal("1:02:05", VoiceFitText.Clock(3725));
+        Assert.Equal("10:00", VoiceFitText.Clock(599.6)); // rounded, not cut
     }
 }

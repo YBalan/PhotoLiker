@@ -22,7 +22,54 @@ namespace PhotoLiker.VoiceOver
     /// <param name="Room">How long it has before the next line that has a voice begins, in seconds; 0 for the last one (it has all the rest of the video).</param>
     /// <param name="Speed">How much faster it is said (1 when it is not).</param>
     /// <param name="Start">When it begins on the track (the start of the line, or when the voice before it is over).</param>
-    public sealed record VoiceFitInfo(LineFit Fit, double Voice, double Room, double Speed, double Start);
+    public sealed record VoiceFitInfo(LineFit Fit, double Voice, double Room, double Speed, double Start)
+    {
+        /// <summary>When the next line that has a voice begins (null for the last one: it has the rest of the video).</summary>
+        public double? NextStart { get; init; }
+
+        /// <summary>When its voice is over on the track: as long as the voice is, at the pace it is said (the start when it has none).</summary>
+        public double End => Start + (Speed > 0 ? Voice / Speed : Voice);
+    }
+
+    /// <summary>
+    /// How the voice of the whole script goes with the lines and with the video: how many lines fit, are said faster, or run on; how much longer or shorter the voice is than the time of the lines it says (a translation is
+    /// often longer than what was said: Spanish than Ukrainian); and where the voice ends against the end of the video.
+    /// </summary>
+    /// <param name="Voiced">Lines that have a voice.</param>
+    /// <param name="NotVoiced">Lines that have words to say and no voice yet (or a voice of other words).</param>
+    /// <param name="SpedUp">Lines said a little faster to fit.</param>
+    /// <param name="RunsOn">Lines that are too long even a little faster.</param>
+    /// <param name="VoiceSeconds">How long the voices of the lines are together, at their own pace.</param>
+    /// <param name="LineSeconds">How long the lines that have a voice are together (from their start to their end).</param>
+    /// <param name="VoiceEnd">When the last voice is over on the track.</param>
+    /// <param name="VideoSeconds">How long the video is (0 when that is not known).</param>
+    /// <param name="MostLate">How much later than its line the voice that is the furthest behind begins, in seconds (the voices that run on push the ones after them).</param>
+    public sealed record VoiceFitSummary(int Voiced, int NotVoiced, int SpedUp, int RunsOn, double VoiceSeconds, double LineSeconds, double VoiceEnd, double VideoSeconds, double MostLate)
+    {
+        /// <summary>How much of a second the voice may end before or after the end of the video without it being worth telling.</summary>
+        public const double EndToleranceSeconds = 1.0;
+
+        /// <summary>How much longer or shorter than the lines the voice may be (a share) for it to be "about the same".</summary>
+        public const double PaceTolerance = 0.03;
+
+        /// <summary>Whether any line has a voice: when none has, there is nothing to say about.</summary>
+        public bool Any => Voiced > 0;
+
+        /// <summary>How much longer the voice is than the time of the lines it says, as a share (0.27 is a little over a quarter longer; under 0 is shorter).</summary>
+        public double Pace => LineSeconds > 0 ? VoiceSeconds / LineSeconds - 1 : 0;
+
+        /// <summary>How many seconds the voice ends after the video does (under 0: before it); 0 when the length of the video is not known.</summary>
+        public double PastEnd => Any && VideoSeconds > 0 ? VoiceEnd - VideoSeconds : 0;
+
+        /// <summary>Whether the voice goes on after the video is over.</summary>
+        public bool EndsAfterVideo => PastEnd > EndToleranceSeconds;
+
+        /// <summary>Whether the voice is over well before the video is.</summary>
+        public bool EndsBeforeVideo => PastEnd < -EndToleranceSeconds;
+
+        /// <summary>Whether every line that has a voice is said in its time, and the voice ends with the video.</summary>
+        public bool AllFit => Any && SpedUp == 0 && RunsOn == 0 && !EndsAfterVideo;
+    }
 
     /// <summary>
     /// The voice and the time of the lines: which lines the voice does not fit in, and writing the real times of the voice back to the lines. It follows what <see cref="VoiceTrack"/> does when it lays the phrases on the
@@ -103,11 +150,43 @@ namespace PhotoLiker.VoiceOver
                     }
                 }
 
-                result.Add(new VoiceFitInfo(fit, length, room, speed, start));
+                result.Add(new VoiceFitInfo(fit, length, room, speed, start) { NextStart = next });
                 cursor = start + said;
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// How the voice of the lines goes with the lines and the video, from what <see cref="Check"/> found for them (<paramref name="videoSeconds"/> is 0 when the length of the video is not known).
+        /// </summary>
+        public static VoiceFitSummary Summarize(Script script, IReadOnlyList<VoiceFitInfo> check, double videoSeconds)
+        {
+            int voiced = 0, notVoiced = 0, spedUp = 0, runsOn = 0;
+            double voiceSeconds = 0, lineSeconds = 0, voiceEnd = 0, mostLate = 0;
+            for (var i = 0; i < script.Lines.Count && i < check.Count; i++)
+            {
+                var line = script.Lines[i];
+                var info = check[i];
+                if (info.Fit == LineFit.NoVoice)
+                {
+                    if (!string.IsNullOrWhiteSpace(line.ToSay))
+                        notVoiced++;
+                    continue;
+                }
+
+                voiced++;
+                if (info.Fit == LineFit.SpedUp)
+                    spedUp++;
+                else if (info.Fit == LineFit.RunsOn)
+                    runsOn++;
+                voiceSeconds += info.Voice;
+                lineSeconds += Math.Max(0, line.End - line.Start);
+                voiceEnd = Math.Max(voiceEnd, info.End);
+                mostLate = Math.Max(mostLate, info.Start - line.Start);
+            }
+
+            return new VoiceFitSummary(voiced, notVoiced, spedUp, runsOn, voiceSeconds, lineSeconds, voiceEnd, Math.Max(0, videoSeconds), mostLate);
         }
 
         /// <summary>

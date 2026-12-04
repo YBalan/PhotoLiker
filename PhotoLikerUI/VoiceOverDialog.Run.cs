@@ -154,6 +154,8 @@ namespace PhotoLikerUI
             FilmCraftLink.LinkClicked += (_, _) => OpenShell(FilmCraftLocator.RepositoryPage);
             EngineCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
             VoiceLanguageCombo.SelectedIndexChanged += async (_, _) => await OnVoiceLanguageChangedAsync();
+            SpeedNumeric.ValueChanged += (_, _) => ScheduleVoiceFit(); // a faster or slower voice is a shorter or longer one
+            JoinLinesCheck.CheckedChanged += (_, _) => ScheduleVoiceFit(); // lines said together are other files
             OriginalCombo.SelectedIndexChanged += (_, _) => OriginalDbNumeric.Enabled = Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             NamesGrid.CellEndEdit += (_, _) => OnNamesChanged();
             NamesGrid.CellContentClick += (_, e) => OnNamesClicked(e.RowIndex, e.ColumnIndex);
@@ -321,7 +323,10 @@ namespace PhotoLikerUI
 
             // A script that was made before has lines that can be played with the voice that was chosen for them: the voices of the engine are listed for it
             if (_script is { Lines.Count: > 0 } && !IsDisposed)
+            {
                 await RefreshVoicesAsync();
+                await RefreshVoiceFitAsync(); // a video that was voiced before shows at once how its voice fits
+            }
 
             if (IsDisposed)
                 return;
@@ -627,6 +632,7 @@ namespace PhotoLikerUI
                         captured.Voice = Pick(voice, "");
                         SaveScript();
                         UpdateEnabled(); // the voice track and the project are named after the voices: the buttons are for the ones of this voice
+                        ScheduleVoiceFit(); // another voice is another length
                     };
                     _toolTip.SetToolTip(voice, VoiceOverStrings.HintSpeakerVoice);
 
@@ -749,6 +755,9 @@ namespace PhotoLikerUI
             // Another language is another set of files (the voice, the subtitles, the video): what can be done with them is what the folder has for it
             if (!IsDisposed)
                 UpdateEnabled();
+
+            // ... and how long its voice is: one language is longer than another, and the strip shows by how much
+            await RefreshVoiceFitAsync();
         }
 
         /// <summary>Lists the voices of the engine that is picked for the language of the voice, and gives each speaker's box the list.</summary>

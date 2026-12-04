@@ -662,7 +662,8 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildScript()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = new Padding(4, 0, 4, 0) };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Margin = new Padding(4, 0, 4, 0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -675,6 +676,9 @@ namespace PhotoLikerUI
             Timeline.Margin = new Padding(0, 0, 0, 4);
             _toolTip.SetToolTip(Timeline, VoiceOverStrings.HintTimeline);
             panel.Controls.Add(Timeline, 0, 3);
+
+            // Under the strip, when the voice is known: is it longer or shorter than the lines and the video (nothing is there, and no room is taken, until it is)
+            panel.Controls.Add(VoiceFitLabel, 0, 4);
 
             // The grid, with the words that are said while there is nothing in it laid over it
             var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -695,7 +699,7 @@ namespace PhotoLikerUI
             SpeakersSplit.FixedPanel = FixedPanel.Panel2; // a window made higher gives the room to the script
             SpeakersSplit.Panel1.Controls.Add(host);
             SpeakersSplit.Panel2.Controls.Add(BuildSpeakers());
-            panel.Controls.Add(SpeakersSplit, 0, 4);
+            panel.Controls.Add(SpeakersSplit, 0, 5);
             return panel;
         }
 
@@ -1129,6 +1133,7 @@ namespace PhotoLikerUI
             ThemeGrid(dark);
             Timeline.Dark = dark;
             Timeline.Invalidate();
+            ShowVoiceFit(); // the words under the strip that are not red, amber or green are coloured like the rest
         }
 
         private void ThemeGrid(bool dark)

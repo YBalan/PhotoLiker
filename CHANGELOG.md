@@ -13,6 +13,10 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
+## Unreleased
+
+- Added a picture of how the voice fits in Computer voice: a bar under each line, the video end marked, and words saying if the voice is longer or shorter.
+
 ## 4.8.18 - 2026-12-04
 
 - Added lines you write yourself in Computer voice, with pasted text, subtitles, speakers, Fit to voice and a time strip, so a video with no sound can be voiced.

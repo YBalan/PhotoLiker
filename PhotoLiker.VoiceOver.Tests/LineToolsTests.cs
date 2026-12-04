@@ -317,6 +317,117 @@ public class LineToolsTests
         Assert.Equal(0, VoiceFit.Apply(script, [2.0, 3.0, null, 1.5]));
     }
 
+    // ── How the voice as a whole goes with the lines and the video ──────────
+
+    [Fact]
+    public void Each_line_knows_where_its_voice_ends_and_where_the_next_one_begins()
+    {
+        var script = ScriptOf(Line(0, 3, "a"), Line(3, 6, "b"), Line(6, 8, "c"), Line(8, 10, "d"));
+        var check = VoiceFit.Check(script, [1.0, null, 2.6, 4.0]);
+
+        Assert.Equal(1.0, check[0].End, 6); // fits: its own length
+        Assert.Equal(6.0, check[0].NextStart); // the next that has a voice (the second has none)
+        Assert.Equal(6.0 + 2.6 / 1.3, check[2].End, 6); // 2.6 s in the 2 s that are left is said 1.3 times faster (too long even so, it runs on)
+        Assert.Equal(8.0, check[2].NextStart);
+        Assert.Null(check[3].NextStart); // the last one has the rest of the video
+        Assert.Equal(check[1].Start, check[1].End, 6); // no voice: it ends where it begins
+    }
+
+    [Fact]
+    public void A_voice_that_is_longer_than_the_lines_is_told_by_how_much_and_where_it_ends_after_the_video()
+    {
+        // Spanish after Ukrainian: four lines of 3 s said in 4.2 s each
+        var script = ScriptOf(Line(0, 3, "a"), Line(3, 6, "b"), Line(6, 9, "c"), Line(9, 12, "d"));
+        var check = VoiceFit.Check(script, [4.2, 4.2, 4.2, 4.2]);
+        var summary = VoiceFit.Summarize(script, check, 12);
+
+        Assert.Equal(4, summary.Voiced);
+        Assert.Equal(3, summary.RunsOn); // the last one has all the room it needs
+        Assert.Equal(0, summary.SpedUp);
+        Assert.Equal(16.8, summary.VoiceSeconds, 6);
+        Assert.Equal(12.0, summary.LineSeconds, 6);
+        Assert.Equal(0.4, summary.Pace, 6); // 40 % longer
+        Assert.Equal(check[3].End, summary.VoiceEnd, 6);
+        Assert.True(summary.EndsAfterVideo);
+        Assert.Equal(summary.VoiceEnd - 12, summary.PastEnd, 6);
+        Assert.False(summary.AllFit);
+        Assert.True(summary.MostLate > 1); // the voices that run on pushed the last one later than its line
+        Assert.Equal(check[3].Start - 9, summary.MostLate, 6);
+    }
+
+    [Fact]
+    public void A_voice_that_is_shorter_than_the_lines_is_told_too_and_nothing_is_wrong_with_it()
+    {
+        var script = ScriptOf(Line(0, 3, "a"), Line(3, 6, "b"), Line(6, 9, "c"), Line(9, 12, "d"));
+        var summary = VoiceFit.Summarize(script, VoiceFit.Check(script, [2.0, 2.0, 2.0, 2.0]), 14);
+
+        Assert.Equal(-1.0 / 3, summary.Pace, 6);
+        Assert.Equal(11.0, summary.VoiceEnd, 6);
+        Assert.Equal(-3.0, summary.PastEnd, 6);
+        Assert.True(summary.EndsBeforeVideo);
+        Assert.False(summary.EndsAfterVideo);
+        Assert.True(summary.AllFit); // shorter is not a lack of fit: every line is said in its time
+        Assert.Equal(0, summary.MostLate);
+    }
+
+    [Fact]
+    public void A_voice_that_ends_within_a_second_of_the_video_is_not_before_or_after_it()
+    {
+        var script = ScriptOf(Line(0, 3, "a"), Line(3, 6, "b"));
+        var summary = VoiceFit.Summarize(script, VoiceFit.Check(script, [2.5, 2.5]), 6.5); // ends at 5.5
+
+        Assert.Equal(-1.0, summary.PastEnd, 6);
+        Assert.False(summary.EndsBeforeVideo); // a second is the least that is told
+        Assert.False(summary.EndsAfterVideo);
+    }
+
+    [Fact]
+    public void A_video_whose_length_is_not_known_has_no_end_to_run_past()
+    {
+        var script = ScriptOf(Line(0, 1, "a"), Line(1, 2, "b"));
+        var summary = VoiceFit.Summarize(script, VoiceFit.Check(script, [5.0, 5.0]), 0);
+
+        Assert.Equal(0, summary.PastEnd);
+        Assert.False(summary.EndsAfterVideo);
+        Assert.False(summary.AllFit == false && summary.RunsOn == 0); // the first runs on; the video has nothing to do with it
+        Assert.Equal(1, summary.RunsOn);
+    }
+
+    [Fact]
+    public void Lines_that_have_words_and_no_voice_are_counted_and_the_ones_with_nothing_to_say_are_not()
+    {
+        var script = ScriptOf(Line(0, 3, "a"), Line(3, 6, "b"), Line(6, 9, "   "), Line(9, 12, "d", spoken: "dd"));
+        var summary = VoiceFit.Summarize(script, VoiceFit.Check(script, [2.0, null, null, null]), 12);
+
+        Assert.Equal(1, summary.Voiced);
+        Assert.Equal(2, summary.NotVoiced); // the second and the fourth; the third says nothing
+        Assert.Equal(3.0, summary.LineSeconds, 6); // only the line that has a voice counts for the time
+    }
+
+    [Fact]
+    public void Nothing_is_told_when_no_line_has_a_voice()
+    {
+        var script = ScriptOf(Line(0, 3, "a"));
+        var summary = VoiceFit.Summarize(script, VoiceFit.Check(script, [null]), 10);
+
+        Assert.False(summary.Any);
+        Assert.Equal(0, summary.PastEnd);
+        Assert.False(summary.AllFit);
+        Assert.Equal(1, summary.NotVoiced);
+    }
+
+    [Fact]
+    public void Lines_said_a_little_faster_to_fit_are_counted_apart_from_the_ones_that_run_on()
+    {
+        var script = ScriptOf(Line(0, 2, "a"), Line(2, 4, "b"), Line(4, 6, "c"));
+        var summary = VoiceFit.Summarize(script, VoiceFit.Check(script, [2.4, 1.0, 1.0]), 6); // 2.4 in 2 s: 1.2 times faster
+
+        Assert.Equal(1, summary.SpedUp);
+        Assert.Equal(0, summary.RunsOn);
+        Assert.False(summary.AllFit); // faster is a fit, but not a clean one
+        Assert.False(summary.EndsAfterVideo);
+    }
+
     [Fact]
     public async Task What_the_check_says_is_what_the_voice_track_does()
     {

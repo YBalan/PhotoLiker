@@ -9,9 +9,9 @@ namespace PhotoLikerUI
     /// </summary>
     internal sealed partial class VoiceOverDialog
     {
-        // The colours of an end that does not fit its voice: the voice is said a little faster to fit; it is too long and runs on
-        private static readonly Color SpedUpColor = Color.FromArgb(205, 150, 20);
-        private static readonly Color RunsOnColor = Color.FromArgb(214, 72, 60);
+        // The colours of an end that does not fit its voice: the voice is said a little faster to fit; it is too long and runs on (the same as the voice bars of the strip)
+        private static readonly Color SpedUpColor = TimelineStrip.SpedUpColor;
+        private static readonly Color RunsOnColor = TimelineStrip.RunsOnColor;
 
         internal readonly Button PasteTextButton = new();
         internal readonly Button LineTimesButton = new();
@@ -24,6 +24,19 @@ namespace PhotoLikerUI
 
         // How long the voice of a line is (what the voice said, with the text it said): the lines whose voice does not fit are marked by it
         private readonly Dictionary<ScriptLine, (string Said, double Seconds)> _voiceLengths = [];
+
+        // How the voice of each line goes with its time as it was last worked out (null while the voices are not known), and how the voice as a whole goes with the lines and the video
+        private IReadOnlyList<VoiceFitInfo>? _fitInfo;
+        private VoiceFitSummary? _fitSummary;
+        private int _fitVersion;
+        private int _fitLabelWidth;
+        private string? _timelineTip;
+
+        /// <summary>The words under the strip that tell whether the voice is longer or shorter than the lines and the video (not shown while no line has a voice).</summary>
+        internal readonly Label VoiceFitLabel = new() { Name = "voiceFitLabel", AutoSize = false, Dock = DockStyle.Top, Visible = false, Margin = new Padding(0, 0, 0, 3), Padding = new Padding(2, 0, 0, 0) };
+
+        /// <summary>How the voice as a whole goes with the lines and the video, as it is shown now (null when the voices are not known).</summary>
+        internal VoiceFitSummary? VoiceFitOverall => _fitSummary;
 
         /// <summary>Asks for a text to paste (the window that does); a test answers it. Null when nothing was asked for.</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -269,7 +282,12 @@ namespace PhotoLikerUI
                 files.Add(chosen.TryGetValue(script.Lines[i].Speaker, out var voice) ? work.PhraseOf(script, i, engineId, voice, settings.Speed, join) : null);
 
             if (files.All(f => f is null) || IsDisposed)
+            {
+                // Nothing is said in this language or with this voice (yet): what was shown of another one is not true of it
+                if (!IsDisposed)
+                    ForgetVoiceLengths();
                 return null;
+            }
 
             IReadOnlyList<double?> seconds;
             try
@@ -292,6 +310,7 @@ namespace PhotoLikerUI
             }
 
             MarkVoiceFit();
+            RefreshTimeline(); // the bars of the strip are of these lengths
             return seconds;
         }
 
@@ -307,6 +326,8 @@ namespace PhotoLikerUI
 
             var lengths = KnownVoiceLengths(script);
             var check = lengths.Any(l => l is not null) ? VoiceFit.Check(script, lengths) : null;
+            _fitInfo = check;
+            _fitSummary = check is null ? null : VoiceFit.Summarize(script, check, _videoSeconds);
             for (var row = 0; row < ScriptGrid.Rows.Count && row < script.Lines.Count; row++)
             {
                 var cell = ScriptGrid.Rows[row].Cells["End"];
@@ -317,6 +338,98 @@ namespace PhotoLikerUI
                     LineFit.RunsOn => (RunsOnColor, string.Format(VoiceOverStrings.HintVoiceRunsOnFormat, info.Voice, info.Room)),
                     _ => (Color.Empty, string.Empty),
                 };
+            }
+
+            ShowVoiceFit();
+        }
+
+        // What was measured is of the voice that said it: when there is no voice for the lines as they are, nothing is shown of it
+        private void ForgetVoiceLengths()
+        {
+            _voiceLengths.Clear();
+            MarkVoiceFit();
+            RefreshTimeline();
+        }
+
+        /// <summary>Says under the strip whether the voice is longer or shorter than the lines and the video, in the colour of how bad that is, and tells the strip's tip what its colours are.</summary>
+        private void ShowVoiceFit()
+        {
+            var shown = _fitSummary is { } summary ? VoiceFitText.Of(summary) : null;
+            VoiceFitLabel.Visible = shown is not null;
+            if (shown is { } found)
+            {
+                VoiceFitLabel.Text = found.Text;
+                VoiceFitLabel.ForeColor = found.Mood switch
+                {
+                    VoiceFitMood.Good => TimelineStrip.FitsColor,
+                    VoiceFitMood.Warning => SpedUpColor,
+                    VoiceFitMood.Bad => RunsOnColor,
+                    _ => _dark ? ThemeManager.DarkFore : ThemeManager.LightFore,
+                };
+                FitLabelHeight();
+            }
+
+
+            // The tips are set when they change, not at every move of a dragged block (setting a tip that is showing hides it)
+            var tip = shown is null ? VoiceOverStrings.HintTimeline : VoiceOverStrings.HintTimeline + "\n\n" + VoiceOverStrings.HintVoiceFit;
+            if (tip != _timelineTip)
+            {
+                _timelineTip = tip;
+                _toolTip.SetToolTip(Timeline, tip);
+                _toolTip.SetToolTip(VoiceFitLabel, VoiceOverStrings.HintVoiceFit);
+            }
+        }
+
+        // The label is as high as its words need at the width it has (two lines when they do not fit one)
+        private void FitLabelHeight()
+        {
+            var width = Math.Max(120, VoiceFitLabel.Width - VoiceFitLabel.Padding.Horizontal);
+            var size = TextRenderer.MeasureText(VoiceFitLabel.Text, VoiceFitLabel.Font, new Size(width, int.MaxValue), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding);
+            _fitLabelWidth = VoiceFitLabel.Width;
+            VoiceFitLabel.Height = size.Height + 3;
+        }
+
+        private void OnVoiceFitLabelResized()
+        {
+            if (VoiceFitLabel.Visible && VoiceFitLabel.Width != _fitLabelWidth)
+                FitLabelHeight();
+        }
+
+        /// <summary>
+        /// Measures the voice of the lines as the files have it now (silently), so that the strip and the words under it show how it fits: a video that was voiced before shows it when it is opened, and another language,
+        /// voice or pace shows its own.
+        /// </summary>
+        private async Task RefreshVoiceFitAsync()
+        {
+            if (IsDisposed || IsRunning || _script is not { Lines.Count: > 0 })
+                return;
+
+            try
+            {
+                await MeasureVoiceAsync();
+            }
+            catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or VoiceOverException or OperationCanceledException or ObjectDisposedException)
+            {
+                // The files could not be read just now (or the window is closing): nothing is shown of them
+            }
+        }
+
+        // The pace, the voice of a speaker or the way lines are said together was changed: measured again a moment after the last change (a pace that is turned up with the arrow is not measured at each step)
+        private async void ScheduleVoiceFit()
+        {
+            if (_loading)
+                return;
+
+            var version = ++_fitVersion;
+            try
+            {
+                await Task.Delay(400, _lifetime.Token);
+                if (version == _fitVersion && !IsDisposed)
+                    await RefreshVoiceFitAsync();
+            }
+            catch (OperationCanceledException)
+            {
+                // the window is closing
             }
         }
 
