@@ -943,7 +943,7 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
   **Add names of people** adds the people you labelled in the photos of the folder.
 
   ![The script: the AI buttons, the buttons for the lines, the strip, the grid and the speakers](docs/images/58-voice-script.png)
-- **A video with no sound, or words you write yourself.** When the video has no sound, **Hear it** does not fail: it starts an empty script, and the lines are yours. Above the grid, **Add line** (**Insert**)
+- **A video with no sound, or words you write yourself.** When the video has no sound, **Hear it** does not fail: it starts an empty script, and the lines are yours. The buttons above the grid are pictures only, in one row (hold the pointer over one to see its name and what it does): **Add line** (**Insert**)
   adds an empty line after the picked one, **Split** (**Ctrl+Enter**) cuts the picked line in two where the cursor is (the time is shared by the letters of each part), **Join** joins it with the next one,
   **Delete** takes it away, and **Undo** (**Ctrl+Z**, when the cursor is not in a cell) takes back the last change of the lines, or the last correction. **Start** and **End** can be edited, written like `1:05.250`,
   `1:05` or `65.25`; a line that is moved goes to its place in the order. Lines may overlap: the start of such a line is orange, and the voice says them one after the other. **Import subtitles...** takes the lines
