@@ -88,15 +88,15 @@ namespace PhotoLikerUI
             Ai = AiServiceSettings.Load(),
             EnsureSpeechModel = EnsureVoiceOverSpeechModelAsync,
             EnsureSpeakerModels = EnsureVoiceOverSpeakerModelsAsync,
-            EnsurePiper = EnsureVoiceOverVoicesAsync,
+            EnsureVoices = EnsureVoiceOverVoicesAsync,
             EnsureTextFixModel = EnsureManuscriptFixModelAsync, // the language model of the AI buttons is the one of the Scan manuscripts window
             EnsureVideoEngine = EnsureVideoEngineAsync, // the engine that plays the preview is the one that plays videos in the viewer
             PeopleNames = () => _folderSearch?.People.Names ?? [],
         };
 
-        /// <summary>Asked before the voices of Piper are downloaded. A test answers it.</summary>
-        protected virtual bool ConfirmVoiceDownload(string voices, int megabytes) =>
-            MessageBox.Show(this, string.Format(VoiceOverStrings.DownloadVoicesFormat, voices, megabytes), VoiceOverStrings.DownloadVoicesTitle, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
+        /// <summary>Asked before the voices of Piper or of Kokoro are downloaded. A test answers it.</summary>
+        protected virtual bool ConfirmVoiceDownload(string voices, int megabytes, string engineId = PiperEngine.EngineId) =>
+            MessageBox.Show(this, string.Format(engineId == KokoroEngine.EngineId ? VoiceOverStrings.DownloadKokoroFormat : VoiceOverStrings.DownloadVoicesFormat, voices, megabytes), VoiceOverStrings.DownloadVoicesTitle, MessageBoxButtons.OKCancel, MessageBoxIcon.Question) == DialogResult.OK;
 
         /// <summary>The Whisper model that is picked in the settings (the one the search of speech uses), after asking for it and downloading it if it is not there; null when the person says no.</summary>
         private async Task<string?> EnsureVoiceOverSpeechModelAsync()
@@ -151,21 +151,30 @@ namespace PhotoLikerUI
             return (ToolModels.SpeakerSegmentation.PathIn(_effects.ModelsFolder), ToolModels.SpeakerEmbedding.PathIn(_effects.ModelsFolder));
         }
 
-        /// <summary>Piper and the voice files of these voices: what is not on this computer is asked about and downloaded, with the progress in the status bar.</summary>
+        /// <summary>The files of these voices, from Piper (the program and the voice files) or from Kokoro (the model, the voice file and the phonemizer): what is not on this computer is asked about and downloaded, with the progress in the status bar.</summary>
         private async Task<bool> EnsureVoiceOverVoicesAsync(IReadOnlyList<VoiceInfo> voices)
         {
-            var bytes = PiperCatalog.BytesToDownload(_models.ModelsFolder, voices);
-            if (bytes == 0)
+            var kokoro = voices.Where(v => v.Engine == KokoroEngine.EngineId).ToList();
+            var piper = voices.Where(v => v.Engine == PiperEngine.EngineId).ToList();
+            return await EnsureVoiceFilesAsync(KokoroEngine.EngineId, kokoro, KokoroCatalog.BytesToDownload(_models.ModelsFolder, kokoro),
+                    (progress, token) => KokoroCatalog.DownloadAsync(_models.ModelsFolder, VoiceDownloads, progress, token))
+                && await EnsureVoiceFilesAsync(PiperEngine.EngineId, piper, PiperCatalog.BytesToDownload(_models.ModelsFolder, piper),
+                    (progress, token) => PiperCatalog.DownloadAsync(_models.ModelsFolder, piper, VoiceDownloads, progress, token));
+        }
+
+        private async Task<bool> EnsureVoiceFilesAsync(string engineId, IReadOnlyList<VoiceInfo> voices, long bytes, Func<IProgress<DownloadStatus>, CancellationToken, Task> download)
+        {
+            if (voices.Count == 0 || bytes == 0)
                 return true;
 
             var names = string.Join(", ", voices.Select(v => v.Title.Split('(')[0].Trim()).Distinct());
-            if (!ConfirmVoiceDownload(names, (int)Math.Ceiling(bytes / 1_000_000.0)))
+            if (!ConfirmVoiceDownload(names, (int)Math.Ceiling(bytes / 1_000_000.0), engineId))
                 return false;
 
             try
             {
                 var progress = new Progress<DownloadStatus>(s => SetToolModelStatus(string.Format(VoiceOverStrings.StatusDownloadingFormat, s.What, s.Done / 1_000_000, s.Total / 1_000_000)));
-                await PiperCatalog.DownloadAsync(_models.ModelsFolder, voices, VoiceDownloads, progress, _toolModelStop.Token);
+                await download(progress, _toolModelStop.Token);
                 return true;
             }
             catch (OperationCanceledException)

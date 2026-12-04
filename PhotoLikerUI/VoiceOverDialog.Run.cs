@@ -698,6 +698,9 @@ namespace PhotoLikerUI
         /// <summary>The language of the subtitles: the one the voice speaks (never empty: English when nothing is known).</summary>
         internal string SubtitleLanguage() => VoiceCode() is { Length: > 0 } code ? code : "en";
 
+        /// <summary>Whether the voices of an engine are files that are downloaded the first time they are used (Piper and Kokoro).</summary>
+        private static bool DownloadsItsVoices(string engineId) => engineId is PiperEngine.EngineId or KokoroEngine.EngineId;
+
         /// <summary>The engine of an id; null when it can not be had (no key for it).</summary>
         private IVoiceEngine? GetEngine(string id)
         {
@@ -707,6 +710,7 @@ namespace PhotoLikerUI
             return id switch
             {
                 PiperEngine.EngineId => new PiperEngine(_env.ModelsFolder),
+                KokoroEngine.EngineId => new KokoroEngine(_env.ModelsFolder),
                 WindowsVoiceEngine.EngineId => new WindowsVoiceEngine(),
                 "openai" => _env.Ai.Get(AiVendor.OpenAI) is { } account ? new CloudSpeechEngine(SpeechService.OpenAi, account.ApiKey, _openAiModel, CloudClient) : null,
                 "gemini" => _env.Ai.Get(AiVendor.Gemini) is { } account ? new CloudSpeechEngine(SpeechService.Gemini, account.ApiKey, _geminiModel, CloudClient) : null,
@@ -1350,7 +1354,7 @@ namespace PhotoLikerUI
 
             var chosen = VoiceOverWork.ChooseVoices(script, _voices);
             work.VoiceLabel = VoiceOverWork.LabelOf(script, chosen); // the voices were listed again just now: the track is named after the ones that say the lines
-            if (id == PiperEngine.EngineId && _env.EnsurePiper is { } ensure && !await ensure([.. chosen.Values.DistinctBy(v => v.Key)]))
+            if (DownloadsItsVoices(id) && _env.EnsureVoices is { } ensure && !await ensure([.. chosen.Values.DistinctBy(v => v.Key)]))
                 throw new StepStop(VoiceOverStrings.StatusModelDeclined);
             token.ThrowIfCancellationRequested();
 

@@ -129,6 +129,7 @@ namespace PhotoLikerUI
         public static string HintVoiceLanguage => T();
         public static string LabelEngine => T();
         public static string EnginePiper => T();
+        public static string EngineKokoro => T();
         public static string EngineWindows => T();
         public static string EngineOpenAi => T();
         public static string EngineGemini => T();
@@ -148,6 +149,7 @@ namespace PhotoLikerUI
         public static string HintVoice => T();
         public static string DownloadVoicesTitle => T();
         public static string DownloadVoicesFormat => T();
+        public static string DownloadKokoroFormat => T();
         public static string StatusDownloadingFormat => T();
 
         // 3. The video

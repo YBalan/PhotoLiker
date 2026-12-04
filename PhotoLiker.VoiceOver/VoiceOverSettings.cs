@@ -66,7 +66,7 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The names and terms (see <see cref="Glossary"/>), one per line.</summary>
         public string Glossary { get; set; } = "";
 
-        /// <summary>The voice engine: "piper", "windows", "openai" or "gemini".</summary>
+        /// <summary>The voice engine: "piper", "kokoro", "windows", "openai" or "gemini".</summary>
         public string Engine { get; set; } = PiperEngine.EngineId;
 
         /// <summary>How fast the voices speak: 1 is their own pace.</summary>
@@ -137,7 +137,7 @@ namespace PhotoLiker.VoiceOver
             TargetLanguage = (TargetLanguage ?? "").Trim().ToLowerInvariant();
             Speakers = Math.Clamp(Speakers, 0, 8);
             Glossary ??= "";
-            Engine = new[] { PiperEngine.EngineId, WindowsVoiceEngine.EngineId, "openai", "gemini" }.Contains(Engine) ? Engine : PiperEngine.EngineId;
+            Engine = new[] { PiperEngine.EngineId, KokoroEngine.EngineId, WindowsVoiceEngine.EngineId, "openai", "gemini" }.Contains(Engine) ? Engine : PiperEngine.EngineId;
             Speed = double.IsFinite(Speed) ? Math.Clamp(Speed, MinSpeed, MaxSpeed) : 1.0;
             OpenAiModel = string.IsNullOrWhiteSpace(OpenAiModel) ? CloudSpeechEngine.DefaultModel(SpeechService.OpenAi) : OpenAiModel.Trim();
             GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? CloudSpeechEngine.DefaultModel(SpeechService.Gemini) : GeminiModel.Trim();

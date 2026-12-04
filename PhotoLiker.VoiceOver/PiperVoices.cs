@@ -122,7 +122,7 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
-        private static async Task FetchAsync(HttpClient http, string url, string path, string sha256, string what, long expectedBytes, IProgress<DownloadStatus>? progress, CancellationToken cancellationToken)
+        internal static async Task FetchAsync(HttpClient http, string url, string path, string sha256, string what, long expectedBytes, IProgress<DownloadStatus>? progress, CancellationToken cancellationToken)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var partial = path + ".part";

@@ -75,6 +75,18 @@ public class VoiceOverSettingsTests
         }
     }
 
+    [Theory]
+    [InlineData("piper")]
+    [InlineData("kokoro")]
+    [InlineData("windows")]
+    [InlineData("openai")]
+    [InlineData("gemini")]
+    public void Every_voice_source_is_kept_as_it_is_and_a_name_nobody_knows_gives_the_default(string engine)
+    {
+        Assert.Equal(engine, new VoiceOverSettings { Engine = engine }.Normalized().Engine);
+        Assert.Equal("piper", new VoiceOverSettings { Engine = engine + "-2" }.Normalized().Engine);
+    }
+
     [Fact]
     public void Every_value_is_put_inside_its_range()
     {

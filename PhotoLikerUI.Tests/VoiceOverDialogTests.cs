@@ -253,7 +253,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             Ffmpeg = TestFfmpeg.Path,
             EnsureSpeechModel = speechModel ?? (() => Task.FromResult<string?>(declineModels ? null : "whisper.bin")),
             EnsureSpeakerModels = () => Task.FromResult<(string, string)?>(declineModels ? null : ("segmentation.onnx", "embedding.onnx")),
-            EnsurePiper = piper,
+            EnsureVoices = piper,
             NewRecognizer = _ => doubles.Recognizer,
             NewDiarizer = (_, _) => doubles.Diarizer,
             NewEngine = id => id is "openai" or "gemini" ? null : doubles.Voices, // the stand-in is the voice of Piper and of Windows; the services of the Internet need keys
@@ -1123,7 +1123,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
         var piperOnly = new VoiceOverEnvironment
         {
             ModelsFolder = piperEnvironment.ModelsFolder, Ai = piperEnvironment.Ai, Ffmpeg = TestFfmpeg.Path, EnsureSpeechModel = piperEnvironment.EnsureSpeechModel, EnsureSpeakerModels = piperEnvironment.EnsureSpeakerModels,
-            NewRecognizer = piperEnvironment.NewRecognizer, NewDiarizer = piperEnvironment.NewDiarizer, EnsurePiper = piperEnvironment.EnsurePiper, NewPreview = piperEnvironment.NewPreview,
+            NewRecognizer = piperEnvironment.NewRecognizer, NewDiarizer = piperEnvironment.NewDiarizer, EnsureVoices = piperEnvironment.EnsureVoices, NewPreview = piperEnvironment.NewPreview,
         };
         Ui.Run(() => Create(video, piperOnly, settings: new VoiceOverSettings { Engine = "piper" }), async form =>
         {
@@ -1134,6 +1134,76 @@ public sealed partial class VoiceOverDialogTests : IDisposable
 
             Assert.Equal(VoiceOverStrings.StatusModelDeclined, dialog.StatusText);
             Assert.Equal(["piper:uk_UA-ukrainian_tts-medium/0", "piper:uk_UA-ukrainian_tts-medium/1"], asked.Distinct().Order().ToList().Take(2));
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void TheVoiceSourceBox_OffersKokoroBesidePiper_AndKeepsTheChoice()
+    {
+        var (environment, _) = Env();
+        Ui.Run(() => Create(null, environment, settings: new VoiceOverSettings { Engine = "kokoro" }), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            Assert.Equal([VoiceOverStrings.EnginePiper, VoiceOverStrings.EngineKokoro, VoiceOverStrings.EngineWindows, VoiceOverStrings.EngineOpenAi, VoiceOverStrings.EngineGemini],
+                dialog.EngineCombo.Items.Cast<object>().Select(item => item.ToString()));
+            Assert.Equal(VoiceOverStrings.EngineKokoro, dialog.EngineCombo.SelectedItem!.ToString());
+
+            dialog.CloseButton.PerformClick();
+            await Task.CompletedTask;
+        });
+
+        Assert.Equal("kokoro", VoiceOverSettings.Load(SettingsFile).Engine);
+    }
+
+    [Fact]
+    public void Kokoro_ListsItsVoicesOfFourLanguages_NoneForUkrainian_AndIsAskedForBeforeItSays()
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var asked = new List<string>();
+        var (seed, _) = Env(piper: voices =>
+        {
+            asked.AddRange(voices.Select(v => v.Key));
+            return Task.FromResult(false);
+        });
+
+        // The real Kokoro engine (it lists its voices without having its files); saying with it asks first, and a no leaves things as they were
+        var kokoroOnly = new VoiceOverEnvironment
+        {
+            ModelsFolder = seed.ModelsFolder, Ai = seed.Ai, Ffmpeg = TestFfmpeg.Path, EnsureSpeechModel = seed.EnsureSpeechModel, EnsureSpeakerModels = seed.EnsureSpeakerModels,
+            NewRecognizer = seed.NewRecognizer, NewDiarizer = seed.NewDiarizer, EnsureVoices = seed.EnsureVoices, NewPreview = seed.NewPreview,
+        };
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, kokoroOnly, settings: new VoiceOverSettings { Engine = "kokoro" }), async form =>
+        {
+            var dialog = await HeardDialog((VoiceOverDialog)form);
+
+            // The language of the video is Ukrainian, which Kokoro does not speak
+            await dialog.RefreshVoicesAsync();
+            Assert.Empty(dialog.Voices);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusNoVoicesFormat, "Ukrainian (uk)"), dialog.StatusText);
+
+            PickVoiceLanguage(dialog, "fr");
+            await dialog.RefreshVoicesAsync();
+            Assert.Equal(["kokoro:ff_siwis"], dialog.Voices.Select(v => v.Key));
+
+            PickVoiceLanguage(dialog, "ru");
+            await dialog.RefreshVoicesAsync();
+            Assert.Empty(dialog.Voices);
+
+            PickVoiceLanguage(dialog, "en");
+            await dialog.RefreshVoicesAsync();
+            Assert.Equal(13, dialog.Voices.Count); // American and British
+            Assert.All(dialog.Voices, v => Assert.Equal("kokoro", v.Engine));
+
+            Assert.False(await dialog.VoiceAsync());
+
+            Assert.Equal(VoiceOverStrings.StatusModelDeclined, dialog.StatusText);
+            Assert.NotEmpty(asked);
+            Assert.All(asked, key => Assert.StartsWith("kokoro:", key, StringComparison.Ordinal));
         }, seconds: 180);
     }
 

@@ -885,6 +885,7 @@ namespace PhotoLikerUI
             EngineCombo.Items.AddRange(
             [
                 new Choice<string>(PiperEngine.EngineId, VoiceOverStrings.EnginePiper),
+                new Choice<string>(KokoroEngine.EngineId, VoiceOverStrings.EngineKokoro),
                 new Choice<string>(WindowsVoiceEngine.EngineId, VoiceOverStrings.EngineWindows),
                 new Choice<string>("openai", VoiceOverStrings.EngineOpenAi),
                 new Choice<string>("gemini", VoiceOverStrings.EngineGemini),
@@ -1163,8 +1164,8 @@ namespace PhotoLikerUI
         /// <summary>The two models that tell the speakers apart, after asking and downloading; null when the person said no.</summary>
         public Func<Task<(string Segmentation, string Embedding)?>>? EnsureSpeakerModels { get; init; }
 
-        /// <summary>Piper and the voice files of these voices, after asking and downloading; false when the person said no.</summary>
-        public Func<IReadOnlyList<VoiceInfo>, Task<bool>>? EnsurePiper { get; init; }
+        /// <summary>The files of these voices (Piper and its voice files, or the Kokoro model, voices and phonemizer), after asking and downloading; false when the person said no.</summary>
+        public Func<IReadOnlyList<VoiceInfo>, Task<bool>>? EnsureVoices { get; init; }
 
         public Func<string, IWordRecognizer> NewRecognizer { get; init; } = path => new WhisperWordRecognizer(path);
 
