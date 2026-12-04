@@ -27,10 +27,6 @@ namespace PhotoLikerUI
         private readonly ToolStripMenuItem _deleteItem = new();
         private readonly ToolStripMenuItem _importItem = new();
 
-        /// <summary>Asks which file of subtitles to take (the Open window of Windows); a test answers it. Gets the title, the kinds of file and the folder to begin in; null when nothing was picked.</summary>
-        [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
-        internal FilePrompt? AskSubtitlesToImport { get; set; }
-
         /// <summary>Asks a question that is answered yes or no (a test answers it): gets the question.</summary>
         [Browsable(false), DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         internal Func<string, bool>? AskYesNo { get; set; }
@@ -58,7 +54,9 @@ namespace PhotoLikerUI
             _toolTip.SetToolTip(DeleteLineButton, VoiceOverStrings.HintDeleteLine);
             _toolTip.SetToolTip(ImportSubtitlesButton, VoiceOverStrings.HintImportSubtitles);
             _toolTip.SetToolTip(UndoLinesButton, VoiceOverStrings.HintUndoLines);
-            row.Controls.AddRange([AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton]);
+            row.Controls.AddRange([AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, UndoLinesButton, ImportSubtitlesButton]);
+            AddSubtitleTools(row);
+            AddTimeTools(row);
 
             // The same, under the right button of the mouse on a line
             _addItem.Text = VoiceOverStrings.AddLine;
@@ -69,7 +67,7 @@ namespace PhotoLikerUI
             _deleteItem.Text = VoiceOverStrings.DeleteLine;
             _deleteItem.ShortcutKeyDisplayString = "Delete";
             _importItem.Text = VoiceOverStrings.ImportSubtitles;
-            _lineMenu.Items.AddRange([_addItem, _splitItem, _mergeItem, _deleteItem, new ToolStripSeparator(), _importItem]);
+            _lineMenu.Items.AddRange([_addItem, _splitItem, _mergeItem, _deleteItem, new ToolStripSeparator(), _speakerItem, _timesItem, new ToolStripSeparator(), _pasteItem, _importItem, _fromVideoItem]);
             ScriptGrid.ContextMenuStrip = _lineMenu;
             return row;
         }
@@ -87,6 +85,10 @@ namespace PhotoLikerUI
             _mergeItem.Click += (_, _) => MergeLines();
             _deleteItem.Click += (_, _) => DeleteLine();
             _importItem.Click += (_, _) => ImportSubtitles();
+            WireSpeakerEvents();
+            WireTimeEvents();
+            WireSubtitleEvents();
+            WireTimeline();
 
             // The right button picks the line it is on, as the left one does
             ScriptGrid.CellMouseDown += (_, e) =>
@@ -99,21 +101,36 @@ namespace PhotoLikerUI
                 var idle = !IsRunning;
                 var picked = PickedLine;
                 _addItem.Enabled = _importItem.Enabled = idle && _video is not null;
-                _splitItem.Enabled = _deleteItem.Enabled = idle && picked >= 0;
-                _mergeItem.Enabled = idle && picked >= 0 && _script is { } script && picked < script.Lines.Count - 1;
+                _fromVideoItem.Enabled = idle && _embedded.Count > 0;
+                _splitItem.Enabled = idle && picked >= 0;
+                _deleteItem.Enabled = _speakerItem.Enabled = idle && picked >= 0;
+                _mergeItem.Enabled = idle && CanMerge();
+                FillSpeakerMenu();
                 _lineMenu.Renderer = _dark ? new DarkToolStripRenderer() : new ToolStripProfessionalRenderer();
                 _lineMenu.BackColor = _dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBack;
                 _lineMenu.ForeColor = _dark ? ThemeManager.DarkFore : ThemeManager.LightFore;
             };
         }
 
+        // One line that has another after it, or many that are picked and follow each other, can be joined
+        private bool CanMerge()
+        {
+            if (_script is not { } script)
+                return false;
+
+            var rows = SelectedLines;
+            return rows.Count >= 2 ? rows[^1] - rows[0] == rows.Count - 1 : PickedLine is var picked and >= 0 && picked < script.Lines.Count - 1;
+        }
+
         private void UpdateLineButtons(bool idle, bool haveVideo, bool haveScript)
         {
             var picked = PickedLine;
-            AddLineButton.Enabled = ImportSubtitlesButton.Enabled = idle && haveVideo;
+            AddLineButton.Enabled = ImportSubtitlesButton.Enabled = AddSpeakerButton.Enabled = idle && haveVideo;
             SplitLineButton.Enabled = DeleteLineButton.Enabled = idle && haveScript && picked >= 0;
-            MergeLinesButton.Enabled = idle && haveScript && picked >= 0 && picked < _script!.Lines.Count - 1;
+            MergeLinesButton.Enabled = idle && haveScript && CanMerge();
             UndoLinesButton.Enabled = idle && _undo.Count > 0;
+            UpdateTimeButtons(idle, haveVideo, haveScript);
+            FromVideoButton.Enabled = idle && haveVideo && _embedded.Count > 0;
         }
 
         // The keys of the script: Ctrl+Z takes the last change back, Ctrl+Enter cuts the line where the cursor is, Insert adds a line, Delete takes the picked one away (not while a cell is being typed in:
@@ -200,7 +217,7 @@ namespace PhotoLikerUI
 
         // ── The grid ────────────────────────────────────────────────────────
 
-        private object[] RowOf(Script script, ScriptLine line) => [PlayGlyph, Transcript.Format(line.Start), Transcript.Format(line.End), script.LabelOf(line.Speaker), line.Text, line.Spoken];
+        private object[] RowOf(Script script, ScriptLine line) => [PlayGlyph, Transcript.Format(line.Start), Transcript.Format(line.End), line.Speaker, line.Text, line.Spoken];
 
         // The row of a line shows what the line is now
         private void UpdateRow(int row)
@@ -258,7 +275,7 @@ namespace PhotoLikerUI
                 RebuildSpeakers();
             RecomputeProposals();
             UpdatePreviewMarks();
-            MarkOverlaps();
+            MarkTimes();
             UpdateEnabled();
         }
 
@@ -286,7 +303,10 @@ namespace PhotoLikerUI
         // ── Add, cut, join, take away ───────────────────────────────────────
 
         /// <summary>Adds an empty line after the one that is picked (at the end when none is), and puts the cursor in it.</summary>
-        internal void AddLine()
+        internal void AddLine() => AddNewLine(script => ScriptEditor.Add(script, PickedLine, _videoSeconds));
+
+        // Adds a line that the function makes in the script (it says where the line is), shows it, and puts the cursor in it
+        private void AddNewLine(Func<Script, int> make)
         {
             if (IsRunning || _video is null)
                 return;
@@ -296,29 +316,30 @@ namespace PhotoLikerUI
             StopSound();
             PushSnapshot();
             var speakers = script.Speakers.Count;
-            var at = ScriptEditor.Add(script, PickedLine, _videoSeconds);
+            var at = make(script);
             SaveScript();
             InsertRow(at);
             LinesChanged(speakers);
             PickRow(at);
         }
 
-        /// <summary>Takes the picked line away; the one after it is picked.</summary>
+        /// <summary>Takes the lines that are picked away (the picked line, or all of the many); the one that is next to the first of them is picked.</summary>
         internal void DeleteLine()
         {
-            var row = PickedLine;
-            if (IsRunning || _script is not { } script || row < 0 || row >= script.Lines.Count)
+            var rows = SelectedLines;
+            if (IsRunning || _script is not { } script || rows.Count == 0 || rows[0] >= script.Lines.Count)
                 return;
 
             CommitTyping();
             StopSound();
             PushSnapshot();
-            var next = ScriptEditor.Delete(script, row);
+            var next = ScriptEditor.DeleteMany(script, rows);
             SaveScript();
             _fillingGrid = true;
             try
             {
-                ScriptGrid.Rows.RemoveAt(row);
+                foreach (var row in Enumerable.Reverse(rows))
+                    ScriptGrid.Rows.RemoveAt(row);
             }
             finally
             {
@@ -358,23 +379,34 @@ namespace PhotoLikerUI
             PickRow(second);
         }
 
-        /// <summary>Joins the picked line with the one after it.</summary>
+        /// <summary>Joins the picked line with the one after it; many lines that are picked and follow each other are joined into the first of them.</summary>
         internal void MergeLines()
         {
-            var row = PickedLine;
-            if (IsRunning || _script is not { } script || row < 0 || row + 1 >= script.Lines.Count)
+            var rows = SelectedLines;
+            if (IsRunning || _script is not { } script || rows.Count == 0)
+                return;
+
+            if (rows.Count >= 2 && rows[^1] - rows[0] != rows.Count - 1)
+            {
+                SetStatus(VoiceOverStrings.StatusJoinTogether, failure: true);
+                return;
+            }
+
+            var (row, last) = rows.Count >= 2 ? (rows[0], rows[^1]) : (rows[0], rows[0] + 1);
+            if (last >= script.Lines.Count)
                 return;
 
             CommitTyping();
             StopSound();
             PushSnapshot();
-            ScriptEditor.Merge(script, row);
+            ScriptEditor.MergeRange(script, row, last);
             SaveScript();
             UpdateRow(row);
             _fillingGrid = true;
             try
             {
-                ScriptGrid.Rows.RemoveAt(row + 1);
+                for (var at = last; at > row; at--)
+                    ScriptGrid.Rows.RemoveAt(at);
             }
             finally
             {
@@ -457,67 +489,7 @@ namespace PhotoLikerUI
 
             UpdateRow(row);
             UpdatePreviewMarks();
-            MarkOverlaps();
-        }
-
-        // ── Subtitles ───────────────────────────────────────────────────────
-
-        private static string KindsOfSubtitles => $"{VoiceOverStrings.FilterSubtitlesImport}|*.srt;*.vtt|{VoiceOverStrings.FilterAllFiles}|*.*";
-
-        /// <summary>
-        /// Takes the lines from a file of subtitles (.srt or .vtt): each subtitle is a line with its times, said by the first speaker, in the language the person said the video is in (else the one the words are
-        /// told to be in). The lines that were in the script are replaced (after asking), and the speakers stay. Returns whether the lines were taken.
-        /// </summary>
-        internal bool ImportSubtitles()
-        {
-            if (IsRunning || _video is null)
-                return false;
-
-            var start = Path.GetDirectoryName(_video) ?? string.Empty;
-            string? picked;
-            if (AskSubtitlesToImport is { } prompt)
-            {
-                picked = prompt(VoiceOverStrings.PickSubtitlesTitle, KindsOfSubtitles, start);
-            }
-            else
-            {
-                using var dialog = new OpenFileDialog { Title = VoiceOverStrings.PickSubtitlesTitle, Filter = KindsOfSubtitles, InitialDirectory = Directory.Exists(start) ? start : string.Empty, CheckFileExists = true };
-                picked = dialog.ShowDialog(this) == DialogResult.OK ? dialog.FileName : null;
-            }
-
-            if (picked is null)
-                return false;
-
-            var hint = LanguageHint();
-            string text;
-            try
-            {
-                text = SubtitleReader.ReadText(picked, hint);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
-                return false;
-            }
-
-            var cues = SubtitleReader.Parse(text);
-            if (cues.Count == 0)
-            {
-                SetStatus(VoiceOverStrings.StatusImportNone, failure: true);
-                return false;
-            }
-
-            if (_script is { Lines.Count: > 0 } existing && !Ask(string.Format(VoiceOverStrings.ConfirmImportFormat, existing.Lines.Count, cues.Count)))
-                return false;
-
-            CommitTyping();
-            var language = hint ?? SubtitleReader.GuessLanguage(string.Join(' ', cues.Select(c => c.Text))) ?? "en";
-            var script = EnsureHandScript();
-            PushSnapshot();
-            ShowScript(ScriptEditor.FromCues(cues, language, script.Speakers), keepUndo: true);
-            SaveScript();
-            SetStatus(string.Format(VoiceOverStrings.StatusImportedFormat, cues.Count, SpeechLanguages.Describe(language)));
-            return true;
+            MarkTimes();
         }
 
         // ── Asking ──────────────────────────────────────────────────────────

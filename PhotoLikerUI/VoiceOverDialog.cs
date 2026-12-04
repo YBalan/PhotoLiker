@@ -602,7 +602,8 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildScript()
         {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Margin = new Padding(4, 0, 4, 0) };
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Margin = new Padding(4, 0, 4, 0) };
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -610,6 +611,10 @@ namespace PhotoLikerUI
             panel.Controls.Add(BuildScriptHeader(), 0, 0);
             panel.Controls.Add(BuildAiNotes(), 0, 1);
             panel.Controls.Add(BuildLineTools(), 0, 2); // what is done to the lines: add, cut, join, take away, take from subtitles
+            Timeline.Dock = DockStyle.Top; // the lines in the time of the video
+            Timeline.Margin = new Padding(0, 0, 0, 4);
+            _toolTip.SetToolTip(Timeline, VoiceOverStrings.HintTimeline);
+            panel.Controls.Add(Timeline, 0, 3);
 
             // The grid, with the words that are said while there is nothing in it laid over it
             var host = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0) };
@@ -630,7 +635,7 @@ namespace PhotoLikerUI
             SpeakersSplit.FixedPanel = FixedPanel.Panel2; // a window made higher gives the room to the script
             SpeakersSplit.Panel1.Controls.Add(host);
             SpeakersSplit.Panel2.Controls.Add(BuildSpeakers());
-            panel.Controls.Add(SpeakersSplit, 0, 3);
+            panel.Controls.Add(SpeakersSplit, 0, 4);
             return panel;
         }
 
@@ -745,15 +750,27 @@ namespace PhotoLikerUI
             var group = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 4, 0, 0) };
             group.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             group.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            group.Controls.Add(Heading(VoiceOverStrings.GroupSpeakers), 0, 0);
+
+            // The title of the speakers, with the button that adds one (a script that is written by hand may have more than the one it starts with)
+            var heading = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+            var title = Heading(VoiceOverStrings.GroupSpeakers);
+            title.Margin = new Padding(0, 6, 12, 2);
+            MakeButton(AddSpeakerButton, VoiceOverStrings.AddSpeaker, 100);
+            AddSpeakerButton.Name = "addSpeakerButton";
+            AddSpeakerButton.Margin = new Padding(0, 2, 0, 0);
+            _toolTip.SetToolTip(AddSpeakerButton, VoiceOverStrings.HintAddSpeaker);
+            heading.Controls.AddRange([title, AddSpeakerButton]);
+            group.Controls.Add(heading, 0, 0);
 
             var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
             SpeakersPanel.AutoSize = true;
-            SpeakersPanel.ColumnCount = 4;
+            SpeakersPanel.ColumnCount = 6;
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 200));
             SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36)); // the button that plays an example of the voice
+            SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 32)); // the button that takes the speaker away
+            SpeakersPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // what is left over: the buttons keep their size
             SpeakersPanel.Dock = DockStyle.Top;
             scroll.Controls.Add(SpeakersPanel);
             group.Controls.Add(scroll, 0, 1);
@@ -1030,7 +1047,7 @@ namespace PhotoLikerUI
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
             _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton })
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)
@@ -1049,6 +1066,8 @@ namespace PhotoLikerUI
             oldTranslate?.Dispose();
 
             ThemeGrid(dark);
+            Timeline.Dark = dark;
+            Timeline.Invalidate();
         }
 
         private void ThemeGrid(bool dark)
@@ -1102,7 +1121,7 @@ namespace PhotoLikerUI
             ScriptGrid.AllowUserToAddRows = false;
             ScriptGrid.AllowUserToDeleteRows = false;
             ScriptGrid.AllowUserToResizeRows = false;
-            ScriptGrid.MultiSelect = false;
+            ScriptGrid.MultiSelect = true; // Ctrl and Shift pick many lines: what is done to lines (take away, join, move in time, a speaker) is done to all of them
             ScriptGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             ScriptGrid.EditMode = DataGridViewEditMode.EditOnEnter;
             ScriptGrid.AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells;
@@ -1113,7 +1132,8 @@ namespace PhotoLikerUI
             // The times are written by the person (1:05.250); a line starts and ends there in the video
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Start", HeaderText = VoiceOverStrings.ColumnStart, Width = 74, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintTimes });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "End", HeaderText = VoiceOverStrings.ColumnEnd, Width = 74, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintTimes });
-            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Speaker", HeaderText = VoiceOverStrings.ColumnSpeaker, ReadOnly = true, Width = 100, SortMode = DataGridViewColumnSortMode.NotSortable });
+            // The speaker of the line is picked from the list of the speakers of the script (the cell holds the number of the speaker)
+            ScriptGrid.Columns.Add(MakeSpeakerColumn());
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Text", HeaderText = VoiceOverStrings.ColumnText, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Spoken", HeaderText = VoiceOverStrings.ColumnSpoken, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
         }

@@ -158,6 +158,10 @@ internal sealed class StandInPreview : Panel, IVideoPreview
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool IsPlaying { get; set; }
 
+    /// <summary>Where the video is now (milliseconds): a test moves it.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public long TimeMs { get; set; }
+
     /// <summary>Every place the video was asked to be shown at (milliseconds).</summary>
     public List<long> Shown { get; } = [];
 
@@ -210,7 +214,7 @@ internal sealed class StandInPreview : Panel, IVideoPreview
 
 /// <summary>The Computer voice window opened for real, with stand-ins for everything that is big or outside (the models, the voices, the AI services, FilmCraft).</summary>
 [Collection(WindowsCollection.Name)]
-public sealed class VoiceOverDialogTests : IDisposable
+public sealed partial class VoiceOverDialogTests : IDisposable
 {
     private readonly TempFolder _folder = new();
     private string SettingsFile => _folder.File("voice-over-settings.json");
@@ -384,8 +388,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal([0, 1], script.Lines.Select(l => l.Speaker));
             Assert.Equal(2, dialog.ScriptGrid.Rows.Count);
             Assert.Equal("Привіт, це Лена.", dialog.ScriptGrid.Rows[0].Cells["Text"].Value);
-            Assert.Equal("Speaker 1", dialog.ScriptGrid.Rows[0].Cells["Speaker"].Value);
-            Assert.Equal("Speaker 2", dialog.ScriptGrid.Rows[1].Cells["Speaker"].Value);
+            Assert.Equal("Speaker 1", dialog.ScriptGrid.Rows[0].Cells["Speaker"].FormattedValue);
+            Assert.Equal("Speaker 2", dialog.ScriptGrid.Rows[1].Cells["Speaker"].FormattedValue);
             Assert.Equal(2, Ui.Controls<TextBox>(dialog.SpeakersPanel).Count());
             Assert.Equal(2, Ui.Controls<ComboBox>(dialog.SpeakersPanel).Count());
 
@@ -622,8 +626,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             var name = Ui.Controls<TextBox>(dialog.SpeakersPanel).First(t => t.Name == "SpeakerName0");
             name.Text = "Olena";
 
-            Assert.Equal("Olena", dialog.ScriptGrid.Rows[0].Cells["Speaker"].Value);
-            Assert.Equal("Speaker 2", dialog.ScriptGrid.Rows[1].Cells["Speaker"].Value);
+            Assert.Equal("Olena", dialog.ScriptGrid.Rows[0].Cells["Speaker"].FormattedValue);
+            Assert.Equal("Speaker 2", dialog.ScriptGrid.Rows[1].Cells["Speaker"].FormattedValue);
             Assert.Equal("Olena", Script.Load(dialog.Work!.ScriptPath)!.Speakers[0].Name);
             await Task.CompletedTask;
         }, seconds: 180);
@@ -2223,7 +2227,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             dialog.FixerOverride = (text, _, _) => text.Replace("Лена", "Олена").Replace("Добрий", "Добрим");
             Pick(dialog, 0);
             Assert.True(await dialog.FixPickedAsync()); // Лена -> Олена
-            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Speaker"]; // a cell that is not typed in (the times are, now)
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Play"]; // a cell that is not typed in (the times are, and the speaker is picked from a list)
             Assert.True(await dialog.FixPickedAsync()); // Добрий -> Добрим
             Assert.Equal(["Привіт, це Олена.", "Добрим день."], dialog.Script!.Lines.Select(l => l.Text));
 
@@ -4102,8 +4106,8 @@ public sealed class VoiceOverDialogTests : IDisposable
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
 
-            Assert.Equal(2, dialog.SpeakersPanel.Controls.OfType<Button>().Count());
-            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.False(b.Enabled)); // no voice: nothing to hear
+            Assert.Equal(2, SampleButtons(dialog).Count());
+            Assert.All(SampleButtons(dialog), b => Assert.False(b.Enabled)); // no voice: nothing to hear
             Assert.False(await dialog.SampleAsync(0)); // pressed all the same: it says so, and nothing happens
             Assert.Equal(string.Format(VoiceOverStrings.StatusNoVoicesFormat, PhotoLiker.Video.SpeechLanguages.Describe("uk")), dialog.StatusText);
         }, seconds: 180);
@@ -4138,7 +4142,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             .Answer((_, _) =>
             {
                 told.Add(window!.StatusText); // what the window says while the program waits
-                buttonsEnabled.AddRange(window.SpeakersPanel.Controls.OfType<Button>().Select(b => b.Enabled)); // the examples of the voices wait for the step to end
+                buttonsEnabled.AddRange(SampleButtons(window).Select(b => b.Enabled)); // the examples of the voices wait for the step to end
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) });
             })
             .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(ServiceWav()) }));
@@ -4155,7 +4159,7 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal(string.Format(VoiceOverStrings.StatusServiceBusyFormat, 2), Assert.Single(told)); // the second it asked for, and one more
             Assert.Equal(2, buttonsEnabled.Count);
             Assert.All(buttonsEnabled, enabled => Assert.False(enabled));
-            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.True(b.Enabled)); // and are there again when it has ended
+            Assert.All(SampleButtons(dialog), b => Assert.True(b.Enabled)); // and are there again when it has ended
             Assert.True(File.Exists(dialog.Work!.VoicePath)); // the voice track is there
             Assert.Equal(string.Format(VoiceOverStrings.StatusVoicedFormat, 2), dialog.StatusText);
         }, seconds: 180);
@@ -4196,7 +4200,7 @@ public sealed class VoiceOverDialogTests : IDisposable
 
             Assert.False(dialog.IsRunning);
             Assert.Equal(VoiceOverStrings.StatusStopped, dialog.StatusText);
-            Assert.All(dialog.SpeakersPanel.Controls.OfType<Button>(), b => Assert.True(b.Enabled));
+            Assert.All(SampleButtons(dialog), b => Assert.True(b.Enabled));
         }, seconds: 180);
     }
 
@@ -4485,7 +4489,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal(Transcript.Format(lines[i].End), cells["End"].Value);
             Assert.Equal(lines[i].Text, cells["Text"].Value);
             Assert.Equal(lines[i].Spoken, cells["Spoken"].Value);
-            Assert.Equal(dialog.Script.LabelOf(lines[i].Speaker), cells["Speaker"].Value);
+            Assert.Equal(lines[i].Speaker, cells["Speaker"].Value); // the cell holds the number of the speaker
+            Assert.Equal(dialog.Script.LabelOf(lines[i].Speaker), cells["Speaker"].FormattedValue); // and shows the name
         }
     }
 
@@ -4505,7 +4510,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.Equal(["Play", "Start", "End", "Speaker", "Text", "Spoken"], dialog.ScriptGrid.Columns.Cast<DataGridViewColumn>().Select(c => c.Name));
             Assert.False(dialog.ScriptGrid.Columns["Start"]!.ReadOnly);
             Assert.False(dialog.ScriptGrid.Columns["End"]!.ReadOnly);
-            Assert.True(dialog.ScriptGrid.Columns["Speaker"]!.ReadOnly);
+            Assert.False(dialog.ScriptGrid.Columns["Speaker"]!.ReadOnly); // the speaker is picked from a list
+            Assert.IsType<DataGridViewComboBoxColumn>(dialog.ScriptGrid.Columns["Speaker"]);
             Assert.Equal(VoiceOverStrings.HintTimes, dialog.ScriptGrid.Columns["Start"]!.ToolTipText);
             Assert.Equal("0:00.100", dialog.ScriptGrid.Rows[0].Cells["Start"].Value);
             Assert.Equal("0:01.000", dialog.ScriptGrid.Rows[0].Cells["End"].Value);
@@ -4858,14 +4864,14 @@ public sealed class VoiceOverDialogTests : IDisposable
             Assert.False(PressKey(dialog, Keys.Insert));
             Assert.Equal(3, script.Lines.Count);
 
-            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Speaker"]; // a cell that is not typed in
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[1].Cells["Play"]; // a cell that is not typed in
             Assert.False(dialog.ScriptGrid.IsCurrentCellInEditMode);
             Assert.True(PressKey(dialog, Keys.Insert));
             Assert.Equal(4, script.Lines.Count);
-            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[dialog.PickedLine].Cells["Speaker"];
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[dialog.PickedLine].Cells["Play"];
             Assert.True(PressKey(dialog, Keys.Delete));
             Assert.Equal(3, script.Lines.Count);
-            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[0].Cells["Speaker"];
+            dialog.ScriptGrid.CurrentCell = dialog.ScriptGrid.Rows[0].Cells["Play"];
             Assert.True(PressKey(dialog, Keys.Control | Keys.Enter)); // cut in the middle
             Assert.Equal(4, script.Lines.Count);
             Assert.True(PressCtrlZ(dialog) || dialog.UndoCorrection());
@@ -4923,7 +4929,8 @@ public sealed class VoiceOverDialogTests : IDisposable
             var dialog = await HeardDialog((VoiceOverDialog)form);
             var menu = Assert.IsType<ContextMenuStrip>(dialog.ScriptGrid.ContextMenuStrip);
 
-            Assert.Equal([VoiceOverStrings.AddLine, VoiceOverStrings.SplitLine, VoiceOverStrings.MergeLines, VoiceOverStrings.DeleteLine, VoiceOverStrings.ImportSubtitles], menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text));
+            Assert.Equal([VoiceOverStrings.AddLine, VoiceOverStrings.SplitLine, VoiceOverStrings.MergeLines, VoiceOverStrings.DeleteLine, VoiceOverStrings.MenuSpeaker, VoiceOverStrings.LineTimes, VoiceOverStrings.PasteText, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.FromVideo],
+                menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text));
             Assert.Equal(VoiceOverStrings.HintAddLine, ToolTipOf(dialog, dialog.AddLineButton));
 
             // Its items work on the picked line
@@ -4972,8 +4979,17 @@ public sealed class VoiceOverDialogTests : IDisposable
                 return file;
             };
 
+            // The dash of the second cue says that another person speaks: the window asks whether to make them the speakers (here: no, the lines stay as the file has them)
+            var questions = new List<string>();
+            dialog.AskYesNo = question =>
+            {
+                questions.Add(question);
+                return false;
+            };
+
             Assert.True(dialog.ImportSubtitles());
 
+            Assert.Equal([string.Format(VoiceOverStrings.ConfirmSpeakersFormat, 2, string.Join(", ", string.Format(VoiceOverStrings.SpeakerLabelFormat, 1), string.Format(VoiceOverStrings.SpeakerLabelFormat, 2)))], questions);
             Assert.Contains("*.srt;*.vtt", asked);
             Assert.Equal(["Добрий день.", "Як ваші справи? Дякую, добре."], dialog.Script!.Lines.Select(l => l.Text));
             Assert.Equal([(1.0, 3.5), (5.0, 8.0)], dialog.Script.Lines.Select(l => (l.Start, l.End)));

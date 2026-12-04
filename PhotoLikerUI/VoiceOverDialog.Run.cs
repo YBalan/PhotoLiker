@@ -216,20 +216,17 @@ namespace PhotoLikerUI
             DoAllButton.Enabled = idle && haveVideo;
             StopButton.Enabled = !idle;
             ScriptGrid.ReadOnly = !idle;
-            foreach (var sample in SpeakersPanel.Controls.OfType<Button>())
+            foreach (var sample in SpeakersPanel.Controls.OfType<Button>().Where(b => b.Name.StartsWith("SpeakerSample", StringComparison.Ordinal)))
                 sample.Enabled = idle && _voices.Count > 0;
 
             UpdateLineButtons(idle, haveVideo, haveScript);
 
-            // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the speaker and the button are not texts to edit (the times are written)
-            if (idle)
-            {
-                foreach (var name in new[] { "Play", "Speaker" })
-                {
-                    if (ScriptGrid.Columns[name] is { } column)
-                        column.ReadOnly = true;
-                }
-            }
+            // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the button is not a text to edit (the times are written, the speaker is picked)
+            if (idle && ScriptGrid.Columns["Play"] is { } play)
+                play.ReadOnly = true;
+
+            Timeline.Enabled = idle;
+            RefreshTimeline();
         }
 
         // ── The video and the folder ────────────────────────────────────────
@@ -247,6 +244,7 @@ namespace PhotoLikerUI
             VideoBox.Text = string.Empty;
             AudioBox.Text = string.Empty;
             ShowAiNotes(null);
+            _embedded = [];
             _infoLabel.Text = VoiceOverStrings.NoVideo;
             ShowScript(null);
         }
@@ -295,6 +293,7 @@ namespace PhotoLikerUI
             _work = null;
             _videoSeconds = 0;
             _videoHasNoSound = false;
+            _embedded = [];
             _infoLabel.Text = VoiceOverStrings.InfoUnknown;
             try
             {
@@ -309,6 +308,10 @@ namespace PhotoLikerUI
                 _infoLabel.Text = VoiceOverStrings.InfoUnknown;
             }
 
+            if (IsDisposed)
+                return;
+
+            await ReadEmbeddedSubtitlesAsync(path);
             if (IsDisposed)
                 return;
 
@@ -472,6 +475,8 @@ namespace PhotoLikerUI
         private void ShowScript(Script? script, bool keepUndo = false)
         {
             StopSound();
+            if (!ReferenceEquals(_script, script))
+                _voiceLengths.Clear(); // how long the voices of the lines are was measured for the lines that were
             _script = script;
             // To say shows what the voice says in the language that is picked: the translation into it that was made before, not one into another language the video was given a voice in last time
             script?.UseSpokenLanguage(VoiceCode());
@@ -481,6 +486,7 @@ namespace PhotoLikerUI
             try
             {
                 ScriptGrid.Rows.Clear();
+                RefreshSpeakerChoices();
                 if (script is not null)
                 {
                     foreach (var line in script.Lines)
@@ -508,19 +514,8 @@ namespace PhotoLikerUI
             RebuildSpeakers();
             RecomputeProposals();
             UpdatePreviewMarks();
-            MarkOverlaps();
+            MarkTimes();
             UpdateEnabled();
-        }
-
-        private void RefreshSpeakerColumn()
-        {
-            if (_script is null)
-                return;
-
-            _fillingGrid = true;
-            for (var i = 0; i < _script.Lines.Count && i < ScriptGrid.Rows.Count; i++)
-                ScriptGrid.Rows[i].Cells["Speaker"].Value = _script.LabelOf(_script.Lines[i].Speaker);
-            _fillingGrid = false;
         }
 
         private void RefreshTextColumns()
@@ -597,7 +592,7 @@ namespace PhotoLikerUI
                 {
                     SpeakersPanel.RowCount = 1;
                     SpeakersPanel.Controls.Add(new Label { Text = VoiceOverStrings.NoSpeakersYet, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, 4, 0, 0) }, 0, 0);
-                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 4);
+                    SpeakersPanel.SetColumnSpan(SpeakersPanel.GetControlFromPosition(0, 0)!, 5);
                     return;
                 }
 
@@ -615,7 +610,7 @@ namespace PhotoLikerUI
                         if (_fillingSpeakers)
                             return;
                         captured.Name = name.Text;
-                        RefreshSpeakerColumn();
+                        RefreshSpeakerChoices();
                         SaveScript();
                     };
                     _toolTip.SetToolTip(name, VoiceOverStrings.HintSpeakerName);
@@ -656,6 +651,24 @@ namespace PhotoLikerUI
                     SpeakersPanel.Controls.Add(name, 1, row);
                     SpeakersPanel.Controls.Add(voice, 2, row);
                     SpeakersPanel.Controls.Add(sample, 3, row);
+
+                    // The button that takes the speaker away: for one that says nothing (a line that is said by them keeps them), and not the only one
+                    var remove = new Button
+                    {
+                        Text = ((char)0x00D7).ToString(),
+                        Name = $"SpeakerRemove{speaker.Number}",
+                        Dock = DockStyle.Fill,
+                        Margin = new Padding(4, 2, 0, 2),
+                        Enabled = !IsRunning && _script.Speakers.Count > 1 && !_script.Lines.Any(l => l.Speaker == speaker.Number),
+                        FlatStyle = _dark ? FlatStyle.Flat : FlatStyle.Standard,
+                        BackColor = _dark ? ThemeManager.DarkBackAlt : SystemColors.Control,
+                        ForeColor = _dark ? ThemeManager.DarkFore : SystemColors.ControlText,
+                    };
+                    if (_dark)
+                        remove.FlatAppearance.BorderColor = ThemeManager.DarkBorder;
+                    remove.Click += (_, _) => RemoveSpeaker(captured.Number);
+                    _toolTip.SetToolTip(remove, VoiceOverStrings.HintRemoveSpeaker);
+                    SpeakersPanel.Controls.Add(remove, 4, row);
                     row++;
                 }
             }
@@ -1357,6 +1370,7 @@ namespace PhotoLikerUI
             SetStatus(VoiceOverStrings.StatusTrack);
             var seconds = Math.Max(_videoSeconds, File.Exists(work.AudioPath) ? WavFile.Read(work.AudioPath).Seconds : 0);
             var placed = await work.BuildTrackAsync(script, phrases, seconds, new VoiceTrackOptions(), null, token);
+            await MeasureVoiceAsync(); // the lines whose voice does not fit their time are marked
             // A track that another program had open (a player) could not be written over: it has a name of its own, and the person is told which
             SetStatus(Path.GetFileName(work.VoicePath) is var trackName && !string.Equals(trackName, Path.GetFileName(work.CanonicalVoicePath), StringComparison.OrdinalIgnoreCase)
                 ? string.Format(VoiceOverStrings.StatusVoicedOtherNameFormat, placed.Count, trackName)

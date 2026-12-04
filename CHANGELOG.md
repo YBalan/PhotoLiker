@@ -17,6 +17,13 @@ Releases before 4.0.1, and the ones since that changed only tests, are not liste
 
 - Added lines you write yourself in Computer voice (add, split, join, delete, set times, import .srt or .vtt), so a video with no sound can be voiced.
 - Changed Hear it to ask before it makes a script anew over the one you have.
+- Added Paste text to Computer voice: it cuts a text into sentences, paragraphs or lines and spreads them over a time you give.
+- Added picking many lines together in Computer voice, to delete, join, give to a speaker, or move, stretch and spread in time.
+- Added a Speaker list to every line in Computer voice, and Add speaker, so a script you write can have more than one voice.
+- Added Fit to voice, and orange or red ends of lines whose voice is too long for their time, in Computer voice.
+- Added Add here, Start here and End here in Computer voice, to take a time from where the video player is.
+- Added From the video in Computer voice, to take the lines from subtitles inside a video file, and names or dashes in subtitles as speakers.
+- Added a strip of the lines in the time of the video in Computer voice: click, drag, stretch and zoom them.
 
 ## 4.8.17 - 2026-12-03
 

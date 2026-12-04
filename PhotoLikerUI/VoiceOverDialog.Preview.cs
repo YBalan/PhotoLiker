@@ -25,8 +25,11 @@ namespace PhotoLikerUI
         /// <summary>The note that stands where the player will be, until it is made, and instead of it when there is no player on this computer (for the tests).</summary>
         internal Label PreviewNote => _previewNote;
 
-        /// <summary>The line that is picked in the script (the row that is selected: a click, an arrow key), or -1 when none is.</summary>
-        internal int PickedLine => ScriptGrid.SelectedRows.Count > 0 ? ScriptGrid.SelectedRows[0].Index : -1;
+        /// <summary>The line that is picked in the script (the row the cursor is in, when it is selected: a click, an arrow key; of many that are picked, the one that was clicked last), or -1 when none is.</summary>
+        internal int PickedLine => ScriptGrid.CurrentRow is { Selected: true } current ? current.Index : ScriptGrid.SelectedRows.Count > 0 ? ScriptGrid.SelectedRows.Cast<DataGridViewRow>().Min(r => r.Index) : -1;
+
+        /// <summary>The lines that are picked (a click picks one; Ctrl and Shift pick more), by their place in the script, in order.</summary>
+        internal IReadOnlyList<int> SelectedLines => [.. ScriptGrid.SelectedRows.Cast<DataGridViewRow>().Select(r => r.Index).Order()];
 
         // A line was picked (a click, an arrow key): the video goes to it
         private async Task OnLinePickedAsync()
@@ -52,6 +55,7 @@ namespace PhotoLikerUI
 
                 await preview.ShowAtAsync(_video, (long)Math.Round(script.Lines[row].Start * 1000));
                 preview.SetCaption(script.Lines[row].Text);
+                Timeline.PlayheadMs = (long)Math.Round(script.Lines[row].Start * 1000);
             }
             catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException or DllNotFoundException or BadImageFormatException)
             {
@@ -83,7 +87,11 @@ namespace PhotoLikerUI
                 if (!IsDisposed)
                     SetStatus(message, failure: true);
             };
-            preview.TimeChanged += at => preview.SetCaption(LineAt(at)?.Text);
+            preview.TimeChanged += at =>
+            {
+                preview.SetCaption(LineAt(at)?.Text);
+                Timeline.PlayheadMs = at;
+            };
             preview.SaidAt = LineTextAt;
             _previewHost.Controls.Add(preview.View);
             _previewNote.Visible = false;

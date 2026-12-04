@@ -1414,8 +1414,36 @@ video is made again with that voice, subtitles and an even loudness, ready for Y
     correction. The columns <em>Start</em> and <em>End</em> can be edited: write a time like <code>1:05.250</code>, <code>1:05</code> or <code>65.25</code>; a line that is moved goes to its place in the order. Lines
     may overlap: the start of such a line is orange, and the voice says them one after the other. <em>Import subtitles...</em> takes the lines, with their times, from a <code>.srt</code> or <code>.vtt</code> file
     (UTF-8, UTF-16 or an old Windows code page) instead of the lines there are; it asks first, and <em>Undo</em> brings them back. <em>Hear it</em> on a video that has a script asks first too, because it makes the
-    script anew. Then the video is voiced like any other: the voice track is as long as the video, and the second audio track (the sound of the video) is not made, as there is none. Not done yet: the speaker of a line
-    picked from a list, pasting a text and spreading it over a time, picking several lines, moving all the lines together, and reading the subtitles that are inside the video file.
+    script anew. Then the video is voiced like any other: the voice track is as long as the video, and the second audio track (the sound of the video) is not made, as there is none.
+  </li>
+  <li>
+    <strong>Many lines, speakers and times.</strong> Pick several lines together (<kbd>Ctrl</kbd> or <kbd>Shift</kbd> and click, or drag over the rows): <em>Delete</em>, <em>Join</em> (for lines that follow each other) and the
+    <em>Speaker</em> item of the menu of the right button work on all of them. The <em>Speaker</em> column of the script is a list: pick who says the line. <em>Add speaker</em> makes one more speaker
+    (<em>Speaker &rarr; New speaker</em> in the menu makes one and gives it the lines that are picked); a speaker who says nothing is taken away with the <strong>&times;</strong> at the end of its row, and one who says some line
+    stays until those lines are given to another. <em>Times...</em> works on the picked lines (on all of them when none is picked): <em>Spread over a time</em> lays them one after the other again, <em>Move by</em> moves
+    them by some seconds (a minus makes them earlier; the lines after them too, if you tick it), and <em>Stretch to a time</em> fits them to a new start and end, keeping the spaces between them in proportion. Each is one
+    step of <em>Undo</em>, and lines that end up in another order are put in order.
+  </li>
+  <li>
+    <strong>Paste text.</strong> <em>Paste text...</em> cuts a text you paste into sentences, paragraphs or lines (a full stop after an abbreviation such as <code>Dr.</code>, or after an initial, does not end a sentence) and lays the
+    pieces one after the other over the time you give: from, to, a silence between them, and the time shared by the length of the words or the same for each line. It can replace the lines there are (after asking);
+    <em>Undo</em> takes it back.
+  </li>
+  <li>
+    <strong>The voice and the time.</strong> After <em>Generate Voice</em> the end of a line whose voice is longer than its time is marked: <strong>orange</strong> when the voice is said a little faster to fit, <strong>red</strong> when it runs on
+    into the next line (the tip of the cell says how long the voice is and how much room it has). <em>Fit to voice</em> writes the real times of the voice to the lines: each starts when its voice does and ends when it is over, and the
+    lines after a voice that runs on are made later. <em>Add here</em>, <em>Start here</em> and <em>End here</em> take a time from where the player (at the right of the script) is: move the video to the place, then press the button
+    (the first press opens the player). <em>Add here</em> makes a line that starts there; the other two set the start or the end of the picked line.
+  </li>
+  <li>
+    <strong>The subtitles inside a video, and who speaks.</strong> <em>From the video...</em> takes the lines from the subtitles that are inside the video file (a film often has some; only a track of text can be read, not one of pictures
+    of the words; the window asks which one when there are many). When subtitles tell who speaks (<code>ANNA: Hello</code>, <code>[Ivan] Hello</code>, or a dash for each person of a talk), the window asks whether to make those people
+    the speakers of the lines; the names are kept, and so are the voices you chose for speakers of the same number.
+  </li>
+  <li>
+    <strong>The strip of lines.</strong> Above the script every line is a block in the time of the video, in the colour of its speaker (lines that lie over each other are above each other). Click a block to pick it
+    (<kbd>Ctrl</kbd> adds it to the picked ones), drag it to move the lines that are picked, drag its edges to change the start or the end (they snap to the edges of other lines, the ends of the video and the place of the player),
+    click an empty place to move the video there, and turn the wheel to zoom. A drag is one step of <em>Undo</em>.
   </li>
   <li>
     <strong>Hear a line, see it, let an AI correct it.</strong> The <strong>play button</strong> at the start of a line plays it: its new voice when the voice has said it as it is now, and the sound of the

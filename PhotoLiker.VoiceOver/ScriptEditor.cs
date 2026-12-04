@@ -33,6 +33,24 @@ namespace PhotoLiker.VoiceOver
         }
 
         /// <summary>
+        /// A script of subtitles that tell who speaks: a line for each cue by its speaker, the speakers named as the file names them. The voices of the speakers of <paramref name="speakers"/> are kept for the
+        /// same numbers (and the names, where the file names none), so that replacing the lines does not lose what the person chose.
+        /// </summary>
+        public static Script FromSpokenCues(SubtitleSpeakers cues, string? language, IEnumerable<ScriptSpeaker>? speakers = null)
+        {
+            var kept = (speakers ?? []).ToDictionary(s => s.Number);
+            var script = NewByHand(language);
+            script.Speakers = [.. cues.Names.Select((name, number) => new ScriptSpeaker
+            {
+                Number = number,
+                Name = name ?? (kept.TryGetValue(number, out var old) ? old.Name : string.Empty),
+                Voice = kept.TryGetValue(number, out var before) ? before.Voice : string.Empty,
+            })];
+            script.Lines.AddRange(cues.Cues.Select(c => new ScriptLine { Start = c.Start, End = c.End, Speaker = c.Speaker, Text = c.Text }));
+            return script;
+        }
+
+        /// <summary>
         /// Adds an empty line after the line <paramref name="after"/> (after the last one when it is not a line of the script), by the same speaker, <see cref="NewLineSeconds"/> long, a little after the line it follows and
         /// not past the end of the video (<paramref name="videoSeconds"/>, 0 when it is not known): when there is no room it is laid back over the end of the line before, which is allowed, but not before that
         /// line begins (the line stays after the one it was added after). Returns the place of the new line.
@@ -189,6 +207,240 @@ namespace PhotoLiker.VoiceOver
             }
 
             return result;
+        }
+
+        // ── Several lines at once ───────────────────────────────────────────
+
+        /// <summary>The longest silence between two lines that are laid over a time (<see cref="Spread"/>), in seconds.</summary>
+        public const double MaximumGapSeconds = 10.0;
+
+        /// <summary>
+        /// When each of the texts is said if they are laid one after the other from <paramref name="from"/> to <paramref name="to"/> with <paramref name="gap"/> between them: the time that is left after the gaps is shared
+        /// by the length of the texts (their letters), or equally. None is shorter than <see cref="MinimumSeconds"/>; when the room is too small for that the gaps are made smaller, and then the lines.
+        /// </summary>
+        public static IReadOnlyList<(double Start, double End)> Times(IReadOnlyList<string> texts, double from, double to, double gap, bool byLetters = true)
+        {
+            var count = texts.Count;
+            if (count == 0)
+                return [];
+
+            var total = Math.Max(0, to - from);
+            gap = Math.Clamp(gap, 0, MaximumGapSeconds);
+            if (count > 1 && gap * (count - 1) > total - count * MinimumSeconds)
+                gap = Math.Max(0, (total - count * MinimumSeconds) / (count - 1)); // the room is small: the silences give way first
+
+            var room = Math.Max(0, total - gap * (count - 1));
+            var weights = texts.Select(t => byLetters ? Math.Max(1, Letters(t)) : 1.0).ToArray();
+            var lengths = SharedByWeight(room, weights);
+
+            var result = new List<(double, double)>(count);
+            var at = from;
+            for (var i = 0; i < count; i++)
+            {
+                result.Add((at, at + lengths[i]));
+                at += lengths[i] + gap;
+            }
+
+            return result;
+        }
+
+        // The room shared by the weights, none less than the least a line can be (the ones below it are given that, and the rest is shared by the others)
+        private static double[] SharedByWeight(double room, double[] weights)
+        {
+            var lengths = new double[weights.Length];
+            var fixedOnes = new bool[weights.Length];
+            var left = room;
+            for (var round = 0; round < weights.Length; round++)
+            {
+                var open = Enumerable.Range(0, weights.Length).Where(i => !fixedOnes[i]).ToList();
+                if (open.Count == 0)
+                    break;
+
+                var sum = open.Sum(i => weights[i]);
+                var again = false;
+                foreach (var i in open)
+                {
+                    lengths[i] = left * weights[i] / sum;
+                    if (lengths[i] < MinimumSeconds && room >= weights.Length * MinimumSeconds)
+                    {
+                        lengths[i] = MinimumSeconds;
+                        fixedOnes[i] = true;
+                        left -= MinimumSeconds;
+                        again = true;
+                    }
+                }
+
+                if (!again)
+                    break;
+            }
+
+            return lengths;
+        }
+
+        /// <summary>
+        /// Lays the texts as lines of the speaker one after the other from <paramref name="from"/> to <paramref name="to"/> (see <see cref="Times"/>). The lines that were there are taken away first when
+        /// <paramref name="replace"/> is set. Returns the place of the first new line.
+        /// </summary>
+        public static int Spread(Script script, IReadOnlyList<string> texts, int speaker, double from, double to, double gap, bool byLetters, bool replace)
+        {
+            if (replace)
+                script.Lines.Clear();
+
+            script.SpeakerOf(speaker);
+            var times = Times(texts, from, to, gap, byLetters);
+            var made = new List<ScriptLine>();
+            for (var i = 0; i < texts.Count; i++)
+                made.Add(new ScriptLine { Start = times[i].Start, End = times[i].End, Speaker = speaker, Text = texts[i] });
+
+            script.Lines.AddRange(made);
+            SortByStart(script);
+            return made.Count == 0 ? -1 : script.Lines.IndexOf(made[0]);
+        }
+
+        /// <summary>
+        /// Lays the lines at these places one after the other over a time again (see <see cref="Times"/>), by the length of what they say or equally; the lines keep their order. False when there are none, or fewer
+        /// than the room allows.
+        /// </summary>
+        public static bool Respread(Script script, IReadOnlyList<int> indices, double from, double to, double gap, bool byLetters)
+        {
+            var picked = Valid(script, indices);
+            if (picked.Count == 0 || to <= from)
+                return false;
+
+            var times = Times([.. picked.Select(i => script.Lines[i].ToSay)], from, to, gap, byLetters);
+            for (var k = 0; k < picked.Count; k++)
+            {
+                script.Lines[picked[k]].Start = times[k].Start;
+                script.Lines[picked[k]].End = times[k].End;
+            }
+
+            return true;
+        }
+
+        /// <summary>Moves the lines at these places by <paramref name="seconds"/> (earlier when it is less than nothing), not before the start of the video: the lines stop where the first of them would. Returns how much they were moved.</summary>
+        public static double Shift(Script script, IReadOnlyList<int> indices, double seconds)
+        {
+            var picked = Valid(script, indices);
+            if (picked.Count == 0)
+                return 0;
+
+            var moved = Math.Max(seconds, -picked.Min(i => script.Lines[i].Start));
+            foreach (var i in picked)
+            {
+                script.Lines[i].Start += moved;
+                script.Lines[i].End += moved;
+            }
+
+            return moved;
+        }
+
+        /// <summary>
+        /// Fits the lines at these places to a new time, keeping the spaces between them in proportion: the first of them starts at <paramref name="start"/> and the last of them ends at <paramref name="end"/>. It is what mends
+        /// subtitles that drift out of step with the video. False when they have no length to stretch, or the new end is not after the new start.
+        /// </summary>
+        public static bool Stretch(Script script, IReadOnlyList<int> indices, double start, double end)
+        {
+            var picked = Valid(script, indices);
+            if (picked.Count == 0 || end <= start || start < 0)
+                return false;
+
+            var from = picked.Min(i => script.Lines[i].Start);
+            var to = picked.Max(i => script.Lines[i].End);
+            if (to - from < 0.001)
+                return false;
+
+            var scale = (end - start) / (to - from);
+            foreach (var i in picked)
+            {
+                var line = script.Lines[i];
+                var (s, e) = (start + (line.Start - from) * scale, start + (line.End - from) * scale);
+                line.Start = s;
+                line.End = Math.Max(e, s + MinimumSeconds);
+            }
+
+            return true;
+        }
+
+        /// <summary>The places that are lines of the script, each once, in order.</summary>
+        private static List<int> Valid(Script script, IReadOnlyList<int> indices) => [.. indices.Where(i => i >= 0 && i < script.Lines.Count).Distinct().Order()];
+
+        /// <summary>Takes the lines at these places away. Returns the place of the line that is next to the first of them now (the one after it, or the last), -1 when none is left.</summary>
+        public static int DeleteMany(Script script, IReadOnlyList<int> indices)
+        {
+            var picked = Valid(script, indices);
+            if (picked.Count == 0)
+                return -1;
+
+            foreach (var i in Enumerable.Reverse(picked))
+                script.Lines.RemoveAt(i);
+
+            return script.Lines.Count == 0 ? -1 : Math.Min(picked[0], script.Lines.Count - 1);
+        }
+
+        /// <summary>Joins the lines from <paramref name="first"/> to <paramref name="last"/> into the first (see <see cref="Merge"/>). False when there is nothing to join.</summary>
+        public static bool MergeRange(Script script, int first, int last)
+        {
+            if (first < 0 || last >= script.Lines.Count || last <= first)
+                return false;
+
+            for (var i = first; i < last; i++)
+                Merge(script, first);
+            return true;
+        }
+
+        /// <summary>
+        /// Adds an empty line that starts at a time (the place of the video that the person is at), <see cref="NewLineSeconds"/> long or as long as the video leaves, said by the speaker of the line that is said at that
+        /// time (the first one else). Returns the place of the new line.
+        /// </summary>
+        public static int AddAt(Script script, double start, double videoSeconds)
+        {
+            start = Math.Max(0, start);
+            var end = start + NewLineSeconds;
+            if (videoSeconds > start + MinimumSeconds && end > videoSeconds)
+                end = videoSeconds;
+
+            var before = script.Lines.LastOrDefault(l => l.Start <= start);
+            var line = new ScriptLine { Start = start, End = end, Speaker = before?.Speaker ?? script.Speakers.FirstOrDefault()?.Number ?? 0 };
+            script.SpeakerOf(line.Speaker);
+            var at = script.Lines.FindLastIndex(l => l.Start <= start) + 1;
+            script.Lines.Insert(at, line);
+            return at;
+        }
+
+        // ── Speakers ────────────────────────────────────────────────────────
+
+        /// <summary>Adds a speaker (the next number, with no name and the voice the program chooses). Returns it.</summary>
+        public static ScriptSpeaker AddSpeaker(Script script)
+        {
+            var speaker = new ScriptSpeaker { Number = script.Speakers.Count == 0 ? 0 : script.Speakers.Max(s => s.Number) + 1 };
+            script.Speakers.Add(speaker);
+            return speaker;
+        }
+
+        /// <summary>Takes a speaker away. False (and nothing is changed) when a line is said by them, or they are the only one.</summary>
+        public static bool RemoveSpeaker(Script script, int number)
+        {
+            if (script.Speakers.Count <= 1 || script.Lines.Any(l => l.Speaker == number))
+                return false;
+
+            return script.Speakers.RemoveAll(s => s.Number == number) > 0;
+        }
+
+        /// <summary>Makes the lines at these places the speaker's (the speaker is made when the script has none by that number). Returns how many were changed.</summary>
+        public static int SetSpeaker(Script script, IReadOnlyList<int> indices, int speaker)
+        {
+            script.SpeakerOf(speaker);
+            var changed = 0;
+            foreach (var i in Valid(script, indices))
+            {
+                if (script.Lines[i].Speaker != speaker)
+                {
+                    script.Lines[i].Speaker = speaker;
+                    changed++;
+                }
+            }
+
+            return changed;
         }
 
         private static string Join(string first, string second) => string.Join(' ', new[] { first.Trim(), second.Trim() }.Where(s => s.Length > 0));
