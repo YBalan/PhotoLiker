@@ -36,24 +36,19 @@ namespace PhotoLikerUI
         private FlowLayoutPanel BuildLineTools()
         {
             var row = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 3) };
-            MakeButton(AddLineButton, VoiceOverStrings.AddLine, 80);
-            MakeButton(SplitLineButton, VoiceOverStrings.SplitLine, 60);
-            MakeButton(MergeLinesButton, VoiceOverStrings.MergeLines, 56);
-            MakeButton(DeleteLineButton, VoiceOverStrings.DeleteLine, 60);
-            MakeButton(ImportSubtitlesButton, VoiceOverStrings.ImportSubtitles, 130);
-            MakeButton(UndoLinesButton, VoiceOverStrings.UndoLines, 60);
+            // Only pictures, so that the whole row is one line of the window; the name of each is the first line of its tip
+            MakeIconButton(AddLineButton, AppIcons.LineAdd, VoiceOverStrings.AddLine, VoiceOverStrings.HintAddLine);
+            MakeIconButton(SplitLineButton, AppIcons.LineSplit, VoiceOverStrings.SplitLine, VoiceOverStrings.HintSplitLine);
+            MakeIconButton(MergeLinesButton, AppIcons.LineMerge, VoiceOverStrings.MergeLines, VoiceOverStrings.HintMergeLines);
+            MakeIconButton(DeleteLineButton, AppIcons.LineDelete, VoiceOverStrings.DeleteLine, VoiceOverStrings.HintDeleteLine);
+            MakeIconButton(UndoLinesButton, AppIcons.LineUndo, VoiceOverStrings.UndoLines, VoiceOverStrings.HintUndoLines, gapAfter: 8);
+            MakeIconButton(ImportSubtitlesButton, AppIcons.SubtitlesFile, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.HintImportSubtitles);
             AddLineButton.Name = "addLineButton";
             SplitLineButton.Name = "splitLineButton";
             MergeLinesButton.Name = "mergeLinesButton";
             DeleteLineButton.Name = "deleteLineButton";
             ImportSubtitlesButton.Name = "importSubtitlesButton";
             UndoLinesButton.Name = "undoLinesButton";
-            _toolTip.SetToolTip(AddLineButton, VoiceOverStrings.HintAddLine);
-            _toolTip.SetToolTip(SplitLineButton, VoiceOverStrings.HintSplitLine);
-            _toolTip.SetToolTip(MergeLinesButton, VoiceOverStrings.HintMergeLines);
-            _toolTip.SetToolTip(DeleteLineButton, VoiceOverStrings.HintDeleteLine);
-            _toolTip.SetToolTip(ImportSubtitlesButton, VoiceOverStrings.HintImportSubtitles);
-            _toolTip.SetToolTip(UndoLinesButton, VoiceOverStrings.HintUndoLines);
             row.Controls.AddRange([AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, UndoLinesButton, ImportSubtitlesButton]);
             AddSubtitleTools(row);
             AddTimeTools(row);

@@ -27,9 +27,8 @@ namespace PhotoLikerUI
 
         private void AddSubtitleTools(FlowLayoutPanel row)
         {
-            MakeButton(FromVideoButton, VoiceOverStrings.FromVideo, 120);
+            MakeIconButton(FromVideoButton, AppIcons.SubtitlesFromVideo, VoiceOverStrings.FromVideo, VoiceOverStrings.HintFromVideo);
             FromVideoButton.Name = "fromVideoButton";
-            _toolTip.SetToolTip(FromVideoButton, VoiceOverStrings.HintFromVideo);
             row.Controls.Add(FromVideoButton);
             _fromVideoItem.Text = VoiceOverStrings.FromVideo;
         }

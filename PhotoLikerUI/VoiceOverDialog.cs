@@ -94,6 +94,9 @@ namespace PhotoLikerUI
 
         private bool _loading = true;
 
+        /// <summary>The part of the screen the window may use when it is made: the working area of the screen the mouse is on. A test of the 1024 x 768 screen of the GitHub runner gives its own, so that the window is made as it is there.</summary>
+        internal static Func<Rectangle> WorkingAreaOfScreen { get; set; } = () => Screen.FromPoint(MousePosition).WorkingArea;
+
         /// <param name="videoPath">The video to give a voice; null opens the window empty and asks for one.</param>
         /// <param name="settingsFile">Where the values of the window are kept between two uses.</param>
         /// <param name="environment">What the window needs from the program around it: the models and where they come from, the keys of the AI services, FilmCraft.</param>
@@ -112,7 +115,7 @@ namespace PhotoLikerUI
             MinimizeBox = false;
 
             // Big enough for the steps, the script and the preview, but never bigger than the screen it opens on (a laptop has 768 lines)
-            var screen = Screen.FromPoint(MousePosition).WorkingArea;
+            var screen = WorkingAreaOfScreen();
             MinimumSize = new Size(Math.Min(1240, screen.Width - 40), Math.Min(700, screen.Height - 60));
             ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(990, screen.Height - 100));
 
@@ -141,7 +144,15 @@ namespace PhotoLikerUI
 
             Shown += async (_, _) =>
             {
-                ArrangeSplitters();
+                try
+                {
+                    ArrangeSplitters();
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+                {
+                    // A window too small for its splitters leaves them where they are: the window still opens the video (it did not, once, on a screen of 768 lines)
+                }
+
                 await OpenAsync();
             };
             FormClosing += (_, e) => OnClosing(e);
@@ -154,6 +165,8 @@ namespace PhotoLikerUI
                 _soundTimer.Dispose();
                 AiLineButton.Image?.Dispose();
                 TranslateLineButton.Image?.Dispose();
+                foreach (var button in _iconButtons)
+                    button.Image?.Dispose();
             };
         }
 
@@ -178,6 +191,27 @@ namespace PhotoLikerUI
             button.AutoSize = true;
             button.MinimumSize = new Size(minimumWidth, 26);
             button.Margin = new Padding(0, 1, 6, 1);
+            return button;
+        }
+
+        private readonly List<Button> _iconButtons = [];
+
+        /// <summary>
+        /// A button that shows a picture and no words, so that a row of many is small: its name is the first line of its tip, and what a screen reader says. <paramref name="gapAfter"/> is the room to leave after it,
+        /// to tell one kind of tool from the next.
+        /// </summary>
+        private Button MakeIconButton(Button button, Func<Bitmap> picture, string name, string hint, int gapAfter = 0)
+        {
+            button.Text = string.Empty;
+            button.AccessibleName = name;
+            button.Image = AppIcons.Sized(LogicalToDeviceUnits(16), picture);
+            button.ImageAlign = ContentAlignment.MiddleCenter;
+            button.AutoSize = false;
+            button.MinimumSize = Size.Empty;
+            button.Size = new Size(LogicalToDeviceUnits(32), LogicalToDeviceUnits(28));
+            button.Margin = new Padding(0, 1, LogicalToDeviceUnits(4 + gapAfter), 1);
+            _toolTip.SetToolTip(button, name + Environment.NewLine + hint);
+            _iconButtons.Add(button);
             return button;
         }
 
@@ -246,6 +280,9 @@ namespace PhotoLikerUI
         internal const int DefaultPreviewHeight = 262;
         internal const int DefaultSpeakersHeight = 150;
 
+        /// <summary>The height the script column needs: the title, the notes, the row of tools and the timeline, and the smallest sizes of the script and of the speakers under them (120 + 70 and a bar). A lower window scrolls it.</summary>
+        internal const int MinimumScriptColumnHeight = 520;
+
         private int _stepsWidth, _sideWidth, _previewHeight, _speakersHeight; // pixels; 0 is the usual size
         private bool _arranging, _arranged;
 
@@ -258,7 +295,7 @@ namespace PhotoLikerUI
 
             ScriptSplit.Dock = DockStyle.Fill;
             ScriptSplit.FixedPanel = FixedPanel.Panel2;
-            ScriptSplit.Panel1.Controls.Add(BuildScript());
+            ScriptSplit.Panel1.Controls.Add(Scrolling(BuildScript(), MinimumScriptColumnHeight));
             ScriptSplit.Panel2.Controls.Add(BuildSide());
             StepsSplit.Panel2.Controls.Add(ScriptSplit);
 
@@ -281,27 +318,23 @@ namespace PhotoLikerUI
             _arranging = true;
             try
             {
-                StepsSplit.Panel1MinSize = 280;
-                StepsSplit.Panel2MinSize = 520; // what the script and the side need: the smallest sizes of the two panels of the next splitter and its bar
+                SetMinimums(StepsSplit, 280, 520); // 520: what the script and the side need, the smallest sizes of the two panels of the next splitter and its bar
                 Place(StepsSplit, _stepsWidth > 0 ? _stepsWidth : DefaultStepsWidth);
 
                 // The inner splitter lives in the panel that the first one has just made: its size is known once that has been laid out
                 StepsSplit.Panel2.PerformLayout();
                 ScriptSplit.PerformLayout();
-                ScriptSplit.Panel1MinSize = 300;
-                ScriptSplit.Panel2MinSize = 200;
+                SetMinimums(ScriptSplit, 300, 200);
                 Place(ScriptSplit, ScriptSplit.Width - ScriptSplit.SplitterWidth - (_sideWidth > 0 ? _sideWidth : DefaultSideWidth));
 
-                PreviewSplit.Panel1MinSize = 140;
-                PreviewSplit.Panel2MinSize = 90;
                 PreviewSplit.PerformLayout();
+                SetMinimums(PreviewSplit, 140, 90);
                 Place(PreviewSplit, _previewHeight > 0 ? _previewHeight : DefaultPreviewHeight);
 
                 // The speakers are the lower part of the script's column: the splitter is placed from the bottom
                 ScriptSplit.Panel1.PerformLayout();
-                SpeakersSplit.Panel1MinSize = 120;
-                SpeakersSplit.Panel2MinSize = 70;
                 SpeakersSplit.PerformLayout();
+                SetMinimums(SpeakersSplit, 120, 70);
                 Place(SpeakersSplit, SpeakersSplit.Height - SpeakersSplit.SplitterWidth - (_speakersHeight > 0 ? _speakersHeight : DefaultSpeakersHeight));
             }
             finally
@@ -309,6 +342,23 @@ namespace PhotoLikerUI
                 _arranging = false;
                 _arranged = true;
             }
+        }
+
+        // The smallest sizes of the two panels of a splitter, as far as its container has room for both: a container that is too small for them (a low window) is given what it can hold, so that arranging the
+        // splitters never fails for the size of a window. Both are lowered first (lowering never asks the splitter to move), then raised one after the other, each to what fits.
+        private static void SetMinimums(SplitContainer split, int first, int second)
+        {
+            var room = (split.Orientation == Orientation.Vertical ? split.Width : split.Height) - split.SplitterWidth;
+            if (room < first + second)
+            {
+                first = Math.Max(0, room * first / (first + second));
+                second = Math.Max(0, room - first);
+            }
+
+            split.Panel1MinSize = 0;
+            split.Panel2MinSize = 0;
+            split.Panel1MinSize = first;
+            split.Panel2MinSize = second;
         }
 
         // A place for a splitter, inside what its panels' smallest sizes allow (a window that is small gives less than was asked for)
@@ -355,6 +405,16 @@ namespace PhotoLikerUI
             column.RowCount = column.RowStyles.Count;
             steps.Controls.Add(column);
             return steps;
+        }
+
+        // A column that is never lower than <minimumHeight> and scrolls when its window is lower (a laptop screen has 768 lines): squeezed below that, the script and the speakers would have no room at all
+        private Panel Scrolling(Control column, int minimumHeight)
+        {
+            var scroller = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Margin = new Padding(0) };
+            scroller.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(minimumHeight));
+            column.Dock = DockStyle.Fill;
+            scroller.Controls.Add(column);
+            return scroller;
         }
 
         private static TableLayoutPanel Group(int rows)

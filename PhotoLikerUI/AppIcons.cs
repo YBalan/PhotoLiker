@@ -575,6 +575,215 @@ namespace PhotoLikerUI
                 g.FillEllipse(dot, x - 0.75f, 9.65f, 1.5f, 1.5f);
         });
 
+        // ── The tools of the lines of a script (Computer voice) ───────────
+        // A script is a pile of caption bars (one for each line); the pictures show what is done to them. Pale bars with a blue rim, so that they show on a dark button as well as on a light one.
+
+        /// <summary>One line of the script: a pale rounded bar with a blue rim (<paramref name="ghost"/>: a faint one, for a line that is not the point of the picture).</summary>
+        private static void DrawBar(Graphics g, float x, float y, float width, float height = 3.4f, bool ghost = false)
+        {
+            var alpha = ghost ? 110 : 255;
+            using var fill = new LinearGradientBrush(new RectangleF(x, y, width, height), Color.FromArgb(alpha, 250, 252, 255), Color.FromArgb(alpha, 200, 218, 248), 90f);
+            g.FillRoundedRectangle(fill, x, y, width, height, 1.1f);
+            using var rim = new Pen(Color.FromArgb(alpha, 50, 105, 205), 0.9f);
+            g.DrawRoundedRectangle(rim, x, y, width, height, 1.1f);
+        }
+
+        /// <summary>A round badge (a plus, a cross, an arrow is drawn on it by the caller).</summary>
+        private static void DrawBadge(Graphics g, float centreX, float centreY, float radius, Color colour)
+        {
+            using var disc = new SolidBrush(colour);
+            g.FillEllipse(disc, centreX - radius, centreY - radius, radius * 2, radius * 2);
+        }
+
+        /// <summary>The place the video is at: a red-orange line with a head, the way a player shows it. <paramref name="x"/> is the line.</summary>
+        private static void DrawPlayhead(Graphics g, float x)
+        {
+            var red = Color.FromArgb(232, 80, 40);
+            using var pen = new Pen(red, 1.3f) { StartCap = LineCap.Flat, EndCap = LineCap.Flat };
+            g.DrawLine(pen, x, 4f, x, 15f);
+            using var head = new SolidBrush(red);
+            g.FillPolygon(head, [new PointF(x - 2.9f, 1f), new PointF(x + 2.9f, 1f), new PointF(x + 2.9f, 3.3f), new PointF(x, 5.6f), new PointF(x - 2.9f, 3.3f)]);
+        }
+
+        // A line added between two: a green plus on the place it goes
+        public static Bitmap LineAdd() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 1.5f, 1.5f, 13f, 3.4f);
+            DrawBar(g, 1.5f, 11.1f, 13f, 3.4f);
+            DrawBadge(g, 8f, 8f, 3.7f, Color.FromArgb(40, 160, 70));
+            using var plus = new Pen(Color.White, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(plus, 8f, 6.2f, 8f, 9.8f);
+            g.DrawLine(plus, 6.2f, 8f, 9.8f, 8f);
+        });
+
+        // A line cut in two: its halves a little apart, and two orange marks that point at the cut
+        public static Bitmap LineSplit() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 1.5f, 6.3f, 5.6f, 3.4f);
+            DrawBar(g, 8.9f, 6.3f, 5.6f, 3.4f);
+            using var mark = new SolidBrush(Color.FromArgb(240, 140, 30));
+            g.FillPolygon(mark, [new PointF(5.9f, 1.6f), new PointF(10.1f, 1.6f), new PointF(8f, 5.4f)]);
+            g.FillPolygon(mark, [new PointF(5.9f, 14.4f), new PointF(10.1f, 14.4f), new PointF(8f, 10.6f)]);
+        });
+
+        // Two lines made one: two bars, and two blue triangles that meet between them
+        public static Bitmap LineMerge() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 1.5f, 1.5f, 13f, 3.4f);
+            DrawBar(g, 1.5f, 11.1f, 13f, 3.4f);
+            using var arrows = new SolidBrush(Color.FromArgb(60, 135, 235));
+            g.FillPolygon(arrows, [new PointF(5.2f, 5.7f), new PointF(10.8f, 5.7f), new PointF(8f, 7.8f)]);
+            g.FillPolygon(arrows, [new PointF(5.2f, 10.3f), new PointF(10.8f, 10.3f), new PointF(8f, 8.2f)]);
+        });
+
+        // A line taken away: a bar, a faint one under it, and a red cross
+        public static Bitmap LineDelete() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 1.5f, 1.8f, 13f, 3.4f);
+            DrawBar(g, 1.5f, 7.6f, 8f, 3.4f, ghost: true);
+            DrawBadge(g, 11f, 11f, 4.4f, Color.FromArgb(215, 50, 50));
+            using var cross = new Pen(Color.White, 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(cross, 9.2f, 9.2f, 12.8f, 12.8f);
+            g.DrawLine(cross, 12.8f, 9.2f, 9.2f, 12.8f);
+        });
+
+        // Undo: an arrow that goes back (the head at the left, the line turns round and comes back under itself)
+        public static Bitmap LineUndo() => DrawOnBitmap(g =>
+        {
+            var blue = Color.FromArgb(60, 135, 235);
+            using var pen = new Pen(blue, 1.9f) { StartCap = LineCap.Flat, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            g.DrawLine(pen, 6f, 6.4f, 9.4f, 6.4f);
+            g.DrawArc(pen, 6.2f, 6.4f, 6.4f, 6.4f, -90f, 180f);
+            g.DrawLine(pen, 9.4f, 12.8f, 5.2f, 12.8f);
+            using var head = new SolidBrush(blue);
+            g.FillPolygon(head, [new PointF(1.6f, 6.4f), new PointF(6.4f, 2.6f), new PointF(6.4f, 10.2f)]);
+        });
+
+        // Subtitles from a file: a page with lines of text, and a green arrow coming into it
+        public static Bitmap SubtitlesFile() => DrawOnBitmap(g =>
+        {
+            PointF[] page = [new(2.5f, 1f), new(9.8f, 1f), new(13.5f, 4.7f), new(13.5f, 15f), new(2.5f, 15f)];
+            using var fill = new LinearGradientBrush(new RectangleF(2.5f, 1, 11, 14), Color.FromArgb(252, 253, 255), Color.FromArgb(200, 218, 248), 90f);
+            g.FillPolygon(fill, page);
+            using var rim = new Pen(Color.FromArgb(50, 105, 205), 0.9f) { LineJoin = LineJoin.Round };
+            g.DrawPolygon(rim, page);
+            using var ear = new SolidBrush(Color.FromArgb(170, 195, 235));
+            g.FillPolygon(ear, [new PointF(9.8f, 1f), new PointF(9.8f, 4.7f), new PointF(13.5f, 4.7f)]);
+
+            using var text = new Pen(Color.FromArgb(80, 105, 150), 1.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(text, 4.6f, 7f, 11.4f, 7f);
+            g.DrawLine(text, 4.6f, 9.4f, 11.4f, 9.4f);
+            g.DrawLine(text, 4.6f, 11.8f, 8.4f, 11.8f);
+
+            DrawBadge(g, 12f, 12.4f, 3.6f, Color.FromArgb(40, 160, 70));
+            using var arrow = new Pen(Color.White, 1.3f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(arrow, 12f, 10.5f, 12f, 13.6f);
+            g.DrawLine(arrow, 10.4f, 12.2f, 12f, 13.8f);
+            g.DrawLine(arrow, 13.6f, 12.2f, 12f, 13.8f);
+        });
+
+        // Subtitles from the video: a dark screen with a play triangle, and a caption under it
+        public static Bitmap SubtitlesFromVideo() => DrawOnBitmap(g =>
+        {
+            using var screen = new LinearGradientBrush(new RectangleF(1, 1.5f, 14, 9.5f), Color.FromArgb(75, 100, 150), Color.FromArgb(30, 45, 85), 90f);
+            g.FillRoundedRectangle(screen, 1, 1.5f, 14, 9.5f, 1.5f);
+            using var rim = new Pen(Color.FromArgb(150, 175, 225), 0.8f);
+            g.DrawRoundedRectangle(rim, 1, 1.5f, 14, 9.5f, 1.5f);
+            using var play = new SolidBrush(Color.White);
+            g.FillPolygon(play, [new PointF(6.3f, 3.5f), new PointF(6.3f, 9f), new PointF(10.8f, 6.25f)]);
+            DrawBar(g, 2.5f, 12.2f, 11f, 2.6f);
+        });
+
+        // Paste text: a clipboard with a sheet of lines of text on it
+        public static Bitmap PasteText() => DrawOnBitmap(g =>
+        {
+            using var board = new LinearGradientBrush(new RectangleF(1.5f, 2.5f, 13, 12.5f), Color.FromArgb(200, 150, 85), Color.FromArgb(150, 100, 48), 90f);
+            g.FillRoundedRectangle(board, 1.5f, 2.5f, 13, 12.5f, 1.6f);
+            using var boardRim = new Pen(Color.FromArgb(105, 70, 30), 0.9f);
+            g.DrawRoundedRectangle(boardRim, 1.5f, 2.5f, 13, 12.5f, 1.6f);
+
+            using var paper = new SolidBrush(Color.FromArgb(252, 252, 250));
+            g.FillRectangle(paper, 3.7f, 5.2f, 8.6f, 8.6f);
+            using var text = new Pen(Color.FromArgb(80, 105, 150), 1.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(text, 5f, 7.4f, 11f, 7.4f);
+            g.DrawLine(text, 5f, 9.4f, 11f, 9.4f);
+            g.DrawLine(text, 5f, 11.4f, 8.6f, 11.4f);
+
+            using var clip = new LinearGradientBrush(new RectangleF(5.2f, 1f, 5.6f, 3.6f), Color.FromArgb(205, 212, 225), Color.FromArgb(130, 142, 165), 90f);
+            g.FillRoundedRectangle(clip, 5.2f, 1f, 5.6f, 3.6f, 1.1f);
+            using var clipRim = new Pen(Color.FromArgb(85, 95, 120), 0.8f);
+            g.DrawRoundedRectangle(clipRim, 5.2f, 1f, 5.6f, 3.6f, 1.1f);
+        });
+
+        // The times of the lines: a clock
+        public static Bitmap LineTimes() => DrawOnBitmap(g =>
+        {
+            using var face = new LinearGradientBrush(new RectangleF(1.5f, 1.5f, 13, 13), Color.FromArgb(252, 253, 255), Color.FromArgb(200, 218, 248), 90f);
+            g.FillEllipse(face, 1.5f, 1.5f, 13f, 13f);
+            using var rim = new Pen(Color.FromArgb(50, 105, 205), 1.3f);
+            g.DrawEllipse(rim, 1.5f, 1.5f, 13f, 13f);
+
+            using var ticks = new Pen(Color.FromArgb(130, 150, 190), 0.9f);
+            g.DrawLine(ticks, 8f, 2.9f, 8f, 4f);
+            g.DrawLine(ticks, 8f, 12f, 8f, 13.1f);
+            g.DrawLine(ticks, 2.9f, 8f, 4f, 8f);
+            g.DrawLine(ticks, 12f, 8f, 13.1f, 8f);
+
+            using var hands = new Pen(Color.FromArgb(45, 65, 115), 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(hands, 8f, 8f, 8f, 4.4f);
+            g.DrawLine(hands, 8f, 8f, 10.8f, 9.6f);
+            using var hub = new SolidBrush(Color.FromArgb(232, 80, 40));
+            g.FillEllipse(hub, 7f, 7f, 2f, 2f);
+        });
+
+        // Fit to the voice: the wave of the voice between the two ends of a line
+        public static Bitmap FitToVoice() => DrawOnBitmap(g =>
+        {
+            using var ends = new Pen(Color.FromArgb(60, 135, 235), 1.5f) { StartCap = LineCap.Flat, EndCap = LineCap.Flat };
+            g.DrawLine(ends, 1.9f, 2f, 1.9f, 14f);
+            g.DrawLine(ends, 1.2f, 2f, 3.8f, 2f);
+            g.DrawLine(ends, 1.2f, 14f, 3.8f, 14f);
+            g.DrawLine(ends, 14.1f, 2f, 14.1f, 14f);
+            g.DrawLine(ends, 12.2f, 2f, 14.8f, 2f);
+            g.DrawLine(ends, 12.2f, 14f, 14.8f, 14f);
+
+            using var wave = new Pen(Color.FromArgb(70, 190, 100), 1.5f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            float[] half = [2.2f, 4.6f, 3.2f, 5.2f, 2f];
+            for (var i = 0; i < half.Length; i++)
+            {
+                var x = 4.4f + i * 1.8f;
+                g.DrawLine(wave, x, 8f - half[i], x, 8f + half[i]);
+            }
+        });
+
+        // Add a line where the video is: the place of the video, and a green plus
+        public static Bitmap MarkAdd() => DrawOnBitmap(g =>
+        {
+            DrawPlayhead(g, 6.5f);
+            DrawBadge(g, 11.8f, 11.6f, 3.6f, Color.FromArgb(40, 160, 70));
+            using var plus = new Pen(Color.White, 1.4f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(plus, 11.8f, 9.9f, 11.8f, 13.3f);
+            g.DrawLine(plus, 10.1f, 11.6f, 13.5f, 11.6f);
+        });
+
+        // The line starts where the video is: a bar that goes to the right from the place of the video
+        public static Bitmap MarkStart() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 4.5f, 8.4f, 10.5f, 3.6f);
+            using var cap = new SolidBrush(Color.FromArgb(60, 135, 235));
+            g.FillRectangle(cap, 4.5f, 8.4f, 1.6f, 3.6f);
+            DrawPlayhead(g, 4.5f);
+        });
+
+        // The line ends where the video is: a bar that comes from the left to the place of the video
+        public static Bitmap MarkEnd() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 1f, 8.4f, 10.5f, 3.6f);
+            using var cap = new SolidBrush(Color.FromArgb(60, 135, 235));
+            g.FillRectangle(cap, 9.9f, 8.4f, 1.6f, 3.6f);
+            DrawPlayhead(g, 11.5f);
+        });
+
         // ── Help / About ──────────────────────────────────────────────────
         // A blue disc with a white rim and a white question mark (the Help button, which opens the About box)
         public static Bitmap Help() => DrawOnBitmap(g =>

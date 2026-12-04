@@ -267,23 +267,29 @@ public sealed partial class VoiceOverDialogTests : IDisposable
 
     // The finished video of these tests is a pretend one (FilmCraft is in memory and writes a few words, or a copy of a tiny video), which is H.264 at best: the codec of the windows made here is H.264, as the
     // finished video they make is, unless a test says another (the ones that are about the codec do). The replicas and the voice track are WAV (the tests read them as WAV), unless a test says MP3 (the ones that are about it do)
-    private VoiceOverDialog Create(string? video, VoiceOverEnvironment environment, bool dark = false, VoiceOverSettings? settings = null, FinalVideoCodec codec = FinalVideoCodec.H264, AudioFileFormat audio = AudioFileFormat.Wav)
+    private VoiceOverDialog Create(string? video, VoiceOverEnvironment environment, bool dark = false, VoiceOverSettings? settings = null, FinalVideoCodec codec = FinalVideoCodec.H264, AudioFileFormat audio = AudioFileFormat.Wav, Rectangle? screen = null)
     {
         settings ??= new VoiceOverSettings { Engine = "tone", FilmCraftPath = FakeProgram() };
         settings.VideoCodec = codec;
         settings.AudioFormat = audio;
         settings.Save(SettingsFile);
-        var dialog = new VoiceOverDialog(video, dark, SettingsFile, environment)
-        {
-            AskVideoPath = video is null ? (_, _, _) => null : null, // a window without a video asks for one when it opens: nobody answers
-        };
-        if (OnTheScreenOfTheRunner)
-        {
-            dialog.MinimumSize = new Size(984, 668);
-            dialog.ClientSize = new Size(968, 629);
-        }
+        var before = VoiceOverDialog.WorkingAreaOfScreen;
+        if (screen is { } given)
+            VoiceOverDialog.WorkingAreaOfScreen = () => given; // a screen of the test's own
+        else if (OnTheScreenOfTheRunner)
+            VoiceOverDialog.WorkingAreaOfScreen = () => new Rectangle(0, 0, 1024, int.TryParse(Environment.GetEnvironmentVariable("PHOTOLIKER_UI_TESTS_CI_SCREEN_HEIGHT"), out var height) ? height : 728); // the screen of the runner (1024 x 768 with the taskbar): the window is made from it, as it is there
 
-        return dialog;
+        try
+        {
+            return new VoiceOverDialog(video, dark, SettingsFile, environment)
+            {
+                AskVideoPath = video is null ? (_, _, _) => null : null, // a window without a video asks for one when it opens: nobody answers
+            };
+        }
+        finally
+        {
+            VoiceOverDialog.WorkingAreaOfScreen = before;
+        }
     }
 
     /// <summary>
@@ -1205,6 +1211,134 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             Assert.NotEmpty(asked);
             Assert.All(asked, key => Assert.StartsWith("kokoro:", key, StringComparison.Ordinal));
         }, seconds: 180);
+    }
+
+    // ── The tools of the lines: pictures and tips, no words ────────────────
+
+    private static IReadOnlyList<(Button Button, string Name, string Hint)> LineTools(VoiceOverDialog dialog) =>
+    [
+        (dialog.AddLineButton, VoiceOverStrings.AddLine, VoiceOverStrings.HintAddLine),
+        (dialog.SplitLineButton, VoiceOverStrings.SplitLine, VoiceOverStrings.HintSplitLine),
+        (dialog.MergeLinesButton, VoiceOverStrings.MergeLines, VoiceOverStrings.HintMergeLines),
+        (dialog.DeleteLineButton, VoiceOverStrings.DeleteLine, VoiceOverStrings.HintDeleteLine),
+        (dialog.UndoLinesButton, VoiceOverStrings.UndoLines, VoiceOverStrings.HintUndoLines),
+        (dialog.ImportSubtitlesButton, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.HintImportSubtitles),
+        (dialog.FromVideoButton, VoiceOverStrings.FromVideo, VoiceOverStrings.HintFromVideo),
+        (dialog.PasteTextButton, VoiceOverStrings.PasteText, VoiceOverStrings.HintPasteText),
+        (dialog.LineTimesButton, VoiceOverStrings.LineTimes, VoiceOverStrings.HintLineTimes),
+        (dialog.FitToVoiceButton, VoiceOverStrings.FitToVoice, VoiceOverStrings.HintFitToVoice),
+        (dialog.AddHereButton, VoiceOverStrings.AddHere, VoiceOverStrings.HintAddHere),
+        (dialog.StartHereButton, VoiceOverStrings.StartHere, VoiceOverStrings.HintStartHere),
+        (dialog.EndHereButton, VoiceOverStrings.EndHere, VoiceOverStrings.HintEndHere),
+    ];
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void TheToolsOfTheLines_AreOnlyPictures_WithTheNameAndTheHintInTheirTip_AndAreOneRow(bool dark, bool lowScreen)
+    {
+        var (environment, _) = Env();
+        Ui.Run(() => lowScreen ? Create(null, environment, dark: dark, screen: new Rectangle(0, 0, 1024, 728)) : Roomy(Create(null, environment, dark: dark)), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            var tools = LineTools(dialog);
+
+            Assert.Equal(13, tools.Count);
+            foreach (var (button, name, hint) in tools)
+            {
+                Assert.Equal(string.Empty, button.Text); // no words on it
+                Assert.NotNull(button.Image);
+                Assert.Equal(name, button.AccessibleName); // a screen reader still says what it is
+                Assert.Equal(name + Environment.NewLine + hint, ToolTipOf(dialog, button));
+                Assert.False(string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(hint));
+                Assert.InRange(button.Width, 28, 48);
+            }
+
+            // Each tool has a picture of its own (a copied line would show two buttons alike)
+            var pictures = tools.Select(t =>
+            {
+                using var stream = new MemoryStream();
+                t.Button.Image!.Save(stream, System.Drawing.Imaging.ImageFormat.Png);
+                return Convert.ToBase64String(stream.ToArray());
+            }).ToList();
+            Assert.Equal(pictures.Count, pictures.Distinct().Count());
+
+            // All of them are on one line of the window (they were three or four lines of words); on the screen of the runner the script column is only 300 px wide, so two
+            var rows = tools.Select(t => t.Button.Parent!.PointToScreen(t.Button.Location).Y).Distinct().Count();
+            Assert.True(lowScreen ? rows <= 2 : rows == 1, $"{rows} rows of tools");
+            Assert.True(tools.Max(t => t.Button.Bottom) <= tools[0].Button.Parent!.ClientSize.Height + 1);
+            await Task.CompletedTask;
+        }, seconds: 60);
+    }
+
+    [Fact]
+    public void TheToolsOfTheLines_AreDisabledAndEnabledLikeTheButtonsWithWordsWere_AndTheirPicturesAreGreyedWhenDisabled()
+    {
+        var (environment, _) = Env();
+        Ui.Run(() => Create(null, environment, dark: true), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            Assert.True(await Ui.Until(() => dialog.StatusText == VoiceOverStrings.StatusPickVideo, 10000), dialog.StatusText);
+            Assert.All(LineTools(dialog).Select(t => t.Button), button =>
+            {
+                Assert.False(button.Enabled, button.AccessibleName); // no video: nothing to do to its lines
+                Assert.NotNull(button.Image); // the picture is still there, and the button draws it greyed
+            });
+        }, seconds: 60);
+    }
+
+    // ── A low screen ────────────────────────────────────────────────────────
+
+    [Theory]
+    [InlineData(728)] // the screen of the runner: 1024 x 768 with the taskbar
+    [InlineData(640)]
+    [InlineData(500)] // lower than any laptop: the window must still open
+    public void OnALowScreen_TheWindowStillOpens_TheSplittersKeepTheirSmallestSizes_AndTheScriptColumnScrolls(int height)
+    {
+        var video = Video();
+        if (video is null)
+            return;
+
+        var (environment, _) = Env();
+        using var _ = TestFfmpeg.Use();
+        Ui.Run(() => Create(video, environment, screen: new Rectangle(0, 0, 1024, height)), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+
+            // The splitters are arranged when the window is shown; if that failed (a splitter cannot be given a place that its container has no room for) the video was never opened
+            await Opened(dialog);
+            Assert.Equal(video, dialog.VideoPath);
+
+            var column = dialog.ScriptSplit.Panel1.Controls.OfType<Panel>().Single();
+            Assert.True(column.AutoScroll);
+            Assert.Equal(dialog.LogicalToDeviceUnits(VoiceOverDialog.MinimumScriptColumnHeight), column.AutoScrollMinSize.Height);
+            if (height >= 640)
+            {
+                // The window is low, so the column scrolls and its two parts keep room: the script is not squeezed to nothing
+                Assert.True(column.VerticalScroll.Visible, "a low window scrolls the column");
+                Assert.True(dialog.SpeakersSplit.Panel1.Height >= 120, $"the script has {dialog.SpeakersSplit.Panel1.Height} px");
+                Assert.True(dialog.SpeakersSplit.Panel2.Height >= 70, $"the speakers have {dialog.SpeakersSplit.Panel2.Height} px");
+            }
+
+            Assert.True(await dialog.ListenAsync(), dialog.StatusText); // and the window works
+        }, seconds: 180);
+    }
+
+    [Fact]
+    public void WithRoomEnough_TheScriptColumnDoesNotScroll()
+    {
+        var (environment, _) = Env();
+        Ui.Run(() => Roomy(Create(null, environment)), async form =>
+        {
+            var dialog = (VoiceOverDialog)form;
+            Assert.True(await Ui.Until(() => dialog.StatusText == VoiceOverStrings.StatusPickVideo, 10000), dialog.StatusText);
+
+            var column = dialog.ScriptSplit.Panel1.Controls.OfType<Panel>().Single();
+            Assert.False(column.VerticalScroll.Visible);
+            Assert.Same(column, dialog.SpeakersSplit.Parent!.Parent); // the column holds the script and its speakers
+        }, seconds: 60);
     }
 
     [Fact]
@@ -4922,7 +5056,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             Assert.Equal(["Привіт, це Лена.", "", "Добрий день."], script.Lines.Select(l => l.Text)); // after the picked line, where its time says
             Assert.Equal((0.1, 2.0), (script.Lines[1].Start, script.Lines[1].End)); // no room in the 2 second video after the first line: laid back over it, not before it
             Assert.Equal(1, dialog.PickedLine);
-            Assert.Equal("Text", dialog.ScriptGrid.CurrentCell.OwningColumn.Name); // the cursor is where the words are typed
+            Assert.Equal("Text", dialog.ScriptGrid.CurrentCell!.OwningColumn!.Name); // the cursor is where the words are typed
             Assert.Equal(0, script.Lines[1].Speaker); // the speaker of the line it follows
             AssertGridShowsScript(dialog);
 
@@ -5001,7 +5135,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
 
             Assert.Equal([VoiceOverStrings.AddLine, VoiceOverStrings.SplitLine, VoiceOverStrings.MergeLines, VoiceOverStrings.DeleteLine, VoiceOverStrings.MenuSpeaker, VoiceOverStrings.LineTimes, VoiceOverStrings.PasteText, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.FromVideo],
                 menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text));
-            Assert.Equal(VoiceOverStrings.HintAddLine, ToolTipOf(dialog, dialog.AddLineButton));
+            Assert.Equal(VoiceOverStrings.AddLine + Environment.NewLine + VoiceOverStrings.HintAddLine, ToolTipOf(dialog, dialog.AddLineButton)); // a button that is only a picture says what it is first
 
             // Its items work on the picked line
             Pick(dialog, 0);

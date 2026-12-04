@@ -35,24 +35,18 @@ namespace PhotoLikerUI
 
         private void AddTimeTools(FlowLayoutPanel row)
         {
-            MakeButton(PasteTextButton, VoiceOverStrings.PasteText, 100);
-            MakeButton(LineTimesButton, VoiceOverStrings.LineTimes, 70);
-            MakeButton(FitToVoiceButton, VoiceOverStrings.FitToVoice, 100);
-            MakeButton(AddHereButton, VoiceOverStrings.AddHere, 80);
-            MakeButton(StartHereButton, VoiceOverStrings.StartHere, 86);
-            MakeButton(EndHereButton, VoiceOverStrings.EndHere, 80);
+            MakeIconButton(PasteTextButton, AppIcons.PasteText, VoiceOverStrings.PasteText, VoiceOverStrings.HintPasteText, gapAfter: 8);
+            MakeIconButton(LineTimesButton, AppIcons.LineTimes, VoiceOverStrings.LineTimes, VoiceOverStrings.HintLineTimes);
+            MakeIconButton(FitToVoiceButton, AppIcons.FitToVoice, VoiceOverStrings.FitToVoice, VoiceOverStrings.HintFitToVoice, gapAfter: 8);
+            MakeIconButton(AddHereButton, AppIcons.MarkAdd, VoiceOverStrings.AddHere, VoiceOverStrings.HintAddHere);
+            MakeIconButton(StartHereButton, AppIcons.MarkStart, VoiceOverStrings.StartHere, VoiceOverStrings.HintStartHere);
+            MakeIconButton(EndHereButton, AppIcons.MarkEnd, VoiceOverStrings.EndHere, VoiceOverStrings.HintEndHere);
             PasteTextButton.Name = "pasteTextButton";
             LineTimesButton.Name = "lineTimesButton";
             FitToVoiceButton.Name = "fitToVoiceButton";
             AddHereButton.Name = "addHereButton";
             StartHereButton.Name = "startHereButton";
             EndHereButton.Name = "endHereButton";
-            _toolTip.SetToolTip(PasteTextButton, VoiceOverStrings.HintPasteText);
-            _toolTip.SetToolTip(LineTimesButton, VoiceOverStrings.HintLineTimes);
-            _toolTip.SetToolTip(FitToVoiceButton, VoiceOverStrings.HintFitToVoice);
-            _toolTip.SetToolTip(AddHereButton, VoiceOverStrings.HintAddHere);
-            _toolTip.SetToolTip(StartHereButton, VoiceOverStrings.HintStartHere);
-            _toolTip.SetToolTip(EndHereButton, VoiceOverStrings.HintEndHere);
             row.Controls.AddRange([PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton]);
 
             _pasteItem.Text = VoiceOverStrings.PasteText;
