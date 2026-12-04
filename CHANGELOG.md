@@ -24,6 +24,9 @@ Releases before 4.0.1, and the ones since that changed only tests, are not liste
 - Added Add here, Start here and End here in Computer voice, to take a time from where the video player is.
 - Added From the video in Computer voice, to take the lines from subtitles inside a video file, and names or dashes in subtitles as speakers.
 - Added a strip of the lines in the time of the video in Computer voice: click, drag, stretch and zoom them.
+- Fixed the × of a speaker in Computer voice: it is off while the speaker still says lines and on again when the lines are given to another.
+- Fixed the list of how to share the time in the Paste text and Times windows of Computer voice, which cut its words short.
+- Changed the Computer voice chapter of the manuals into sections with a short way, a table of the line buttons and new pictures in the dark theme.
 
 ## 4.8.17 - 2026-12-03
 

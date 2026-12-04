@@ -46,6 +46,13 @@ namespace PhotoLikerUI
 
         public static ComboBox Combo(int width) => new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = width, Margin = new Padding(0, 3, 10, 0) };
 
+        // A list that is as wide as its longest item (the texts differ in each language of the window)
+        public static void FitToItems(ComboBox combo)
+        {
+            var widest = combo.Items.Cast<object>().Select(item => TextRenderer.MeasureText(item.ToString() ?? string.Empty, combo.Font).Width).DefaultIfEmpty(0).Max();
+            combo.Width = Math.Max(combo.Width, widest + SystemInformation.VerticalScrollBarWidth + 10);
+        }
+
         public static void Setup(Form form, string title, bool dark, Control root, Button accept, Button cancel)
         {
             form.Text = title;
@@ -124,6 +131,7 @@ namespace PhotoLikerUI
                 SpeakerCombo.Items.Add(choice.Label);
             SpeakerCombo.SelectedIndex = Math.Max(0, offer.Speakers.ToList().FindIndex(s => s.Number == offer.Speaker));
             ShareCombo.Items.AddRange([VoiceOverStrings.ShareByLetters, VoiceOverStrings.ShareEqually]);
+            LineDialogParts.FitToItems(ShareCombo);
             ShareCombo.SelectedIndex = 0;
             FromBox.Text = Transcript.Format(0);
             ToBox.Text = offer.VideoSeconds > 0 ? Transcript.Format(offer.VideoSeconds) : string.Empty;
@@ -207,6 +215,7 @@ namespace PhotoLikerUI
         public LineTimesDialog(LineTimesOffer offer)
         {
             ShareCombo.Items.AddRange([VoiceOverStrings.ShareByLetters, VoiceOverStrings.ShareEqually]);
+            LineDialogParts.FitToItems(ShareCombo);
             ShareCombo.SelectedIndex = 0;
             SpreadFromBox.Text = StretchFromBox.Text = Transcript.Format(offer.First);
             SpreadToBox.Text = StretchToBox.Text = Transcript.Format(offer.Last);

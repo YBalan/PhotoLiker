@@ -22,6 +22,17 @@ namespace PhotoLikerUI
         internal static string LabelOfSpeaker(Script script, int number) =>
             script.Speakers.FirstOrDefault(s => s.Number == number) is { } speaker && !string.IsNullOrWhiteSpace(speaker.Name) ? speaker.Name.Trim() : string.Format(VoiceOverStrings.SpeakerLabelFormat, number + 1);
 
+        // The x at the end of a speaker's row is on for one that says nothing (and not the only one): it follows the lines as they are given to others, and not only when the rows of the speakers are made again
+        private void UpdateRemoveSpeakerButtons(bool idle)
+        {
+            const string prefix = "SpeakerRemove";
+            foreach (var button in SpeakersPanel.Controls.OfType<Button>())
+            {
+                if (button.Name.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(button.Name.AsSpan(prefix.Length), out var number))
+                    button.Enabled = idle && _script is { } script && script.Speakers.Count > 1 && !script.Lines.Any(l => l.Speaker == number);
+            }
+        }
+
         private DataGridViewComboBoxColumn MakeSpeakerColumn() => new()
         {
             Name = "Speaker",

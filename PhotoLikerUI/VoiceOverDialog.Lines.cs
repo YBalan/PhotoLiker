@@ -129,6 +129,7 @@ namespace PhotoLikerUI
             SplitLineButton.Enabled = DeleteLineButton.Enabled = idle && haveScript && picked >= 0;
             MergeLinesButton.Enabled = idle && haveScript && CanMerge();
             UndoLinesButton.Enabled = idle && _undo.Count > 0;
+            UpdateRemoveSpeakerButtons(idle);
             UpdateTimeButtons(idle, haveVideo, haveScript);
             FromVideoButton.Enabled = idle && haveVideo && _embedded.Count > 0;
         }

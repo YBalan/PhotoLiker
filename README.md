@@ -925,7 +925,7 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
 
 ![The Computer voice window](docs/images/56-computer-voice.png)
 
-(The window is shown with a made-up family talk and a made-up video, a picture with the time written on it. Everything runs on this computer except what you choose to send to an AI service.)
+(The windows are shown in the dark theme, with made-up talks and made-up videos, plain pictures with the time written on them. Everything runs on this computer except what you choose to send to an AI service. The [user manual](docs/manual.en.html#voice) tells it step by step, with the same pictures and a short way through the window.)
 
 - **A sound recorded separately.** The **Audio** row (under the video) takes a sound that you recorded for the video by itself (a voice recorder, a microphone: any sound file): it is used **instead of the sound of the
   video**. **Hear it** listens to it (the words are heard in it, so a clearer recording gives better words), and the finished video has it in place of the sound of the video (which is muted) when **Sound of the
@@ -941,26 +941,40 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
   given a name and a voice (the list of speakers scrolls when there are more than it has room for). **Names and terms** is a table you can edit: the name or term the way it is to be written, and in the next column what it is called otherwise (`Lena, Olenka` for `Olena Kovalchuk`, separated by commas; the **×** at the end of a row takes the row away, and a new name is typed in the empty row at the end): the speech model is told these words, and when the text
   has one written another way (an alias, a different case or alphabet, a word that sounds like it) it is proposed under **Corrections**, ticked, and **Make the ticked corrections** writes them into the text.
   **Add names of people** adds the people you labelled in the photos of the folder.
+
+  ![The script: the AI buttons, the buttons for the lines, the strip, the grid and the speakers](docs/images/58-voice-script.png)
 - **A video with no sound, or words you write yourself.** When the video has no sound, **Hear it** does not fail: it starts an empty script, and the lines are yours. Above the grid, **Add line** (**Insert**)
   adds an empty line after the picked one, **Split** (**Ctrl+Enter**) cuts the picked line in two where the cursor is (the time is shared by the letters of each part), **Join** joins it with the next one,
   **Delete** takes it away, and **Undo** (**Ctrl+Z**, when the cursor is not in a cell) takes back the last change of the lines, or the last correction. **Start** and **End** can be edited, written like `1:05.250`,
   `1:05` or `65.25`; a line that is moved goes to its place in the order. Lines may overlap: the start of such a line is orange, and the voice says them one after the other. **Import subtitles...** takes the lines
   and their times from a `.srt` or `.vtt` file (UTF-8, UTF-16 or an old Windows code page) instead of the lines there are, after asking; Undo brings them back. **Hear it** on a video that has a script asks first too,
   since it makes the script anew. Then the video is voiced like any other: the voice track is as long as the video, and the second audio track is not made, as there is no sound to keep.
+
+  ![A script written by hand over a video with no sound](docs/images/59-voice-by-hand.png)
 - **Many lines, speakers and times.** Pick several lines together (**Ctrl** or **Shift** and click, or drag over the rows): **Delete**, **Join** (lines that follow each other) and the **Speaker** item of the right button's menu work on all of them.
   The **Speaker** column of the grid is a list that picks who says the line; **Add speaker** makes one more (**Speaker > New speaker** in the menu makes one and gives it the lines that are picked). A speaker who says nothing is taken away with the **×**
   at the end of its row; one who says some line stays until those lines are given to another. **Times...** works on the picked lines (on all of them when none is picked): **Spread over a time** lays them one after the other again, **Move by** moves them by
   some seconds (a minus makes them earlier; the lines after them too, if you tick it), and **Stretch to a time** fits them to a new start and end, keeping the spaces between them in proportion. Each is one step of Undo, and lines that end up in
   another order are put in order.
+
+  ![The menu of the right button on picked lines, with its Speaker submenu](docs/images/61-voice-many-lines.png)
 - **Paste text.** **Paste text...** cuts a text you paste into sentences, paragraphs or lines (a full stop after an abbreviation such as `Dr.` or an initial does not end a sentence) and lays the pieces one after the other over the time you give:
   from, to, a silence between them, and the time shared by the length of the words or the same for each line. It can replace the lines there are, after asking; Undo takes it back.
+
+  ![The Paste text window](docs/images/60-voice-paste-text.png)
 - **The voice and the time.** After **Generate Voice** the end of a line whose voice is longer than its time is marked: orange when the voice is said a little faster to fit, red when it runs on into the next line (the tip says how long the voice and the room are).
   **Fit to voice** writes the real times of the voice to the lines: each starts when its voice does and ends when it is over, and the lines after a voice that runs on are made later. **Add here**, **Start here** and **End here** take a time from where the player
   (at the right of the script) is: move the video to the place, then press the button (the first press opens the player). **Add here** makes a line that starts there, the other two set the start or the end of the picked line.
+
+  ![After Generate Voice: the end of the first line is orange and the end of the second is red](docs/images/65-voice-and-time.png)
 - **The subtitles inside a video, and who speaks.** **From the video...** takes the lines from the subtitles that are inside the video file (a film often has some; the one that is text, not pictures of the words; it asks which when there are many). When subtitles
   tell who speaks (`ANNA: Hello`, `[Ivan] Hello`, or a dash for each person of a talk), the window asks whether to make those people the speakers of the lines; the names are kept, and so are the voices you had chosen for speakers of the same number.
+
+  ![Which subtitles of the video to take](docs/images/64-voice-subtitle-track.png)
 - **The strip of lines.** Above the grid every line is a block in the time of the video, in the colour of its speaker (lines that lie over each other are above each other). Click a block to pick it (**Ctrl** adds it to the picked ones), drag it to move
   the lines that are picked, drag its edges to change the start or the end (they snap to the edges of other lines, the ends of the video and the place of the player), click an empty place to move the video there, and turn the wheel to zoom. A drag is one step of Undo.
+
+  ![The strip of lines over the grid](docs/images/63-voice-strip.png)
 - **Hearing a line, and correcting it with an AI.** The **play button** at the start of every line plays it: its new voice when the voice has said it as it is now, and the sound of the video where it is
   said when it has not (so a word can be checked against what was really said); pressed again, it stops. **AI** corrects the line that is picked and **AI all** every line, the way the **AI** button of
   **Scan manuscripts** corrects a page: the box **AI:** picks the language model on this computer (Qwen2.5 1.5B, 1.8 GB, downloaded the first time, nothing leaves the computer) or an AI service you gave a key
@@ -972,6 +986,8 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
   corrects the pages of **Scan manuscripts**), so **AI all** on a long talk is quicker with a service; **Stop** ends it, and what was done is kept.
 - **The preview.** The video is shown at the right of the script: pick a line and it goes to the place where the line starts (stopped on the picture the first time; a video that is playing goes on playing from
   there). What is said there is written under the picture, and the slider has a tick at the start of every line. The engine that plays it is the one the viewer uses (VLC); it is asked for the first time it is needed.
+
+  ![The preview and the corrections](docs/images/66-voice-preview.png)
 - **The splitters.** The grey bars between the steps and the script, between the script and the speakers under it, between the script and the preview, and between the preview and the corrections can be dragged, to give the script or the video more room;
   where they are is kept for the next time.
 - **2. Voice.** **Voice speaks** is the language of the new voice (the language of the video, or Ukrainian, Russian, English, German, French, Spanish, Polish, Italian). When it is another language,

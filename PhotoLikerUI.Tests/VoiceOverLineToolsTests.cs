@@ -37,6 +37,9 @@ public sealed partial class VoiceOverDialogTests
     // The play buttons of the speakers (the x that takes a speaker away is another kind of button, with its own rules)
     private static IEnumerable<Button> SampleButtons(VoiceOverDialog dialog) => dialog.SpeakersPanel.Controls.OfType<Button>().Where(b => !b.Name.StartsWith("SpeakerRemove", StringComparison.Ordinal));
 
+    // The x at the end of the row of a speaker
+    private static Button RemoveButtonOf(VoiceOverDialog dialog, int speaker) => dialog.SpeakersPanel.Controls.OfType<Button>().Single(b => b.Name == $"SpeakerRemove{speaker}");
+
     private static double[] StartsOf(VoiceOverDialog dialog) => [.. dialog.Script!.Lines.Select(l => l.Start)];
 
     private static double[] EndsOf(VoiceOverDialog dialog) => [.. dialog.Script!.Lines.Select(l => l.End)];
@@ -237,8 +240,11 @@ public sealed partial class VoiceOverDialogTests
             Assert.Contains(Ui.Controls<TextBox>(dialog.SpeakersPanel), t => t.Name == "SpeakerName1");
             Assert.Equal(string.Format(VoiceOverStrings.StatusSpeakerAddedFormat, dialog.Script.LabelOf(1)), dialog.StatusText);
 
+            Assert.True(RemoveButtonOf(dialog, 1).Enabled); // nobody gave them a line yet
+            Assert.False(RemoveButtonOf(dialog, 0).Enabled); // the first says all five
             dialog.ScriptGrid.Rows[2].Cells["Speaker"].Value = 1; // what picking them in the list does
             Assert.Equal([0, 0, 1, 0, 0], dialog.Script.Lines.Select(l => l.Speaker));
+            Assert.False(RemoveButtonOf(dialog, 1).Enabled); // now they say a line: the x follows
             Assert.Equal(dialog.Script.LabelOf(1), dialog.ScriptGrid.Rows[2].Cells["Speaker"].FormattedValue);
             Assert.Equal([0, 0, 1, 0, 0], Script.Load(dialog.Work!.ScriptPath)!.Lines.Select(l => l.Speaker));
 
@@ -250,6 +256,7 @@ public sealed partial class VoiceOverDialogTests
             // The lines are given back to the first, and the one who says nothing goes
             dialog.SetSpeakerOf([2], 0);
             Assert.All(dialog.Script.Lines, l => Assert.Equal(0, l.Speaker));
+            Assert.True(RemoveButtonOf(dialog, 1).Enabled); // and it follows the lines back
             Assert.True(dialog.RemoveSpeaker(1));
             Assert.Single(dialog.Script.Speakers);
             Assert.Single(dialog.SpeakerChoices);
