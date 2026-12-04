@@ -825,20 +825,30 @@ public sealed class StickerDialogTests : IDisposable
     [Fact]
     public void ClosingTheWindowWhileItWorks_IsNoTrouble()
     {
-        Ui.Run(() => Create(Photo(), finder: photo =>
+        // The finder works until the window has been closed (a gate, not a sleep: a short sleep can be over before a slow machine has looked for the flag, which failed the release of 4.8.19)
+        using var closed = new ManualResetEventSlim();
+        try
         {
-            Thread.Sleep(400);
-            return RedDisc(photo);
-        }), async form =>
+            Ui.Run(() => Create(Photo(), finder: photo =>
+            {
+                closed.Wait(TimeSpan.FromSeconds(60));
+                return RedDisc(photo);
+            }), async form =>
+            {
+                var dialog = (StickerDialog)form;
+                Assert.True(await Ui.Until(() => dialog.IsFinding, 30000), "the finding began");
+
+                dialog.Close();
+                closed.Set();
+                await Task.Delay(800);
+
+                Assert.True(dialog.IsDisposed || !dialog.Visible);
+            });
+        }
+        finally
         {
-            var dialog = (StickerDialog)form;
-            Assert.True(await Ui.Until(() => dialog.IsFinding, 30000), "the finding began");
-
-            dialog.Close();
-            await Task.Delay(800);
-
-            Assert.True(dialog.IsDisposed || !dialog.Visible);
-        });
+            closed.Set(); // a test that failed before it closed the window does not leave the finder waiting
+        }
     }
 
     // ── The pictures ────────────────────────────────────────────────────────
