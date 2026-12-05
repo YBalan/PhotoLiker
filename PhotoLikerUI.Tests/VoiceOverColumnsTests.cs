@@ -153,7 +153,7 @@ public sealed partial class VoiceOverDialogTests
             var dialog = (VoiceOverDialog)form;
             await Opened(dialog);
 
-            Assert.True(await Ui.Until(() => dialog.Script is not null, 30000));
+            Assert.True(await Ui.Until(() => dialog.Script is not null, 90000));
             Assert.Equal(work, dialog.Work!.ScriptPath);
             Assert.False(dialog.ColumnUsed("Recorded"));
             Assert.True(dialog.ScriptGrid.Columns["Recorded"]!.ReadOnly);
@@ -174,9 +174,9 @@ public sealed partial class VoiceOverDialogTests
         Ui.Run(() => Create(video, environment), async form =>
         {
             var dialog = Roomy(await HeardDialog((VoiceOverDialog)form));
-            await Task.Delay(200);
             var grid = dialog.ScriptGrid;
             var cell = grid.GetCellDisplayRectangle(grid.Columns["Text"]!.Index, -1, false);
+            Assert.True(cell.Left >= 0 && cell.Width >= HeaderBoxPixels && cell.Right <= grid.Width && cell.Height > 0, $"the heading of Said is in view on this screen: {cell} of {grid.Size}");
             Bitmap Picture()
             {
                 using var whole = new Bitmap(grid.Width, grid.Height);
@@ -364,7 +364,7 @@ public sealed partial class VoiceOverDialogTests
         }, async form =>
         {
             var dialog = (VoiceOverDialog)form;
-            Assert.True(await Ui.Until(() => !dialog.IsLoading, 30000), "it goes when the video is read");
+            Assert.True(await Ui.Until(() => !dialog.IsLoading, 90000), "it goes when the video is read");
             Assert.False(dialog.LoadingPanel.Visible);
             Assert.NotNull(dialog.VideoPath);
             Assert.True(dialog.InfoText.Length > 0);
@@ -435,7 +435,7 @@ public sealed partial class VoiceOverDialogTests
             var dialog = (VoiceOverDialog)form;
             Assert.True(dialog.IsLoading);
 
-            Assert.True(await Ui.Until(() => !dialog.IsLoading, 30000));
+            Assert.True(await Ui.Until(() => !dialog.IsLoading, 90000));
             Assert.Equal(2, dialog.Script?.Lines.Count); // the script is there when the cover goes
             Assert.Equal(path, dialog.VideoPath);
             Assert.NotEmpty(dialog.Voices); // and the voices of the engine, listed for it

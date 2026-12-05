@@ -141,6 +141,12 @@ public class RecordedTextTests
         }
     }
 
+    // Progress that reports where it is told (the framework's one posts to the thread pool, so what it reports is not there yet when the test looks)
+    private sealed class Immediate(Action<double> report) : IProgress<double>
+    {
+        public void Report(double value) => report(value);
+    }
+
     private sealed class Failing(Exception error) : IWordRecognizer
     {
         public Task<Transcript> TranscribeAsync(string wavPath, string language, string? prompt, int threads, IProgress<double>? progress, CancellationToken cancellationToken) => throw error;
@@ -196,7 +202,7 @@ public class RecordedTextTests
         var recognizer = new Listening([W("early", 0.4, 0.9)], [W("later", 0.5, 1.0), W("words", 1.2, 1.8)]); // the answers come in the order the pieces are asked
         var progress = new List<double>();
 
-        var speech = await work.HearRecordingsAsync(recognizer, "uk", [], false, 3, new Progress<double>(progress.Add), CancellationToken.None);
+        var speech = await work.HearRecordingsAsync(recognizer, "uk", [], false, 3, new Immediate(progress.Add), CancellationToken.None);
 
         Assert.Equal(2, speech.Pieces);
         Assert.Equal("uk", speech.Language); // the language the recognizer heard the person speak in
@@ -214,7 +220,6 @@ public class RecordedTextTests
         Assert.All(speech.Words, w => Assert.True(w.End <= 32.0 + 0.001));
         Assert.False(File.Exists(Path.Combine(work.Folder, "recording-read.wav")), "the sound that was made for the recognizer is not left behind");
         Assert.True(progress.Count > 0 && progress.Max() <= 1.0);
-        await Task.Delay(50); // Progress reports on another thread
         Assert.Equal(1.0, progress.Max(), 3);
     }
 

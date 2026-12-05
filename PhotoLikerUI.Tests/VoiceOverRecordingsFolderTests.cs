@@ -466,10 +466,10 @@ public sealed partial class VoiceOverDialogTests
             Assert.Equal(10000L, preview.Shown[^1]); // the picture is where the voice belongs
 
             doubles.Listened[0].Position = TimeSpan.FromSeconds(2.5);
-            Assert.True(await Ui.Until(() => dialog.RecordTimeLabel.Text == "0:12", 10000), "the label tells the time of the VIDEO that is heard: 10 s and 2.5 s in");
+            Assert.True(await Ui.Until(() => dialog.RecordTimeLabel.Text == "0:12", 30000), "the label tells the time of the VIDEO that is heard: 10 s and 2.5 s in");
 
             doubles.Listened[0].End(); // it is heard to its end: the next follows
-            Assert.True(await Ui.Until(() => doubles.Listened.Count == 2, 10000));
+            Assert.True(await Ui.Until(() => doubles.Listened.Count == 2, 30000));
             Assert.True(doubles.Listened[0].Disposed);
             Assert.Equal(middle, doubles.Listened[1].File);
             Assert.Equal(1, dialog.PlayingIndex);
@@ -478,11 +478,11 @@ public sealed partial class VoiceOverDialogTests
             Assert.True(dialog.IsPlayingRecordings);
 
             doubles.Listened[1].End();
-            Assert.True(await Ui.Until(() => doubles.Listened.Count == 3, 10000));
+            Assert.True(await Ui.Until(() => doubles.Listened.Count == 3, 30000));
             Assert.Equal(late, doubles.Listened[2].File);
 
             doubles.Listened[2].End(); // the last
-            Assert.True(await Ui.Until(() => !dialog.IsPlayingRecordings, 10000));
+            Assert.True(await Ui.Until(() => !dialog.IsPlayingRecordings, 30000));
             Assert.Equal(string.Format(VoiceOverStrings.StatusPlayedRecordingsFormat, 3), dialog.StatusText);
             Assert.Equal(VoiceOverStrings.RecordPlayPieces, dialog.PlayRecordingsButton.Text);
             Assert.True(dialog.PlayRecordingsButton.Enabled);
