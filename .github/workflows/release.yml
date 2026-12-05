@@ -97,8 +97,9 @@ jobs:
       - name: Test the effects library
         run: dotnet test PhotoLiker.Effects.Tests/PhotoLiker.Effects.Tests.csproj --configuration Release
 
+      # The tests of the Computer voice window (VoiceOverDialogTests, about 230 of them, 25 minutes) are not run for a release: build.yml runs them on every push. The rest of the windows are.
       - name: Test the windows
-        run: dotnet test PhotoLikerUI.Tests/PhotoLikerUI.Tests.csproj --configuration Release
+        run: dotnet test PhotoLikerUI.Tests/PhotoLikerUI.Tests.csproj --configuration Release --filter "FullyQualifiedName!~VoiceOverDialogTests"
 
       - name: Install Inno Setup
         shell: pwsh

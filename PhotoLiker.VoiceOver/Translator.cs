@@ -46,22 +46,31 @@ namespace PhotoLiker.VoiceOver
         /// <param name="to">The language to translate to.</param>
         /// <param name="toCode">The two letter code of <paramref name="to"/>.</param>
         /// <param name="only">The places (in <see cref="Script.Lines"/>) of the lines to translate when it is not all of them: the others are left as they are (a line by itself is sent without the lines round it).</param>
+        /// <param name="fromRecorded">The language of the lines that are translated from the column Recorded (<see cref="Script.SourceOf"/>: a line with nothing in Said); <paramref name="from"/> when it is null.</param>
         /// <exception cref="VoiceOverException">The service did not answer as it should, or declined more than <see cref="MaximumDeclined"/> lines (<see cref="VoiceOverFailure.TranslationFailed"/>).</exception>
-        public async Task<IReadOnlyList<int>> TranslateAsync(Script script, string from, string to, string toCode, IReadOnlyList<GlossaryEntry> glossary, IProgress<double>? progress, CancellationToken cancellationToken, IReadOnlyCollection<int>? only = null)
+        public async Task<IReadOnlyList<int>> TranslateAsync(Script script, string from, string to, string toCode, IReadOnlyList<GlossaryEntry> glossary, IProgress<double>? progress, CancellationToken cancellationToken, IReadOnlyCollection<int>? only = null, string? fromRecorded = null)
         {
             // The translations into other languages that are there are put aside (not written over), and the ones into this language that were made before are back
             script.UseSpokenLanguage(toCode);
-            var lines = script.Lines.Where((l, i) => !string.IsNullOrWhiteSpace(l.Text) && (only is null || only.Contains(i))).ToList();
-            var system = SystemText(from, to, glossary);
+
+            // A line is translated from what was said in the video (Said), or, where that has nothing (or is turned off), from what the person recorded; the two are in different languages, so each is sent on its own
+            var lines = script.Lines.Where((l, i) => !string.IsNullOrWhiteSpace(script.SourceOf(l)) && (only is null || only.Contains(i))).ToList();
             var declines = new Declines();
-            for (var offset = 0; offset < lines.Count; offset += GroupSize)
+            var done = 0;
+            foreach (var (language, kind) in new[] { (from, lines.Where(l => !script.FromRecorded(l)).ToList()), (string.IsNullOrWhiteSpace(fromRecorded) ? from : fromRecorded, lines.Where(script.FromRecorded).ToList()) })
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                await TranslateGroupAsync(system, script, lines.Skip(offset).Take(GroupSize).ToList(), declines, cancellationToken).ConfigureAwait(false);
-                progress?.Report((double)Math.Min(lines.Count, offset + GroupSize) / Math.Max(1, lines.Count));
+                var system = SystemText(language, to, glossary);
+                for (var offset = 0; offset < kind.Count; offset += GroupSize)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var group = kind.Skip(offset).Take(GroupSize).ToList();
+                    await TranslateGroupAsync(system, script, group, declines, cancellationToken).ConfigureAwait(false);
+                    done += group.Count;
+                    progress?.Report((double)done / Math.Max(1, lines.Count));
+                }
             }
 
-            foreach (var line in script.Lines.Where((l, i) => string.IsNullOrWhiteSpace(l.Text) && (only is null || only.Contains(i))))
+            foreach (var line in script.Lines.Where((l, i) => string.IsNullOrWhiteSpace(script.SourceOf(l)) && (only is null || only.Contains(i))))
                 line.Spoken = "";
             return [.. declines.Lines.Select(line => script.Lines.IndexOf(line)).Order()];
         }
@@ -69,7 +78,7 @@ namespace PhotoLiker.VoiceOver
         private async Task TranslateGroupAsync(string system, Script script, List<ScriptLine> group, Declines declines, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var items = group.Select((l, i) => new Item(i, script.LabelOf(l.Speaker), l.Text)).ToList();
+            var items = group.Select((l, i) => new Item(i, script.LabelOf(l.Speaker), script.SourceOf(l))).ToList();
             try
             {
                 var translated = await AskAsync(system, items, cancellationToken).ConfigureAwait(false);
@@ -98,7 +107,7 @@ namespace PhotoLiker.VoiceOver
         internal static string SystemText(string from, string to, IReadOnlyList<GlossaryEntry> glossary)
         {
             var builder = new StringBuilder();
-            builder.Append($"You translate the lines of a talk from {from} into {to} so that a voice can read them aloud over the video. ");
+            builder.Append($"You translate the lines of a talk from {(string.IsNullOrWhiteSpace(from) ? "the language they are written in" : from)} into {to} so that a voice can read them aloud over the video. ");
             builder.Append("Keep the meaning and the way the person talks; write what is natural to say, with numbers and abbreviations in words; keep each translation about as long as the line, because it has to fit the time of the line. ");
             builder.Append("Do not join, split, add or leave out lines. ");
             if (glossary.Count > 0)

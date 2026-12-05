@@ -97,6 +97,12 @@ namespace PhotoLiker.VoiceOver
         /// <summary>The finished video also has the original sound (the sound of the video, or the alternative audio) as a second audio track, untouched, to switch to in a player. The new voice is the first track, the one that plays.</summary>
         public bool KeepOriginalTrack { get; set; }
 
+        /// <summary>
+        /// FilmCraft lays the recordings (the pieces of voice recorded while the video played, in the folder <c>recordings</c> of the work) on a track of the timeline, each at the place of the video in its name.
+        /// They are your own voice over the video: the setting for the sound of the video does not touch them. When there are none this does nothing. Off by default: the recordings are mostly read as text, not put into the video.
+        /// </summary>
+        public bool RecordingsAtTheirTimes { get; set; }
+
         /// <summary>The codec of the finished video: H.265 (the usual) or H.264.</summary>
         public FinalVideoCodec VideoCodec { get; set; } = FinalVideoCodec.H265;
 
@@ -114,6 +120,12 @@ namespace PhotoLiker.VoiceOver
 
         /// <summary>FilmCraft's program, when the person picked it (empty: it is looked for in the usual places).</summary>
         public string FilmCraftPath { get; set; } = "";
+
+        /// <summary>The microphone the voice is recorded with (what Windows calls it, see <see cref="MicrophoneInfo.Id"/>); empty for the one Windows uses.</summary>
+        public string Microphone { get; set; } = "";
+
+        /// <summary>How loud the video's own sound is in the small player (0 to 100), while a voice is recorded and when the video is watched: separate from the recording, which is as loud as it was said.</summary>
+        public int VideoVolume { get; set; } = 80;
 
         /// <summary>How wide the column of steps is, in pixels (the splitter between it and the script); 0 is the usual width. Kept so that the window opens as it was left.</summary>
         public int StepsWidth { get; set; }
@@ -152,6 +164,8 @@ namespace PhotoLiker.VoiceOver
             PreviewHeight = Math.Clamp(PreviewHeight, 0, 5000);
             SpeakersHeight = Math.Clamp(SpeakersHeight, 0, 5000);
             FilmCraftPath ??= "";
+            Microphone = (Microphone ?? "").Trim();
+            VideoVolume = Math.Clamp(VideoVolume, 0, 100);
             return this;
         }
 

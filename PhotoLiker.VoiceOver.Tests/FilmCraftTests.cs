@@ -628,6 +628,49 @@ public class RealFilmCraftTests
     }
 
     [Fact]
+    public async Task The_real_program_lays_the_recordings_each_at_its_time_on_one_track_and_a_piece_recorded_again_covers_what_it_reaches_of_the_earlier_one()
+    {
+        if (Program is null || RealFfmpeg.Path is null)
+            return;
+
+        using var folder = new TempFolder();
+        var sound = folder.File("old.wav");
+        WavFile.Write(sound, [.. Enumerable.Range(0, 44100 * 8).Select(i => (float)(0.3 * Math.Sin(2 * Math.PI * 330 * i / 44100.0)))], 44100);
+        var video = RealFfmpeg.MakeVideo(folder.Path, "v.mp4", 8, sound, "libx264")!;
+        WavFile.Write(folder.File("voice.wav"), [.. Enumerable.Range(0, 24000 * 8).Select(i => 0.05f * (float)Math.Sin(2 * Math.PI * 200 * i / 24000.0))], 24000);
+        // Three pieces of voice: 1 s to 4 s, then one recorded again over the end of it (2 s to 3 s), and one at 6 s. The first is a WAV, the others are MP3 (what Stop makes)
+        var pieces = new[] { (Name: "00-00-01.000 - 00-00-04.000.wav", Start: 1.0, Seconds: 3.0, Hertz: 500), (Name: "00-00-02.000 - 00-00-03.000.mp3", Start: 2.0, Seconds: 1.0, Hertz: 700), (Name: "00-00-06.000 - 00-00-07.500.mp3", Start: 6.0, Seconds: 1.5, Hertz: 900) };
+        var parts = new List<RecordedPart>();
+        foreach (var piece in pieces)
+        {
+            var wav = piece.Name.EndsWith(".wav") ? folder.File(piece.Name) : folder.File(piece.Name + ".source.wav");
+            WavFile.Write(wav, [.. Enumerable.Range(0, (int)(24000 * piece.Seconds)).Select(i => 0.3f * (float)Math.Sin(2 * Math.PI * piece.Hertz * i / 24000.0))], 24000);
+            if (!piece.Name.EndsWith(".wav"))
+                await Mp3Files.EncodeAsync(wav, folder.File(piece.Name), RealFfmpeg.Path, CancellationToken.None);
+            parts.Add(new RecordedPart(folder.File(piece.Name), piece.Start, piece.Start + piece.Seconds));
+        }
+
+        var project = folder.File("p.fcproj");
+        await FilmCraftMaker.For(Program).SaveProjectAsync(
+            new FinalVideoOptions { Video = video, Voice = folder.File("voice.wav"), Output = folder.File("out.mp4"), MuteOriginal = true, Recordings = parts }, project, CancellationToken.None);
+
+        using var client = new McpClient(McpProcess.Start(Program, ["mcp"]));
+        await client.InitializeAsync(CancellationToken.None);
+        var opened = await client.CommandAsync("file.open", new JsonObject { ["path"] = project }, null, CancellationToken.None);
+        Assert.Equal(0, opened!["missingMedia"]!.GetValue<int>());
+        var audio = (await client.CallToolAsync("sequence_inspect", new JsonObject(), null, CancellationToken.None)).Json!["audio"]!.AsArray();
+
+        Assert.Equal(3, audio.Count); // the sound of the video, the voice, and ONE track for the three recordings
+        Assert.Equal(["voice.wav"], audio[1]!["items"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()));
+        const double TicksPerSecond = 254016000000.0;
+        var laid = audio[2]!["items"]!.AsArray().Select(c => (Name: c!["name"]!.GetValue<string>(), Start: c["start"]!.GetValue<long>() / TicksPerSecond, Seconds: c["duration"]!.GetValue<long>() / TicksPerSecond)).ToList();
+        // Each where its name says. The piece that was recorded again (2 s to 3 s) covers that part of the first (1 s to 4 s): FilmCraft cuts the first in two around it, as an editor does with a clip that is laid over another
+        Assert.Equal(["00-00-01.000 - 00-00-04.000.wav", "00-00-02.000 - 00-00-03.000.mp3", "00-00-01.000 - 00-00-04.000.wav", "00-00-06.000 - 00-00-07.500.mp3"], laid.Select(c => c.Name));
+        Assert.Equal([1.0, 2.0, 3.0, 6.0], laid.Select(c => Math.Round(c.Start, 2)));
+        Assert.Equal([1.0, 1.0, 1.0, 1.5], laid.Select(c => Math.Round(c.Seconds, 1)));
+    }
+
+    [Fact]
     public async Task The_real_program_saves_a_project_that_it_opens_again_with_the_video_the_voice_and_the_sound_taken_away()
     {
         if (Program is null || RealFfmpeg.Path is null)

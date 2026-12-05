@@ -91,6 +91,12 @@ namespace PhotoLiker.VoiceOver
         /// </summary>
         public string? AlternativeAudio { get; init; }
 
+        /// <summary>
+        /// The recordings (pieces of voice that were recorded to the video), in the order they were made: each is laid on the timeline at the place of the video where it begins (<see cref="RecordedPart.Start"/>), all on
+        /// one track of their own, so that a piece that was recorded again over an earlier one covers the part of it that it reaches (what it does not reach stays). Empty for none.
+        /// </summary>
+        public IReadOnlyList<RecordedPart> Recordings { get; init; } = [];
+
         /// <summary>The loudness the video is made to have (in LUFS; -14 is what YouTube plays at), null to leave the sound as it is.</summary>
         public double? LoudnessLufs { get; init; } = -14;
 
@@ -123,9 +129,12 @@ namespace PhotoLiker.VoiceOver
             var alternative = !string.IsNullOrWhiteSpace(options.AlternativeAudio);
             if (alternative)
                 paths.Add(Path.GetFullPath(options.AlternativeAudio!));
+            var firstRecording = paths.Count;
+            foreach (var recording in options.Recordings)
+                paths.Add(Path.GetFullPath(recording.Path));
             var imported = await client.CallToolAsync("media_import", new JsonObject { ["paths"] = paths }, null, cancellationToken).ConfigureAwait(false);
             if (imported.IsError || imported.Json?["items"] is not JsonArray items || items.Count != paths.Count || imported.Json?["errors"] is JsonArray { Count: > 0 })
-                throw new VoiceOverException("FilmCraft could not read the video, the voice or the alternative sound: " + imported.Text, VoiceOverFailure.FilmCraftFailed);
+                throw new VoiceOverException("FilmCraft could not read the video, the voice, the alternative sound or a recording: " + imported.Text, VoiceOverFailure.FilmCraftFailed);
             var videoItem = items[0]!.GetValue<long>();
             var voiceItem = items[1]!.GetValue<long>();
 
@@ -135,6 +144,8 @@ namespace PhotoLiker.VoiceOver
             if (alternative)
                 await client.CommandAsync("timeline.place", new JsonObject { ["item"] = items[2]!.GetValue<long>(), ["audioTrack"] = "new", ["video"] = false, ["time"] = 0 }, null, cancellationToken).ConfigureAwait(false);
             await client.CommandAsync("timeline.place", new JsonObject { ["item"] = voiceItem, ["audioTrack"] = "new", ["video"] = false, ["time"] = 0 }, null, cancellationToken).ConfigureAwait(false);
+            if (options.Recordings.Count > 0)
+                await PlaceRecordingsAsync(client, items, firstRecording, options.Recordings, cancellationToken).ConfigureAwait(false);
 
             // The sound of the video is on the first audio track; a sound that replaces it is the one that is lowered or taken away, and the video's own is muted
             var original = "A1";
@@ -159,6 +170,46 @@ namespace PhotoLiker.VoiceOver
             }
 
             return videoItem;
+        }
+
+        // Each recording goes where its name says (the place of the video it was recorded at), all on ONE audio track of their own: a recording that was made again over a place covers what was recorded there
+        // before (the pieces are given in the order they were made, and FilmCraft lets a clip that is put on a track cut what is under it: a clip laid over the middle of another leaves its two ends). The track is
+        // made for the first and found again by its id
+        private static async Task PlaceRecordingsAsync(McpClient client, JsonArray items, int first, IReadOnlyList<RecordedPart> recordings, CancellationToken cancellationToken)
+        {
+            JsonNode track = "new";
+            for (var i = 0; i < recordings.Count; i++)
+            {
+                var placed = await client.CommandAsync(
+                    "timeline.place",
+                    new JsonObject { ["item"] = items[first + i]!.GetValue<long>(), ["audioTrack"] = track.DeepClone(), ["video"] = false, ["seconds"] = Math.Round(recordings[i].Start, 3) },
+                    null,
+                    cancellationToken).ConfigureAwait(false);
+
+                if (i == 0 && recordings.Count > 1 && await TrackOfClipAsync(client, placed, cancellationToken).ConfigureAwait(false) is { } found)
+                    track = found;
+            }
+        }
+
+        // The track that holds the clip that was just placed (null when it cannot be told: the next pieces then get tracks of their own, which still puts every one at its place)
+        private static async Task<JsonNode?> TrackOfClipAsync(McpClient client, JsonNode? placed, CancellationToken cancellationToken)
+        {
+            if (placed?["clips"] is not JsonArray { Count: > 0 } clips || clips[0] is not JsonValue clip || !clip.TryGetValue<long>(out var clipId))
+                return null;
+
+            var sequence = await client.CallToolAsync("sequence_inspect", new JsonObject(), null, cancellationToken).ConfigureAwait(false);
+            if (sequence.IsError || sequence.Json?["audio"] is not JsonArray tracks)
+                return null;
+
+            foreach (var candidate in tracks)
+            {
+                if (candidate?["items"] is JsonArray entries
+                    && entries.Any(entry => entry?["clip"] is JsonValue value && value.TryGetValue<long>(out var id) && id == clipId)
+                    && candidate["id"] is JsonValue trackId && trackId.TryGetValue<long>(out var number))
+                    return JsonValue.Create(number);
+            }
+
+            return null;
         }
 
         /// <summary>

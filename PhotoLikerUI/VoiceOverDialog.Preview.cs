@@ -48,6 +48,9 @@ namespace PhotoLikerUI
             if (_video is null || _script is not { } script || row < 0 || row >= script.Lines.Count || IsDisposed)
                 return;
 
+            if (_recordState is RecordState.Starting or RecordState.Recording)
+                return; // the video is run by the recording: a click on a line does not move it
+
             try
             {
                 if (!await EnsurePreviewAsync() || IsDisposed || _preview is not { } preview)
@@ -81,6 +84,7 @@ namespace PhotoLikerUI
 
             var preview = _env.NewPreview?.Invoke() ?? new VideoPlayerPanel { Compact = true };
             preview.View.Dock = DockStyle.Fill;
+            preview.Volume = _videoVolume; // the video's own sound is as loud as it was set here, apart from the recording
             preview.KeepCaptionRoom = true; // a line comes and goes with the words: the picture is not to jump with it
             preview.Failed += (message, _) =>
             {

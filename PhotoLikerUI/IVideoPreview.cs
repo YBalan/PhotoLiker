@@ -14,8 +14,14 @@ namespace PhotoLikerUI
 
         bool IsPlaying { get; }
 
+        /// <summary>How loud the video's own sound is (0 to 100). A player that is given a volume keeps it for itself.</summary>
+        int Volume { get; set; }
+
         /// <summary>Where the video is now (milliseconds): the place a time is taken from when a line is marked while the video plays.</summary>
         long TimeMs { get; }
+
+        /// <summary>How long the video is (milliseconds); 0 until the player knows.</summary>
+        long LengthMs { get; }
 
         /// <summary>The video is at this place (milliseconds); raised a few times a second while it plays or is paused.</summary>
         event Action<long>? TimeChanged;
@@ -33,6 +39,21 @@ namespace PhotoLikerUI
 
         /// <summary>Pauses the video when it plays (nothing when it does not).</summary>
         void Pause();
+
+        /// <summary>
+        /// Plays the video from a place (milliseconds): a video that is shown (playing or paused) goes there and plays on; a video that is not shown is opened there and plays. Returns when the player has been told to;
+        /// <see cref="IsPlaying"/> says when the picture is moving.
+        /// </summary>
+        Task PlayFromAsync(string path, long startMs);
+
+        /// <summary>The video played to its end by itself (not stopped by anyone); raised once for each time it ends.</summary>
+        event Action? Ended;
+
+        /// <summary>
+        /// While true the play button, the slider and a click on the picture do nothing: the video is run by someone else (the voice recording starts, pauses and stops it, and a video moved by hand would no longer be
+        /// the one the voice is being recorded for).
+        /// </summary>
+        bool Locked { get; set; }
 
         /// <summary>Stops the video and lets go of the file.</summary>
         Task StopAsync();
