@@ -13,7 +13,7 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
-## Unreleased
+## 4.8.21 - 2026-12-05
 
 - Changed recording in Computer voice: each piece is an MP3 named by its video times, with Play recordings, Hear recordings (Recorded column) and a FilmCraft box.
 - Added Hear Audio (was Hear it), boxes that turn Said and Recorded off for translating, which uses Recorded when Said is empty, and a loading cover.
