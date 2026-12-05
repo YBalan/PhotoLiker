@@ -41,6 +41,48 @@ namespace PhotoLikerUI
         public static string StatusAudioCleared => T();
         public static string HintOpenFolder => T();
 
+        // Record a voice while the video plays
+        public static string LabelRecord => T();
+        public static string HintRecord => T();
+        public static string HintMicrophone => T();
+        public static string MicrophoneDefaultFormat => T();
+        public static string MicrophoneNone => T();
+        public static string RecordStart => T();
+        public static string RecordContinue => T();
+        public static string RecordPause => T();
+        public static string RecordStop => T();
+        public static string HintRecordStart => T();
+        public static string HintRecordContinue => T();
+        public static string HintRecordPause => T();
+        public static string HintRecordStop => T();
+        public static string StatusRecordStarting => T();
+        public static string StatusRecordingFormat => T();
+        public static string StatusRecordingPaddedFormat => T();
+        public static string StatusRecordingReplacedFormat => T();
+        public static string StatusRecordPausedFormat => T();
+        public static string StatusRecordSaving => T();
+        public static string StatusRecordedFormat => T();
+        public static string StatusRecordedSilentFormat => T();
+        public static string StatusRecordedQuietFormat => T();
+        public static string StatusRecordNoPlayer => T();
+        public static string StatusRecordNoMicrophone => T();
+        public static string StatusRecordNotStarted => T();
+        public static string StatusRecordNothing => T();
+        public static string StatusRecordLostFormat => T();
+        public static string FailRecordMicrophoneFormat => T();
+        public static string FailRecordSaveFormat => T();
+        public static string RecordPlay => T();
+        public static string RecordPlayStop => T();
+        public static string HintRecordPlay => T();
+        public static string HintRecordPlayStop => T();
+        public static string StatusListeningFormat => T();
+        public static string StatusListenedFormat => T();
+        public static string StatusListenNoFileFormat => T();
+        public static string FailListenFormat => T();
+        public static string LabelVideoVolume => T();
+        public static string HintVideoVolume => T();
+        public static string VideoVolumeFormat => T();
+
         // 1. Hear the video
         public static string GroupHear => T();
         public static string LabelLanguage => T();

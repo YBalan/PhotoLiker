@@ -101,6 +101,7 @@ namespace PhotoLikerUI
         // Plays a sound (a line, or the example of a voice) and starts the timer that says when it is over
         private void PlaySound(Pcm sound)
         {
+            StopRecordingPlayback(); // two sounds at once are heard as one noise
             if (PlayOverride is { } standIn)
             {
                 standIn(sound);

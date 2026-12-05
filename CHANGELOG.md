@@ -13,6 +13,10 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
+## Unreleased
+
+- Added recording your own voice in Computer voice: set the video volume, record while you watch, listen back with a level bar; the MP3 becomes the Audio.
+
 ## 4.8.19 - 2026-12-04
 
 - Added a picture of how the voice fits in Computer voice: a bar under each line, the video end marked, and words saying if the voice is longer or shorter.

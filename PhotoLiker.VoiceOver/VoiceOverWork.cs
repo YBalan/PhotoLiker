@@ -138,6 +138,19 @@ namespace PhotoLiker.VoiceOver
         /// <summary>Where the sound is taken from: the alternative audio when there is one, else the video.</summary>
         public string SoundSource => AlternativeAudio ?? Video;
 
+        /// <summary>
+        /// Where a voice that is recorded to the video goes, without the ending: the work folder and <c>recording-20261205-143012</c> (the time it was begun, so that a new recording never takes the place of an
+        /// earlier one; a second begun in the same second gets a number). The recording is kept as <c>.wav</c> while it grows and as <c>.mp3</c> when it is done (<see cref="VoiceRecording"/>).
+        /// </summary>
+        public string NextRecordingStem(DateTime now)
+        {
+            var stem = Path.Combine(Folder, "recording-" + now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
+            var candidate = stem;
+            for (var number = 2; File.Exists(candidate + Mp3Files.Extension) || File.Exists(candidate + ".wav"); number++)
+                candidate = $"{stem} ({number})";
+            return candidate;
+        }
+
         /// <summary>The sound of the video (or of the alternative audio), the original that the words are heard in: it does not depend on the language of the voice.</summary>
         public string AudioPath => Path.Combine(Folder, "original-audio.wav");
 

@@ -19,6 +19,7 @@ namespace PhotoLikerUI
         private static Task<LibVLC>? _engine;
         private static int _volume = 80; // kept for the next video: a person who turned it down wants it down
         private static bool _muted;
+        private int? _own; // a player that is told its own volume (the small one of the Computer voice window) keeps it apart from the one that is shared
 
         private readonly VideoView _view = new() { Dock = DockStyle.Fill, BackColor = Color.Black };
         private readonly Panel _bar = new() { Dock = DockStyle.Bottom, Height = BarHeight };
@@ -57,7 +58,7 @@ namespace PhotoLikerUI
             Controls.Add(_caption); // above the bar: what is said just now
             Controls.Add(_bar);
 
-            _volumeBar.Value = _volume;
+            _volumeBar.Value = Level;
             _seek.HoverText = at => SaidAt?.Invoke(at) is { Length: > 0 } said ? VideoTime.Format(at) + " - " + said : VideoTime.Format(at);
             _volumeBar.HoverText = at => $"{at} %";
 
@@ -228,10 +229,46 @@ namespace PhotoLikerUI
         /// <summary>Plays the video from <paramref name="startMs"/> (a video that is playing is replaced).</summary>
         public Task PlayAsync(string path, long startMs = 0) => StartAsync(path, startMs, pause: false);
 
+        /// <summary>Plays the video from a place: a video that is shown (playing or paused) goes there and plays on, any other is opened there and plays.</summary>
+        public async Task PlayFromAsync(string path, long startMs)
+        {
+            if (CurrentFile == path && _player is { } player && !_stopping && player.State is VLCState.Playing or VLCState.Paused)
+            {
+                _pauseWhenPlaying = false; // a video that was opened to show a picture plays now: it is not to stop on the picture when it gets there
+                player.Mute = _muted;
+                SeekTo(startMs);
+                if (player.State == VLCState.Paused)
+                    player.SetPause(false);
+                UpdateButtons();
+                return;
+            }
+
+            await StartAsync(path, startMs, pause: false);
+        }
+
+        /// <summary>The video played to its end by itself.</summary>
+        public event Action? Ended;
+
+        private bool _endedRaised;
+        private bool _locked;
+
+        /// <summary>The play button, the slider and the picture do nothing while this is set (see <see cref="IVideoPreview.Locked"/>).</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public bool Locked
+        {
+            get => _locked;
+            set
+            {
+                _locked = value;
+                _play.Enabled = _seek.Enabled = _go.Enabled = !value;
+            }
+        }
+
         private async Task StartAsync(string path, long startMs, bool pause)
         {
             var generation = ++_generation;
             _pauseWhenPlaying = false;
+            _endedRaised = false;
             CurrentFile = path;
             _failedShown = false;
             _time.Text = VideoPlayerStrings.StartingEngine;
@@ -264,7 +301,7 @@ namespace PhotoLikerUI
                 if (!player.Play(media))
                     throw new InvalidOperationException(path);
 
-                player.Volume = _volume;
+                player.Volume = Level;
                 player.Mute = _muted || pause; // a video that is only to show its picture is not heard in the moment before it is paused
                 _pauseWhenPlaying = pause;
                 _showAtMs = startMs;
@@ -349,17 +386,38 @@ namespace PhotoLikerUI
         public void ChangeVolume(int delta)
         {
             _muted = false;
-            SetVolume(_volume + delta);
+            SetVolume(Level + delta);
         }
+
+        /// <summary>How loud the video is (0 to 100). Which player says so: a player that is given a volume keeps it for itself (it does not change the volume of the others, nor is it changed by them).</summary>
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public int Volume
+        {
+            get => Level;
+            set
+            {
+                _own = Math.Clamp(value, 0, 100);
+                _volumeBar.Value = _own.Value;
+                if (_player is { } player && !_stopping)
+                    player.Volume = _own.Value;
+                UpdateButtons();
+            }
+        }
+
+        private int Level => _own ?? _volume;
 
         private void SetVolume(int value)
         {
-            _volume = Math.Clamp(value, 0, 100);
+            var level = Math.Clamp(value, 0, 100);
+            if (_own is not null)
+                _own = level;
+            else
+                _volume = level;
             _muted = false;
-            _volumeBar.Value = _volume;
+            _volumeBar.Value = level;
             if (_player is { } player && !_stopping)
             {
-                player.Volume = _volume;
+                player.Volume = level;
                 player.Mute = false;
             }
             UpdateButtons();
@@ -385,6 +443,16 @@ namespace PhotoLikerUI
             var time = Math.Max(0, player.Time);
             if (state == VLCState.Ended)
                 time = length;
+
+            if (state != VLCState.Ended)
+            {
+                _endedRaised = false;
+            }
+            else if (!_endedRaised)
+            {
+                _endedRaised = true;
+                Ended?.Invoke();
+            }
 
             if (length != _seek.Maximum)
                 _seek.Maximum = length;
@@ -413,8 +481,8 @@ namespace PhotoLikerUI
             }
 
             // Volume set before the sound output exists is lost: say it again until it is there
-            if (state == VLCState.Playing && player.Volume != _volume)
-                player.Volume = _volume;
+            if (state == VLCState.Playing && player.Volume != Level)
+                player.Volume = Level;
 
             if (state == VLCState.Error && !_failedShown)
             {
@@ -431,12 +499,12 @@ namespace PhotoLikerUI
         {
             var playing = _player is { State: VLCState.Playing } && !_stopping;
             _play.Text = playing ? "⏸" : "▶";
-            _mute.Text = _muted || _volume == 0 ? "\U0001F507" : "\U0001F50A";
+            _mute.Text = _muted || Level == 0 ? "\U0001F507" : "\U0001F50A";
         }
 
         private void PictureClicked(object? sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
+            if (e.Button == MouseButtons.Left && !_locked)
                 TogglePause();
             Used?.Invoke();
         }

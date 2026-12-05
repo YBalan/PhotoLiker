@@ -133,6 +133,7 @@ namespace PhotoLikerUI
             CancelButton = CloseButton;
             FillCombos();
             FillAiCombo();
+            FillMicrophones();
             Apply(VoiceOverSettings.Load(settingsFile));
             WireEvents();
             ConfigureGrid();
@@ -161,6 +162,10 @@ namespace PhotoLikerUI
                 // A form can be disposed twice (when it is closed, and by whoever made it), so nothing here may mind being done again
                 _toolTip.Dispose();
                 _running?.Cancel();
+                AbandonRecording();
+                StopRecordingPlayback();
+                _playPicture?.Dispose();
+                _stopListenPicture?.Dispose();
                 StopSound();
                 _soundTimer.Dispose();
                 AiLineButton.Image?.Dispose();
@@ -217,7 +222,7 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildTop()
         {
-            var row = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 4, Margin = new Padding(0) };
+            var row = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 5, Margin = new Padding(0) };
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -262,10 +267,19 @@ namespace PhotoLikerUI
             row.Controls.Add(AudioBox, 1, 2);
             row.Controls.Add(AudioBrowseButton, 2, 2);
             row.Controls.Add(AudioClearButton, 3, 2);
-            row.Controls.Add(folderCaption, 0, 3);
-            row.Controls.Add(FolderBox, 1, 3);
-            row.Controls.Add(FolderButton, 2, 3);
-            row.Controls.Add(OpenFolderButton, 3, 3);
+
+            // A voice recorded while the video plays here becomes the Audio above
+            var recordCaption = Caption(VoiceOverStrings.LabelRecord);
+            _toolTip.SetToolTip(recordCaption, VoiceOverStrings.HintRecord);
+            var recordBar = BuildRecordBar();
+            row.Controls.Add(recordCaption, 0, 3);
+            row.Controls.Add(recordBar, 1, 3);
+            row.SetColumnSpan(recordBar, 3);
+
+            row.Controls.Add(folderCaption, 0, 4);
+            row.Controls.Add(FolderBox, 1, 4);
+            row.Controls.Add(FolderButton, 2, 4);
+            row.Controls.Add(OpenFolderButton, 3, 4);
             return row;
         }
 
@@ -1004,6 +1018,9 @@ namespace PhotoLikerUI
             Select(VideoCodecCombo, settings.VideoCodec);
             Select(AudioFormatCombo, settings.AudioFormat);
             Select(HearWithCombo, settings.HearWith);
+            SetVideoVolume(settings.VideoVolume);
+            _microphoneId = settings.Microphone;
+            Select(MicrophoneCombo, _microphoneId);
             _videoCrf = settings.VideoCrf;
             _filmCraftPath = settings.FilmCraftPath;
             _stepsWidth = settings.StepsWidth;
@@ -1081,6 +1098,8 @@ namespace PhotoLikerUI
                 VideoCodec = Pick(VideoCodecCombo, FinalVideoCodec.H265),
                 AudioFormat = Pick(AudioFormatCombo, AudioFileFormat.Mp3),
                 HearWith = Pick(HearWithCombo, HearingService.Local),
+                Microphone = _microphoneId,
+                VideoVolume = _videoVolume,
                 VideoCrf = _videoCrf,
                 FilmCraftPath = _filmCraftPath,
                 StepsWidth = _stepsWidth,
@@ -1112,7 +1131,7 @@ namespace PhotoLikerUI
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
             _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)
@@ -1265,5 +1284,14 @@ namespace PhotoLikerUI
 
         /// <summary>Makes the small player that shows the video at the line that is picked; null for the real one (a test gives a stand-in).</summary>
         internal Func<IVideoPreview>? NewPreview { get; init; }
+
+        /// <summary>The microphones of this computer, the default first; null for the real list (a test gives its own: a build machine has no sound card, and a test must not record the room).</summary>
+        public Func<IReadOnlyList<MicrophoneInfo>>? ListMicrophones { get; init; }
+
+        /// <summary>Opens a microphone by its id (null: the default one); null for the real one.</summary>
+        public Func<string?, IMicrophone>? OpenMicrophone { get; init; }
+
+        /// <summary>Opens a sound file for listening (the voice that was recorded); null for the real one (a test gives a stand-in: a build machine has no speakers, and a test must not make a noise).</summary>
+        public Func<string, IAudioPlayback>? OpenPlayback { get; init; }
     }
 }

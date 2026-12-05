@@ -158,9 +158,16 @@ internal sealed class StandInPreview : Panel, IVideoPreview
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool IsPlaying { get; set; }
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public int Volume { get; set; } = -1; // -1: the window has not said
+
     /// <summary>Where the video is now (milliseconds): a test moves it.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public long TimeMs { get; set; }
+
+    /// <summary>How long the video is (milliseconds); a test says (0: not known).</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public long LengthMs { get; set; }
 
     /// <summary>Every place the video was asked to be shown at (milliseconds).</summary>
     public List<long> Shown { get; } = [];
@@ -193,6 +200,40 @@ internal sealed class StandInPreview : Panel, IVideoPreview
         IsPlaying = false;
     }
 
+    /// <summary>Every place the video was asked to play from (milliseconds).</summary>
+    public List<long> PlayedFrom { get; } = [];
+
+    /// <summary>Plays from a place: the video is at it and moving (unless <see cref="PlaysAtOnce"/> is off: a player that was told to play and does not). A test moves it on with <see cref="TimeMs"/>.</summary>
+    public Task PlayFromAsync(string path, long startMs)
+    {
+        CurrentFile = path;
+        PlayedFrom.Add(startMs);
+        TimeMs = startMs;
+        IsPlaying = PlaysAtOnce && PlayFailsWith is null;
+        if (PlayFailsWith is { } message)
+            Failed?.Invoke(message, false); // a player that cannot play the video says so by itself
+        return Task.CompletedTask;
+    }
+
+    /// <summary>When set, playing fails: the player raises <see cref="Failed"/> with this.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public string? PlayFailsWith { get; set; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool PlaysAtOnce { get; set; } = true;
+
+    public event Action? Ended;
+
+    /// <summary>The video plays to its end (by itself): it is not playing any more.</summary>
+    public void RaiseEnded()
+    {
+        IsPlaying = false;
+        Ended?.Invoke();
+    }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool Locked { get; set; }
+
     public Task StopAsync()
     {
         Stops++;
@@ -210,6 +251,98 @@ internal sealed class StandInPreview : Panel, IVideoPreview
     public void RaiseTime(long at) => TimeChanged?.Invoke(at);
 
     public void RaiseFailure(string message, bool engineProblem) => Failed?.Invoke(message, engineProblem);
+}
+
+/// <summary>A microphone that gives the sound a test pushes into it while it is started (the real one needs a sound card, and records the room).</summary>
+internal sealed class StandInMicrophone(int sampleRate = 16000) : IMicrophone
+{
+    public int SampleRate { get; } = sampleRate;
+
+    public bool Started { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public int Starts { get; private set; }
+
+    public int Stops { get; private set; }
+
+    public event Action<short[], int>? Samples;
+
+    public event Action<Exception>? Failed;
+
+    public void Start()
+    {
+        Started = true;
+        Starts++;
+    }
+
+    public void Stop()
+    {
+        Started = false;
+        Stops++;
+    }
+
+    /// <summary>Sound comes from the microphone (nothing does while it is not started).</summary>
+    public void Push(short[] samples)
+    {
+        if (Started)
+            Samples?.Invoke(samples, samples.Length);
+    }
+
+    /// <summary>The device is taken away by itself (unplugged).</summary>
+    public void Fail(string reason)
+    {
+        Started = false;
+        Failed?.Invoke(new IOException(reason));
+    }
+
+    public void Dispose() => Disposed = true;
+}
+
+/// <summary>The speakers of the pretend computer: a sound that is "played" makes no noise; the test says when it is over.</summary>
+internal sealed class StandInPlayback(string file, TimeSpan length) : IAudioPlayback
+{
+    public string File { get; } = file;
+
+    public TimeSpan Length { get; } = length;
+
+    public TimeSpan Position { get; set; }
+
+    /// <summary>How loud what is "played" is (0 to 1), for as long as it plays: a constant, so that a test looks at the bar when it likes.</summary>
+    public double Loudness { get; set; }
+
+    public double TakeLevel() => Playing ? Loudness : 0;
+
+    public bool Playing { get; private set; }
+
+    public bool Disposed { get; private set; }
+
+    public int Plays { get; private set; }
+
+    public int Stops { get; private set; }
+
+    public event Action<Exception?>? Finished;
+
+    public void Play()
+    {
+        Playing = true;
+        Plays++;
+    }
+
+    public void Stop()
+    {
+        Playing = false;
+        Stops++;
+    }
+
+    /// <summary>The sound is over by itself (or the device took it away: the reason).</summary>
+    public void End(Exception? reason = null)
+    {
+        Playing = false;
+        Finished?.Invoke(reason);
+    }
+
+    public void Dispose() => Disposed = true;
 }
 
 /// <summary>The Computer voice window opened for real, with stand-ins for everything that is big or outside (the models, the voices, the AI services, FilmCraft).</summary>
@@ -236,6 +369,29 @@ public sealed partial class VoiceOverDialogTests : IDisposable
     {
         /// <summary>The player of the window; made on the window's own thread when the window first needs it (null until then).</summary>
         public StandInPreview? Preview { get; set; }
+
+        /// <summary>The microphones of the pretend computer, the default first (a test changes the list).</summary>
+        public List<MicrophoneInfo> Microphones { get; set; } = [new("mic-a", "Microphone A (pretend)", true), new("mic-b", "Microphone B (pretend)", false)];
+
+        /// <summary>The microphones that were opened, in order, and the ids they were asked for (null: the default).</summary>
+        public List<StandInMicrophone> Opened { get; } = [];
+
+        public List<string?> OpenedIds { get; } = [];
+
+        /// <summary>When set, opening a microphone fails with this.</summary>
+        public VoiceOverException? OpenFails { get; set; }
+
+        /// <summary>Whether the player of the window plays as soon as it is told to (a test turns it off).</summary>
+        public bool PreviewPlaysAtOnce { get; set; } = true;
+
+        /// <summary>When set, the player of the window cannot play the video and says this.</summary>
+        public string? PreviewFailsWith { get; set; }
+
+        /// <summary>The sounds that were opened for listening, in order.</summary>
+        public List<StandInPlayback> Listened { get; } = [];
+
+        /// <summary>When set, a sound cannot be opened for listening, with this.</summary>
+        public VoiceOverException? ListenFails { get; set; }
     }
 
     private (VoiceOverEnvironment Environment, Doubles Doubles) Env(Func<string, string, CancellationToken, Task<string>>? chat = null, IReadOnlyList<string>? people = null, bool declineModels = false, StandInVoices? voices = null, Func<IReadOnlyList<VoiceInfo>, Task<bool>>? piper = null,
@@ -246,7 +402,27 @@ public sealed partial class VoiceOverDialogTests : IDisposable
         {
             EnsureTextFixModel = fixModel,
             EnsureVideoEngine = videoEngine,
-            NewPreview = () => doubles.Preview = new StandInPreview(),
+            NewPreview = () => doubles.Preview = new StandInPreview { PlaysAtOnce = doubles.PreviewPlaysAtOnce, PlayFailsWith = doubles.PreviewFailsWith },
+            ListMicrophones = () => doubles.Microphones, // no test touches a real sound card: a build machine has none, and the room is not to be recorded
+            OpenMicrophone = id =>
+            {
+                doubles.OpenedIds.Add(id);
+                if (doubles.OpenFails is { } failure)
+                    throw failure;
+
+                var microphone = new StandInMicrophone();
+                doubles.Opened.Add(microphone);
+                return microphone;
+            },
+            OpenPlayback = file => // no test makes a noise, and a build machine has no speakers
+            {
+                if (doubles.ListenFails is { } failure)
+                    throw failure;
+
+                var playback = new StandInPlayback(file, TimeSpan.FromSeconds(2.4));
+                doubles.Listened.Add(playback);
+                return playback;
+            },
             CloudHandler = cloud,
             ModelsFolder = _folder.File("models"),
             Ai = AiServiceSettings.Load(_folder.File("ai.json"), new MaskingProtector()),
@@ -1817,6 +1993,10 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             Assert.Equal("Комп'ютерний голос для відео", dialog.Text);
             Assert.Equal("Розпізнати", dialog.ListenButton.Text);
             Assert.Equal("Зробити відео", dialog.MakeVideoButton.Text);
+            Assert.Equal("Записати", dialog.RecordButton.Text);
+            Assert.Equal("Стоп", dialog.RecordStopButton.Text);
+            foreach (Control control in dialog.RecordButton.Parent!.Controls) // the row of the recording is as wide as the window and its words fit it
+                Assert.True(control.Right <= dialog.RecordButton.Parent.ClientSize.Width, $"'{control.Text}' ends at {control.Right}, the row is {dialog.RecordButton.Parent.ClientSize.Width} wide");
 
             // The longer words still fit the column of the steps: what is at the end of a row is not cut off
             foreach (var control in new Control[] { dialog.OpenProjectButton, dialog.SaveAudioButton, dialog.OriginalTrackCheck, dialog.BurnCheck, dialog.ExportSubtitlesButton })

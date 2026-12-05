@@ -92,7 +92,8 @@ namespace PhotoLikerUI
 
         internal IReadOnlyList<VoiceInfo> Voices => _voices;
 
-        internal bool IsRunning => _running is not null;
+        /// <summary>A step is running, or a voice is being recorded: nothing else is started meanwhile (the video, its folder and the lines stay as they are).</summary>
+        internal bool IsRunning => _running is not null || _recordState != RecordState.Idle;
 
         internal string StatusText => _statusLabel.Text;
 
@@ -134,6 +135,7 @@ namespace PhotoLikerUI
             OpenFolderButton.Click += (_, _) => OpenWorkFolder();
             AudioBrowseButton.Click += (_, _) => BrowseAudio();
             AudioClearButton.Click += (_, _) => ClearAudio();
+            WireRecordEvents();
             OpenProjectButton.Click += (_, _) => OpenProject();
             ListenButton.Click += async (_, _) => await ListenClickedAsync();
             AddPeopleButton.Click += (_, _) => AddPeople();
@@ -171,6 +173,16 @@ namespace PhotoLikerUI
 
         private void OnClosing(FormClosingEventArgs e)
         {
+            // A voice that is being recorded is finished and kept first (it is not thrown away by a click on Close), and the window closes when that is done
+            if (_recordState is RecordState.Recording or RecordState.Paused or RecordState.Saving && !IsDisposed)
+            {
+                e.Cancel = true;
+                _closeAfterRecording = true;
+                if (_recordState != RecordState.Saving)
+                    _ = StopRecordingAsync();
+                return;
+            }
+
             _running?.Cancel();
             StopSound();
             KeepAiNotes();
@@ -216,8 +228,9 @@ namespace PhotoLikerUI
             ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
             SaveAudioButton.Enabled = idle && _work is not null && File.Exists(_work.OutputPath);
             DoAllButton.Enabled = idle && haveVideo;
-            StopButton.Enabled = !idle;
+            StopButton.Enabled = _running is not null; // a recording has its own Stop
             ScriptGrid.ReadOnly = !idle;
+            UpdateRecordButtons();
             foreach (var sample in SpeakersPanel.Controls.OfType<Button>().Where(b => b.Name.StartsWith("SpeakerSample", StringComparison.Ordinal)))
                 sample.Enabled = idle && _voices.Count > 0;
 
@@ -459,6 +472,7 @@ namespace PhotoLikerUI
 
         private void UseAudio(VoiceOverWork work, string? path)
         {
+            StopRecordingPlayback(); // it is another sound now
             try
             {
                 work.SetAlternativeAudio(path);
