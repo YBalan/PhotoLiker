@@ -1,8 +1,8 @@
 namespace PhotoLiker.VoiceOver.Tests;
 
 /// <summary>
-/// A voice that is recorded while a video plays: the sound is laid on the time of the video, so pauses, jumps and re-takes keep every word under its picture; it is made an MP3 in the end. Nothing here needs
-/// a microphone (the sound is given to the recording by the test); the MP3 tests need ffmpeg and do nothing where it is not there.
+/// A voice that is recorded while a video plays: every piece between Record and Pause (or Stop) is a file of its own, named by the places of the video it was said at, and made an MP3 in the end. Nothing here
+/// needs a microphone (the sound is given to the recording by the test); the MP3 tests need ffmpeg and do nothing where it is not there.
 /// </summary>
 public class VoiceRecordingTests
 {
@@ -11,20 +11,6 @@ public class VoiceRecordingTests
     /// <summary>A tone of <paramref name="seconds"/> (as the samples a microphone gives).</summary>
     private static short[] Tone(double hertz, double seconds, double amplitude = 0.4) =>
         [.. Enumerable.Range(0, (int)(Rate * seconds)).Select(i => (short)(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * hertz * i / Rate)))];
-
-    /// <summary>What a recording that is still open has so far, read from its file (the recording has the file open for writing: the test may read it).</summary>
-    private static float[] Read(VoiceRecording recording)
-    {
-        recording.Flush();
-        using var stream = new FileStream(recording.WavPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-        return WavFile.Read(stream).Samples;
-    }
-
-    private static double Rms(float[] samples, double fromSeconds, double toSeconds, int rate = Rate)
-    {
-        var part = samples.Skip((int)(fromSeconds * rate)).Take((int)((toSeconds - fromSeconds) * rate)).ToArray();
-        return Math.Sqrt(part.Sum(s => (double)s * s) / part.Length);
-    }
 
     private static int Crossings(float[] samples, double fromSeconds, double toSeconds, int rate = Rate)
     {
@@ -39,131 +25,144 @@ public class VoiceRecordingTests
         return path;
     }
 
+    private static string Names(IEnumerable<RecordedPart> parts) => string.Join(" | ", parts.Select(p => Path.GetFileName(p.Path)));
+
     // ── Where the sound goes ────────────────────────────────────────────────
 
     [Fact]
-    public void A_recording_that_begins_at_the_start_is_as_long_as_the_sound_that_was_added()
+    public void A_piece_is_a_file_named_by_the_places_of_the_video_it_begins_and_ends_at_and_holds_what_was_added()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
 
-        var began = recording.Begin(0);
-        recording.Add(Tone(440, 1.0));
+        var began = recording.Begin(42.0);
+        recording.Add(Tone(440, 1.5));
+        var part = recording.EndPart();
 
         Assert.True(began.Continued);
-        Assert.Equal(1.0, recording.Seconds, 3);
-        Assert.Equal(Rate, Read(recording).Length);
+        Assert.NotNull(part);
+        Assert.Equal("00-00-42.000 - 00-00-43.500.wav", Path.GetFileName(part.Path));
+        Assert.Equal(42.0, part.Start, 3);
+        Assert.Equal(43.5, part.End, 3);
+        var kept = WavFile.Read(part.Path);
+        Assert.Equal(1.5, kept.Seconds, 3);
+        Assert.Equal(Rate, kept.SampleRate);
+        Assert.InRange(Crossings(kept.Samples, 0.1, 1.4) / 1.3, 850, 910); // 440 Hz: the sound is as it was said, with no silence before it
+        Assert.Equal(1.5, recording.Seconds, 3);
     }
 
     [Fact]
-    public void A_part_that_goes_on_where_the_video_stopped_follows_the_sound_without_a_gap_or_a_cut()
+    public void A_pause_ends_a_piece_and_the_next_begins_at_the_place_the_video_is_moved_to()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
         recording.Add(Tone(440, 1.0));
+        recording.EndPart();
 
-        var began = recording.Begin(1.0); // paused at one second, goes on from there
+        var began = recording.Begin(120.25); // jumped to two minutes
+        recording.Add(Tone(880, 0.5));
+        recording.EndPart();
 
-        Assert.True(began.Continued);
-        recording.Add(Tone(880, 1.0));
-        Assert.Equal(2.0, recording.Seconds, 3);
-        var samples = Read(recording);
-        Assert.InRange(Crossings(samples, 0, 1), 870, 890); // 440 Hz
-        Assert.InRange(Crossings(samples, 1, 2), 1750, 1770); // 880 Hz
+        Assert.True(began.Continued, "nothing was recorded there before");
+        Assert.Equal("00-00-00.000 - 00-00-01.000.wav | 00-02-00.250 - 00-02-00.750.wav", Names(recording.Parts));
+        Assert.Equal(1.5, recording.Seconds, 3); // the time between is not recorded: no silence is made
     }
 
     [Fact]
-    public void A_video_that_was_moved_forward_while_paused_leaves_the_place_it_skipped_silent_and_the_next_words_where_they_were_said()
+    public void A_piece_that_begins_before_the_end_of_an_earlier_one_says_how_much_of_it_it_goes_over_and_the_earlier_one_stays()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
-        recording.Begin(0);
-        recording.Add(Tone(440, 1.0));
-
-        var began = recording.Begin(4.0); // jumped to four seconds
-
-        Assert.Equal(3.0, began.PaddedSeconds, 3);
-        Assert.Equal(0, began.ReplacedSeconds);
-        recording.Add(Tone(880, 1.0));
-        Assert.Equal(5.0, recording.Seconds, 3);
-        var samples = Read(recording);
-        Assert.True(Rms(samples, 0.1, 0.9) > 0.1);
-        Assert.Equal(0, Rms(samples, 1.0, 4.0)); // what was skipped is silence
-        Assert.InRange(Crossings(samples, 4, 5), 1750, 1770); // and the new words are under second four
-    }
-
-    [Fact]
-    public void A_video_that_was_moved_back_records_over_what_was_said_after_that_place()
-    {
-        using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
         recording.Add(Tone(440, 3.0));
+        recording.EndPart();
 
         var began = recording.Begin(1.0); // a bad sentence: back to second one
 
-        Assert.Equal(2.0, began.ReplacedSeconds, 3);
-        Assert.Equal(1.0, recording.Seconds, 3);
+        Assert.Equal(2.0, began.CoveredSeconds, 3);
+        Assert.False(began.Continued);
         recording.Add(Tone(880, 1.5));
-        Assert.Equal(2.5, recording.Seconds, 3);
-        var samples = Read(recording);
-        Assert.InRange(Crossings(samples, 0, 1), 870, 890); // what came before the place is kept
-        Assert.InRange(Crossings(samples, 1, 2.5), 2620, 2650); // and the rest is the new take (880 Hz, 1.5 seconds)
+        recording.EndPart();
+        Assert.Equal("00-00-00.000 - 00-00-03.000.wav | 00-00-01.000 - 00-00-02.500.wav", Names(recording.Parts));
+        Assert.True(File.Exists(recording.Parts[0].Path), "the earlier piece is not thrown away");
     }
 
     [Fact]
-    public void The_place_is_kept_exactly_so_that_small_differences_do_not_add_up_over_many_pauses()
+    public void A_piece_that_begins_where_the_last_one_ended_goes_over_nothing()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
         recording.Add(Tone(440, 1.0));
-        recording.Begin(0.9); // the video stopped a tenth of a second before the sound did
-        Assert.Equal(0.9, recording.Seconds, 3);
+
+        var began = recording.Begin(1.0); // paused at one second, goes on from there (the open piece is ended by the next)
+
+        Assert.True(began.Continued);
+        Assert.Single(recording.Parts);
+    }
+
+    [Fact]
+    public void The_places_are_kept_exactly_so_that_small_differences_do_not_add_up_over_many_pauses()
+    {
+        using var folder = new TempFolder();
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
+        recording.Begin(10.0);
         recording.Add(Tone(440, 1.0));
+        recording.EndPart();
+        recording.Begin(11.9); // the video stopped a tenth of a second after the sound did
+        recording.Add(Tone(440, 1.0));
+        recording.EndPart();
 
-        var padded = recording.Begin(2.0); // the next time it stopped a tenth of a second after
+        Assert.Equal("00-00-10.000 - 00-00-11.000.wav | 00-00-11.900 - 00-00-12.900.wav", Names(recording.Parts));
+    }
 
-        Assert.Equal(0.1, padded.PaddedSeconds, 3);
+    [Fact]
+    public void A_place_far_into_the_video_costs_nothing_and_a_negative_place_is_the_beginning()
+    {
+        using var folder = new TempFolder();
+        using var recording = new VoiceRecording(folder.File("recordings"), 8000);
+
+        Assert.True(recording.Begin(-5).Continued);
+        recording.Add(new short[8000]);
+        recording.EndPart();
+        recording.Begin(7200); // two hours in
+        recording.Add(new short[8000]);
+        var part = recording.EndPart();
+
+        Assert.Equal("02-00-00.000 - 02-00-01.000.wav", Path.GetFileName(part!.Path));
+        Assert.True(new FileInfo(part.Path).Length < 17000, "a second of sound, not two hours of silence");
         Assert.Equal(2.0, recording.Seconds, 3);
     }
 
     [Fact]
-    public void A_first_part_that_begins_a_moment_after_the_video_started_is_laid_that_moment_in()
+    public void A_click_of_the_button_is_not_a_recording()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
+        recording.Begin(3.0);
+        recording.Add(Tone(440, 0.02)); // a fiftieth of a second
 
-        var began = recording.Begin(0.3); // the video was already at 0.3 s when the microphone began
+        Assert.Null(recording.EndPart());
+        Assert.Empty(recording.Parts);
+        Assert.Equal(0, recording.Seconds);
+        Assert.Empty(Directory.EnumerateFiles(folder.File("recordings")));
+    }
 
-        Assert.Equal(0.3, began.PaddedSeconds, 3);
+    [Fact]
+    public void Sound_that_comes_while_no_piece_is_open_is_not_wanted()
+    {
+        using var folder = new TempFolder();
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
+        recording.Add(Tone(440, 1.0)); // before Begin
+        recording.Begin(0);
         recording.Add(Tone(440, 1.0));
-        Assert.Equal(1.3, recording.Seconds, 3);
-        Assert.Equal(0, Rms(Read(recording), 0, 0.3));
-    }
+        recording.EndPart();
 
-    [Fact]
-    public void A_big_gap_is_written_without_holding_it_all_in_memory_and_is_as_long_as_it_should()
-    {
-        using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), 8000);
+        recording.Add(Tone(440, 1.0)); // a slow device after Pause
 
-        recording.Begin(1800); // half an hour in
-        recording.Add(new short[8000]);
-        recording.Flush();
-
-        Assert.Equal(1801.0, recording.Seconds, 3);
-        Assert.Equal(44 + 1801L * 8000 * 2, new FileInfo(recording.WavPath).Length);
-    }
-
-    [Fact]
-    public void A_negative_place_is_the_beginning()
-    {
-        using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
-
-        Assert.True(recording.Begin(-5).Continued);
+        Assert.Equal(1.0, recording.Seconds, 3);
+        Assert.Equal(1.0, WavFile.Read(recording.Parts[0].Path).Seconds, 3);
     }
 
     // ── The level ───────────────────────────────────────────────────────────
@@ -172,7 +171,7 @@ public class VoiceRecordingTests
     public void The_peak_is_the_loudest_sample_of_everything_and_the_level_is_the_loudest_since_it_was_asked()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
 
         recording.Add(Tone(440, 0.1, amplitude: 0.5));
@@ -188,7 +187,7 @@ public class VoiceRecordingTests
     public void A_recording_of_silence_has_a_peak_of_zero()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
         recording.Add(new short[Rate]);
 
@@ -196,30 +195,32 @@ public class VoiceRecordingTests
         Assert.Equal(1.0, recording.Seconds, 3);
     }
 
-    // ── The MP3 ─────────────────────────────────────────────────────────────
+    // ── The MP3s ────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task The_recording_becomes_an_MP3_of_its_length_and_pitch_and_the_WAV_is_gone()
+    public async Task Every_piece_becomes_an_MP3_of_its_length_and_pitch_and_its_WAV_is_gone()
     {
         if (RealFfmpeg.Path is null)
             return;
 
         using var folder = new TempFolder();
-        var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
         recording.Add(Tone(440, 1.5));
-        recording.Begin(2.5); // a second of silence between
+        recording.Begin(10.0);
         recording.Add(Tone(880, 1.0));
 
-        await recording.FinishAsync(folder.File("take.mp3"), RealFfmpeg.Path, CancellationToken.None);
+        var parts = await recording.FinishAsync(RealFfmpeg.Path, CancellationToken.None);
 
-        Assert.False(File.Exists(folder.File("take.wav")));
-        var back = Mp3Files.Read(folder.File("take.mp3"), RealFfmpeg.Path);
-        Assert.InRange(back.Seconds, 3.4, 3.6);
-        Assert.InRange(Crossings(back.Samples, 0.2, 1.3, back.SampleRate) / 1.1, 850, 910); // 440 Hz: two crossings of zero in a cycle
-        Assert.InRange(Crossings(back.Samples, 2.7, 3.4, back.SampleRate) / 0.7, 1700, 1820); // 880 Hz
-        Assert.True(Rms(back.Samples, 1.7, 2.3, back.SampleRate) < 0.01, "the second between is silent");
-        Assert.True(new FileInfo(folder.File("take.mp3")).Length < 3.5 * 128 * 1000 / 8 * 1.1, "128 kbit/s at most");
+        Assert.Equal("00-00-00.000 - 00-00-01.500.mp3 | 00-00-10.000 - 00-00-11.000.mp3", Names(parts));
+        Assert.Empty(Directory.EnumerateFiles(folder.File("recordings"), "*.wav"));
+        var first = Mp3Files.Read(parts[0].Path, RealFfmpeg.Path);
+        var second = Mp3Files.Read(parts[1].Path, RealFfmpeg.Path);
+        Assert.InRange(first.Seconds, 1.4, 1.7);
+        Assert.InRange(second.Seconds, 0.9, 1.2);
+        Assert.InRange(Crossings(first.Samples, 0.2, 1.3, first.SampleRate) / 1.1, 850, 910); // 440 Hz: two crossings of zero in a cycle
+        Assert.InRange(Crossings(second.Samples, 0.2, 0.9, second.SampleRate) / 0.7, 1700, 1820); // 880 Hz
+        Assert.Equal(parts.Select(p => p.Path), recording.Parts.Select(p => p.Path));
     }
 
     [Fact]
@@ -229,13 +230,13 @@ public class VoiceRecordingTests
             return;
 
         using var folder = new TempFolder();
-        var recording = new VoiceRecording(folder.File("take.wav"), 96000); // an audio interface
+        var recording = new VoiceRecording(folder.File("recordings"), 96000); // an audio interface
         recording.Begin(0);
         recording.Add([.. Enumerable.Range(0, 96000).Select(i => (short)(0.4 * short.MaxValue * Math.Sin(2 * Math.PI * 440 * i / 96000.0)))]);
 
-        await recording.FinishAsync(folder.File("take.mp3"), RealFfmpeg.Path, CancellationToken.None);
+        var parts = await recording.FinishAsync(RealFfmpeg.Path, CancellationToken.None);
 
-        var back = Mp3Files.Read(folder.File("take.mp3"), RealFfmpeg.Path);
+        var back = Mp3Files.Read(parts.Single().Path, RealFfmpeg.Path);
         Assert.InRange(back.Seconds, 0.95, 1.1);
         Assert.InRange(Crossings(back.Samples, 0.1, 0.9, back.SampleRate) / 0.8, 850, 910); // 440 Hz again: the rate was changed, the pitch was not
     }
@@ -244,73 +245,91 @@ public class VoiceRecordingTests
     public async Task Nothing_recorded_is_told_and_leaves_no_file()
     {
         using var folder = new TempFolder();
-        var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
 
-        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => recording.FinishAsync(folder.File("take.mp3"), RealFfmpeg.Path, CancellationToken.None));
+        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => recording.FinishAsync(RealFfmpeg.Path, CancellationToken.None));
 
         Assert.Equal(VoiceOverFailure.SoundFailed, failure.Reason);
-        Assert.Empty(Directory.EnumerateFiles(folder.Path));
+        Assert.Empty(Directory.EnumerateFiles(folder.File("recordings")));
     }
 
     [Fact]
-    public async Task When_the_MP3_cannot_be_made_the_sound_is_kept_as_the_WAV()
+    public async Task When_an_MP3_cannot_be_made_the_piece_stays_the_WAV_it_is()
     {
         using var folder = new TempFolder();
-        var recording = new VoiceRecording(folder.File("take.wav"), Rate);
-        recording.Begin(0);
+        var recording = new VoiceRecording(folder.File("recordings"), Rate);
+        recording.Begin(2.0);
         recording.Add(Tone(440, 1.0));
 
-        var failure = await Assert.ThrowsAsync<VoiceOverException>(() => recording.FinishAsync(folder.File("take.mp3"), StandIn(folder, "echo no encoder 1>&2\r\nexit /b 1"), CancellationToken.None));
+        var parts = await recording.FinishAsync(StandIn(folder, "echo no encoder 1>&2\r\nexit /b 1"), CancellationToken.None);
 
-        Assert.Equal(VoiceOverFailure.SoundFailed, failure.Reason);
-        Assert.True(File.Exists(folder.File("take.wav")), "the voice is not lost");
-        Assert.False(File.Exists(folder.File("take.mp3")));
-        var kept = WavFile.Read(folder.File("take.wav")); // and it is a whole WAV that anything can open
-        Assert.Equal(1.0, kept.Seconds, 3);
-        Assert.Equal(Rate, kept.SampleRate);
-    }
-
-    [Fact]
-    public void A_recording_that_is_thrown_away_takes_its_file_with_it()
-    {
-        using var folder = new TempFolder();
-        var recording = new VoiceRecording(folder.File("take.wav"), Rate);
-        recording.Begin(0);
-        recording.Add(Tone(440, 0.5));
-
-        recording.Dispose();
-
-        Assert.False(File.Exists(folder.File("take.wav")));
+        var part = Assert.Single(parts);
+        Assert.Equal("00-00-02.000 - 00-00-03.000.wav", Path.GetFileName(part.Path));
+        Assert.True(File.Exists(part.Path), "the voice is not lost");
+        Assert.Equal(1.0, WavFile.Read(part.Path).Seconds, 3); // a whole WAV that anything can open
+        Assert.Empty(Directory.EnumerateFiles(folder.File("recordings"), "*.mp3"));
     }
 
     [Fact]
     public async Task Sound_that_comes_after_the_end_is_not_added()
     {
         using var folder = new TempFolder();
-        var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
         recording.Add(Tone(440, 1.0));
-        await Assert.ThrowsAsync<VoiceOverException>(() => recording.FinishAsync(folder.File("take.mp3"), StandIn(folder, "exit /b 1"), CancellationToken.None));
+        var parts = await recording.FinishAsync(StandIn(folder, "exit /b 1"), CancellationToken.None);
 
         recording.Add(Tone(440, 1.0)); // a slow device
 
-        Assert.Equal(1.0, WavFile.Read(folder.File("take.wav")).Seconds, 3);
+        Assert.Equal(1.0, WavFile.Read(parts.Single().Path).Seconds, 3);
         Assert.Throws<ObjectDisposedException>(() => recording.Begin(0));
+    }
+
+    [Fact]
+    public void A_recording_that_is_let_go_of_keeps_the_pieces_it_has_and_the_open_one()
+    {
+        using var folder = new TempFolder();
+        var recording = new VoiceRecording(folder.File("recordings"), Rate);
+        recording.Begin(0);
+        recording.Add(Tone(440, 1.0));
+        recording.EndPart();
+        recording.Begin(5.0);
+        recording.Add(Tone(440, 0.5)); // the window was closed in the middle of it
+
+        recording.Dispose();
+
+        Assert.Equal(["00-00-00.000 - 00-00-01.000.wav", "00-00-05.000 - 00-00-05.500.wav"], RecordingFiles.List(folder.File("recordings")).Select(p => Path.GetFileName(p.Path)));
+        Assert.Empty(Directory.EnumerateFiles(folder.File("recordings"), "*.part.wav"));
+    }
+
+    [Fact]
+    public void A_folder_that_cannot_be_written_is_told_once_and_nothing_is_counted_as_recorded()
+    {
+        using var folder = new TempFolder();
+        File.WriteAllText(folder.File("recordings"), "a file where the folder should be");
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
+
+        recording.Begin(0);
+        recording.Add(Tone(440, 1.0));
+
+        Assert.False(string.IsNullOrWhiteSpace(recording.Problem));
+        Assert.Equal(0, recording.Seconds);
+        Assert.Empty(recording.Parts);
     }
 
     [Fact]
     public void A_rate_that_is_not_one_of_a_sound_is_refused()
     {
         using var folder = new TempFolder();
-        Assert.Throws<ArgumentOutOfRangeException>(() => new VoiceRecording(folder.File("take.wav"), 100));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new VoiceRecording(folder.File("recordings"), 100));
     }
 
     [Fact]
     public async Task Sound_that_arrives_from_the_thread_of_a_device_while_the_window_reads_the_level_is_all_kept()
     {
         using var folder = new TempFolder();
-        using var recording = new VoiceRecording(folder.File("take.wav"), Rate);
+        using var recording = new VoiceRecording(folder.File("recordings"), Rate);
         recording.Begin(0);
 
         var chunk = Tone(440, 0.05);
@@ -332,28 +351,7 @@ public class VoiceRecordingTests
         Assert.Equal(200 * chunk.Length, (long)Math.Round(recording.Seconds * Rate));
     }
 
-    // ── The file names and the settings ─────────────────────────────────────
-
-    [Fact]
-    public void A_recording_is_named_after_the_time_it_began_and_never_takes_the_place_of_an_earlier_one()
-    {
-        using var folder = new TempFolder();
-        var video = folder.File("Birthday.mp4");
-        File.WriteAllText(video, "video");
-        var work = new VoiceOverWork(folder.File("work"), video, null);
-        var now = new DateTime(2026, 12, 5, 14, 30, 12);
-
-        var first = work.NextRecordingStem(now);
-        Assert.Equal(folder.File(Path.Combine("work", "recording-20261205-143012")), first);
-
-        Directory.CreateDirectory(work.Folder);
-        File.WriteAllText(first + ".mp3", "an earlier take");
-        var second = work.NextRecordingStem(now);
-        Assert.Equal(first + " (2)", second);
-
-        File.WriteAllText(second + ".wav", "a take that could not be made an MP3");
-        Assert.Equal(first + " (3)", work.NextRecordingStem(now));
-    }
+    // ── The settings ────────────────────────────────────────────────────────
 
     [Fact]
     public void The_microphone_that_was_picked_is_kept_in_the_settings()
@@ -413,7 +411,7 @@ public class VoiceRecordingTests
 
         using var folder = new TempFolder();
         using var microphone = Microphones.Open(null);
-        using var recording = new VoiceRecording(folder.File("take.wav"), microphone.SampleRate);
+        using var recording = new VoiceRecording(folder.File("recordings"), microphone.SampleRate);
         var pieces = 0;
         microphone.Samples += (samples, count) =>
         {

@@ -21,6 +21,12 @@ namespace PhotoLiker.VoiceOver
         public string Spoken { get; set; } = "";
 
         /// <summary>
+        /// What the person said into the microphone over this line while the video played: the words of the recordings (see <see cref="RecordingFiles"/>) that fall in the time of the line, as the speech recognition
+        /// wrote them. A column of its own, beside <see cref="Text"/> and <see cref="Spoken"/>: nothing says it, and it is empty until the recordings are read.
+        /// </summary>
+        public string Recorded { get; set; } = "";
+
+        /// <summary>
         /// The translations of this line into the other languages that were made before, by the two letter code of the language ("en"): they are put aside when another language is picked for the voice and come back
         /// when that language is picked again (see <see cref="Script.UseSpokenLanguage"/>). Null while there are none.
         /// </summary>
@@ -62,6 +68,30 @@ namespace PhotoLiker.VoiceOver
         public List<ScriptSpeaker> Speakers { get; set; } = [];
 
         public List<ScriptLine> Lines { get; set; } = [];
+
+        /// <summary>The column Said (<see cref="ScriptLine.Text"/>) is turned off by the person: it is greyed in the window and the lines are not translated from it.</summary>
+        public bool SaidOff { get; set; }
+
+        /// <summary>The column Recorded (<see cref="ScriptLine.Recorded"/>) is turned off by the person: it is greyed in the window and the lines are not translated from it.</summary>
+        public bool RecordedOff { get; set; }
+
+        /// <summary>The language of <see cref="ScriptLine.Recorded"/> as the speech recognition heard it ("en"); "" while that is not known.</summary>
+        public string RecordedLanguage { get; set; } = "";
+
+        /// <summary>
+        /// The words of a line that are translated: <see cref="ScriptLine.Text"/> (Said), and when there is nothing there (or its column is off) <see cref="ScriptLine.Recorded"/>; "" when neither is to be used, so that
+        /// the line has nothing to translate.
+        /// </summary>
+        public string SourceOf(ScriptLine line)
+        {
+            if (!SaidOff && !string.IsNullOrWhiteSpace(line.Text))
+                return line.Text;
+
+            return !RecordedOff && !string.IsNullOrWhiteSpace(line.Recorded) ? line.Recorded : "";
+        }
+
+        /// <summary>The words of the line that are translated are the ones that the person recorded (Said has none to give).</summary>
+        public bool FromRecorded(ScriptLine line) => (SaidOff || string.IsNullOrWhiteSpace(line.Text)) && !RecordedOff && !string.IsNullOrWhiteSpace(line.Recorded);
 
         // The letters of the text are written as they are (not as \u0416 codes): a person reads and corrects the file by hand, and these files are not put into web pages
         private static readonly JsonSerializerOptions Options = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

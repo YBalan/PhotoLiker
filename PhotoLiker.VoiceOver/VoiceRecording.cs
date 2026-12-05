@@ -3,20 +3,17 @@ using System.Text;
 
 namespace PhotoLiker.VoiceOver
 {
-    /// <summary>What <see cref="VoiceRecording.Begin"/> did to put the new part of the recording at the place of the video.</summary>
-    /// <param name="PaddedSeconds">Silence that was added, because the part begins later than the recording has gone.</param>
-    /// <param name="ReplacedSeconds">What was recorded after the place and is thrown away, because the part begins earlier than the recording has gone (it is recorded again from there).</param>
-    public readonly record struct TakeStart(double PaddedSeconds, double ReplacedSeconds)
+    /// <summary>What <see cref="VoiceRecording.Begin"/> found at the place of the video where a new piece begins.</summary>
+    /// <param name="CoveredSeconds">How much of what was recorded before lies after that place: the new piece goes over it (the earlier pieces stay in their files; a timeline that lays them puts the new one on top).</param>
+    public readonly record struct TakeStart(double CoveredSeconds)
     {
-        public bool Continued => PaddedSeconds == 0 && ReplacedSeconds == 0;
+        public bool Continued => CoveredSeconds == 0;
     }
 
     /// <summary>
-    /// A voice that is recorded while a video plays (the person tells what is in the picture): one sound for the whole video, kept as a WAV file while it grows and made an MP3 when it is done. The sound is
-    /// laid on the <b>time of the video</b>, not on the clock: each part is begun with the place of the video where it starts (<see cref="Begin"/>), so a recording that was paused and went on after the video
-    /// was moved still has every word under the picture it was said for. A place later than the recording has reached is filled with silence; a place earlier than its end records over it from there on (a
-    /// bad sentence is recorded again by going back to it). The place is kept exactly, however small the difference: a part that was laid a tenth of a second late or early (the video needs a moment to stop and to
-    /// start) would be a tenth of a second off for the rest of the recording, and ten pauses make it a second.
+    /// A voice that is recorded while a video plays (the person tells what is in the picture): every piece between <see cref="Begin"/> and <see cref="EndPart"/> (Record to Pause, or to Stop) is a file of its own in
+    /// the parts folder, named by the places of the <b>video</b> it begins and ends at (see <see cref="RecordingFiles"/>), so a piece of voice belongs to a place of the video wherever the video was moved to before it.
+    /// A piece is a WAV while it grows and an MP3 once the recording is finished (<see cref="FinishAsync"/>). The places are kept exactly, however small the difference.
     /// No microphone here: the sound is given to <see cref="Add"/> (one channel, 16 bit), so that this is the same for any device and for a test.
     /// </summary>
     public sealed class VoiceRecording : IDisposable
@@ -24,41 +21,44 @@ namespace PhotoLiker.VoiceOver
         private const int HeaderBytes = 44;
 
         /// <summary>
-        /// The size of a change of place (seconds) that is worth telling the person about: a video that is a tenth of a second from where the sound stopped is the same place to them, a gap or a recording over
-        /// of a second is not.
+        /// The size of a change of place (seconds) that is worth telling the person about: a piece that begins a tenth of a second before the end of an earlier one is the same place to them, one that goes over
+        /// a second of it is not.
         /// </summary>
         public const double NoticeSeconds = 1.0;
 
-        /// <summary>The bit rate of the MP3 that is made: a voice needs little, and this is the sound that the finished video may carry.</summary>
+        /// <summary>The bit rate of the MP3 that is made: a voice needs little.</summary>
         public const int Kbps = 128;
 
         private readonly object _gate = new();
-        private readonly FileStream _file;
-        private long _samples;
+        private readonly string _partsFolder;
+        private readonly List<RecordedPart> _parts = [];
+        private long _samples; // all the sound of all the pieces
         private int _peak;
         private int _recentPeak;
         private bool _finished;
+        private string? _problem;
 
-        /// <param name="wavPath">The file the sound is kept in while the recording grows (made now; deleted when the MP3 is made).</param>
+        // The piece that is being recorded: a file that has no name yet (its name is its places, and its end is not known)
+        private FileStream? _partFile;
+        private string? _partTemporary;
+        private long _partFrom; // the sample of the video's time that the open piece begins at
+        private long _partSamples;
+        private int _partNumber;
+
+        /// <param name="partsFolder">The folder the pieces are kept in, each by the places of the video (see <see cref="RecordingFiles"/>); made when the first piece begins.</param>
         /// <param name="sampleRate">How many samples a second the sound that is added has.</param>
-        public VoiceRecording(string wavPath, int sampleRate)
+        public VoiceRecording(string partsFolder, int sampleRate)
         {
             if (sampleRate is < 8000 or > 384000)
                 throw new ArgumentOutOfRangeException(nameof(sampleRate));
 
             SampleRate = sampleRate;
-            WavPath = wavPath;
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(wavPath))!);
-            _file = new FileStream(wavPath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 1 << 16);
-            WriteHeader(0);
+            _partsFolder = partsFolder;
         }
 
         public int SampleRate { get; }
 
-        /// <summary>The file the sound is kept in until it is made an MP3.</summary>
-        public string WavPath { get; }
-
-        /// <summary>How long the recording is (the place of the video that its end is on), in seconds.</summary>
+        /// <summary>How much sound was recorded in all the pieces, in seconds.</summary>
         public double Seconds
         {
             get
@@ -78,6 +78,16 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
+        /// <summary>What went wrong with the files (the disk is full, the folder cannot be written), told once; null while all is well. A piece that could not be written is lost, the recording goes on.</summary>
+        public string? Problem
+        {
+            get
+            {
+                lock (_gate)
+                    return _problem;
+            }
+        }
+
         /// <summary>The loudest sample since this was last asked (for a level meter), from 0 to 1.</summary>
         public double TakeLevel()
         {
@@ -89,37 +99,124 @@ namespace PhotoLiker.VoiceOver
             }
         }
 
+        /// <summary>The parts that are done, in the order they were recorded (the one that is being recorded is not one of them yet). After <see cref="FinishAsync"/> they are the MP3 files.</summary>
+        public IReadOnlyList<RecordedPart> Parts
+        {
+            get
+            {
+                lock (_gate)
+                    return [.. _parts];
+            }
+        }
+
         /// <summary>
-        /// A part of the recording begins, with the video at <paramref name="videoSeconds"/>: the sound that is added next is laid there. See the class for what happens to a place that is not the end of the recording.
+        /// A piece begins, with the video at <paramref name="videoSeconds"/>: the sound that is added next is laid there. A piece that is still open is ended first (the device stopped without a Pause). Tells how
+        /// much of what was recorded before the new piece goes over.
         /// </summary>
         public TakeStart Begin(double videoSeconds)
         {
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_finished, this);
+                EndPartLocked();
                 var place = (long)Math.Round(Math.Max(0, videoSeconds) * SampleRate);
+                var at = (double)place / SampleRate;
+                var covered = _parts.Sum(p => Math.Max(0, p.End - Math.Max(p.Start, at)));
 
-                if (place > _samples)
-                {
-                    var padded = place - _samples;
-                    WriteSilence(padded);
-                    return new TakeStart((double)padded / SampleRate, 0);
-                }
-
-                if (place < _samples)
-                {
-                    var replaced = _samples - place;
-                    _file.SetLength(HeaderBytes + place * 2);
-                    _file.Seek(0, SeekOrigin.End);
-                    _samples = place;
-                    return new TakeStart(0, (double)replaced / SampleRate);
-                }
-
-                return default;
+                BeginPartLocked(place);
+                return new TakeStart(covered);
             }
         }
 
-        /// <summary>Adds sound (one channel, 16 bit) at the end of the recording. May be called from the thread of the device.</summary>
+        /// <summary>
+        /// Ends the piece that is being recorded (the person paused, or the device stopped): it becomes a file named by the places of the video it begins and ends at, as a WAV (<see cref="FinishAsync"/> makes the
+        /// MP3s). A piece shorter than <see cref="RecordingFiles.MinSeconds"/> is not kept. Nothing when no piece is open. Returns the piece, or null.
+        /// </summary>
+        public RecordedPart? EndPart()
+        {
+            lock (_gate)
+            {
+                var before = _parts.Count;
+                EndPartLocked();
+                return _parts.Count > before ? _parts[^1] : null;
+            }
+        }
+
+        private void BeginPartLocked(long place)
+        {
+            try
+            {
+                Directory.CreateDirectory(_partsFolder);
+                _partTemporary = Path.Combine(_partsFolder, $"recording-{++_partNumber}.part.wav");
+                _partFile = new FileStream(_partTemporary, FileMode.Create, FileAccess.Write, FileShare.Read, 1 << 16);
+                _partFile.Write(new byte[HeaderBytes]); // the header is written when the piece is over and its length is known
+                _partFrom = place;
+                _partSamples = 0;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                DropPartLocked(ex);
+            }
+        }
+
+        // The piece that is open cannot be written any more: it is let go of and its file deleted
+        private void DropPartLocked(Exception ex)
+        {
+            _problem ??= ex.Message;
+            var file = _partFile;
+            var temporary = _partTemporary;
+            _partFile = null;
+            _partTemporary = null;
+            _samples -= _partSamples; // what was lost is not counted as recorded
+            _partSamples = 0;
+            file?.Dispose();
+            if (temporary is not null)
+                TryDelete(temporary);
+        }
+
+        private void EndPartLocked()
+        {
+            if (_partFile is not { } file || _partTemporary is not { } temporary)
+                return;
+
+            var samples = _partSamples;
+            var from = _partFrom;
+            _partFile = null;
+            _partTemporary = null;
+            _partSamples = 0;
+            try
+            {
+                var keep = (double)samples / SampleRate >= RecordingFiles.MinSeconds;
+                if (keep)
+                {
+                    file.Seek(0, SeekOrigin.Begin);
+                    file.Write(HeaderOf(samples));
+                }
+
+                file.Dispose();
+                if (!keep)
+                {
+                    _samples -= samples; // a click of the button is not a recording
+                    TryDelete(temporary);
+                    return;
+                }
+
+                var start = (double)from / SampleRate;
+                var end = (double)(from + samples) / SampleRate;
+                var path = RecordingFiles.UniquePath(_partsFolder, start, end) + ".wav";
+                File.Move(temporary, path);
+                _parts.Add(new RecordedPart(path, start, end));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _problem ??= ex.Message;
+                _samples -= samples;
+                file.Dispose();
+                TryDelete(temporary);
+            }
+        }
+
+        /// <summary>Adds sound (one channel, 16 bit) at the end of the piece that is open. May be called from the thread of the device. Sound that comes while no piece is open is not wanted.</summary>
         public void Add(ReadOnlySpan<short> samples)
         {
             if (samples.IsEmpty)
@@ -131,10 +228,20 @@ namespace PhotoLiker.VoiceOver
 
             lock (_gate)
             {
-                if (_finished)
+                if (_finished || _partFile is not { } part)
                     return; // a device that is slow to stop: what comes after the end is not wanted
 
-                _file.Write(MemoryMarshal.AsBytes(samples));
+                try
+                {
+                    part.Write(MemoryMarshal.AsBytes(samples));
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    DropPartLocked(ex);
+                    return;
+                }
+
+                _partSamples += samples.Length;
                 _samples += samples.Length;
                 _peak = Math.Max(_peak, peak);
                 _recentPeak = Math.Max(_recentPeak, peak);
@@ -146,39 +253,82 @@ namespace PhotoLiker.VoiceOver
         {
             lock (_gate)
             {
-                if (!_finished)
-                    _file.Flush();
+                if (_finished)
+                    return;
+
+                try
+                {
+                    _partFile?.Flush();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    DropPartLocked(ex);
+                }
             }
         }
 
         /// <summary>
-        /// Ends the recording: the sound becomes <paramref name="mp3"/> (made by ffmpeg, <see cref="Kbps"/>, one channel) and the WAV is deleted. When the MP3 cannot be made the WAV stays, so that the sound is not lost.
+        /// Ends the recording: the piece that is open is ended, and every piece is made an MP3 of its own (<see cref="Kbps"/>, one channel; a piece that ffmpeg cannot make an MP3 of stays the WAV it is, so that
+        /// the sound is not lost). Returns the pieces, as the files they are now, in the order they were recorded.
         /// </summary>
-        /// <exception cref="VoiceOverException">Nothing was recorded, or ffmpeg could not make the MP3 (<see cref="VoiceOverFailure.SoundFailed"/>).</exception>
-        public async Task FinishAsync(string mp3, string? ffmpeg, CancellationToken cancellationToken)
+        /// <exception cref="VoiceOverException">Nothing was recorded (<see cref="VoiceOverFailure.SoundFailed"/>).</exception>
+        public async Task<IReadOnlyList<RecordedPart>> FinishAsync(string? ffmpeg, CancellationToken cancellationToken)
         {
             lock (_gate)
             {
                 if (!_finished)
                 {
                     _finished = true;
-                    if (_samples > 0)
-                        WriteHeader(_samples);
-                    _file.Dispose();
+                    EndPartLocked();
                 }
             }
 
-            if (_samples == 0)
-            {
-                TryDelete(WavPath);
+            if (Parts.Count == 0)
                 throw new VoiceOverException("Nothing was recorded.", VoiceOverFailure.SoundFailed);
-            }
 
-            await Mp3Files.EncodeAsync(WavPath, mp3, ffmpeg, cancellationToken, Kbps).ConfigureAwait(false);
-            TryDelete(WavPath);
+            return await KeepPartsAsMp3Async(ffmpeg, cancellationToken).ConfigureAwait(false);
         }
 
-        /// <summary>Lets go of the file and throws the recording away (the WAV is deleted), as when the window is closed in the middle of it.</summary>
+        // Every piece is a WAV until now (they are written as the sound comes); an MP3 is a fourth of that, and what FilmCraft reads as well
+        private async Task<IReadOnlyList<RecordedPart>> KeepPartsAsMp3Async(string? ffmpeg, CancellationToken cancellationToken)
+        {
+            var parts = Parts;
+            var kept = new RecordedPart[parts.Count];
+            using var gate = new SemaphoreSlim(3);
+            await Task.WhenAll(parts.Select(async (part, index) =>
+            {
+                await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    var mp3 = Path.ChangeExtension(part.Path, Mp3Files.Extension);
+                    kept[index] = part;
+                    try
+                    {
+                        await Mp3Files.EncodeAsync(part.Path, mp3, ffmpeg, cancellationToken, Kbps).ConfigureAwait(false);
+                        TryDelete(part.Path);
+                        kept[index] = part with { Path = mp3 };
+                    }
+                    catch (VoiceOverException)
+                    {
+                        // it stays the WAV it is: nothing is lost, and a WAV is read as well
+                    }
+                }
+                finally
+                {
+                    gate.Release();
+                }
+            })).ConfigureAwait(false);
+
+            lock (_gate)
+            {
+                _parts.Clear();
+                _parts.AddRange(kept);
+            }
+
+            return kept;
+        }
+
+        /// <summary>Lets go of the files, as when the window is closed in the middle of a recording. The pieces that were recorded stay: they are files of the work.</summary>
         public void Dispose()
         {
             lock (_gate)
@@ -186,29 +336,14 @@ namespace PhotoLiker.VoiceOver
                 if (!_finished)
                 {
                     _finished = true;
-                    _file.Dispose();
-                    TryDelete(WavPath);
+                    EndPartLocked();
                 }
             }
         }
 
-        private void WriteSilence(long samples)
+        // The 44 bytes at the start of a WAV of this many samples (one channel, 16 bit)
+        private byte[] HeaderOf(long samples)
         {
-            _file.Seek(0, SeekOrigin.End);
-            var zeros = new byte[1 << 16];
-            for (var left = samples * 2; left > 0;)
-            {
-                var part = (int)Math.Min(left, zeros.Length);
-                _file.Write(zeros, 0, part);
-                left -= part;
-            }
-
-            _samples += samples;
-        }
-
-        private void WriteHeader(long samples)
-        {
-            var position = _file.Position;
             var data = (uint)Math.Min(samples * 2, uint.MaxValue - 36);
             using var writer = new BinaryWriter(new MemoryStream(HeaderBytes), Encoding.ASCII);
             writer.Write("RIFF"u8);
@@ -224,10 +359,7 @@ namespace PhotoLiker.VoiceOver
             writer.Write("data"u8);
             writer.Write(data);
             writer.Flush();
-
-            _file.Seek(0, SeekOrigin.Begin);
-            _file.Write(((MemoryStream)writer.BaseStream).ToArray());
-            _file.Seek(Math.Max(position, HeaderBytes), SeekOrigin.Begin);
+            return ((MemoryStream)writer.BaseStream).ToArray();
         }
 
         private static void TryDelete(string path)

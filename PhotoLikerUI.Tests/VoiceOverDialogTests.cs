@@ -21,6 +21,9 @@ internal sealed class StandInRecognizer : IWordRecognizer
     /// <summary>When set, the model waits for this before it answers (and gives up when it is stopped).</summary>
     public TaskCompletionSource? Gate;
 
+    /// <summary>When set, the model "hears" these words instead of the talk of two speakers (the person's own voice that was recorded).</summary>
+    public Word[]? Words;
+
     public async Task<Transcript> TranscribeAsync(string wavPath, string language, string? prompt, int threads, IProgress<double>? progress, CancellationToken cancellationToken)
     {
         Calls++;
@@ -34,7 +37,7 @@ internal sealed class StandInRecognizer : IWordRecognizer
         {
             Language = "uk",
             Duration = 2,
-            Words = [new Word("Привіт,", 0.1, 0.4), new Word("це", 0.45, 0.6), new Word("Лена.", 0.65, 1.0), new Word("Добрий", 1.2, 1.5), new Word("день.", 1.55, 1.9)],
+            Words = Words is { } said ? [.. said] : [new Word("Привіт,", 0.1, 0.4), new Word("це", 0.45, 0.6), new Word("Лена.", 0.65, 1.0), new Word("Добрий", 1.2, 1.5), new Word("день.", 1.55, 1.9)],
         };
     }
 
@@ -1991,7 +1994,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
         {
             var dialog = (VoiceOverDialog)form;
             Assert.Equal("Комп'ютерний голос для відео", dialog.Text);
-            Assert.Equal("Розпізнати", dialog.ListenButton.Text);
+            Assert.Equal("Розпізнати звук", dialog.ListenButton.Text);
             Assert.Equal("Зробити відео", dialog.MakeVideoButton.Text);
             Assert.Equal("Записати", dialog.RecordButton.Text);
             Assert.Equal("Стоп", dialog.RecordStopButton.Text);
@@ -3289,8 +3292,8 @@ public sealed partial class VoiceOverDialogTests : IDisposable
     public void TheColumnOfSteps_NeedsNoScrollBar_WhenTheWindowIsAsBigAsItIsMeantToBe()
     {
         var (environment, _) = Env();
-        // 1500 x 990 is what the window is meant to have (VoiceOverDialog's constructor) on a screen that has the room: made so on any screen, so that this runs on the runner of the CI too
-        Ui.Run(() => Roomy(Create(null, environment, settings: new VoiceOverSettings()), height: 990), async form =>
+        // 1500 x 1020 is what the window is meant to have (VoiceOverDialog's constructor) on a screen that has the room: made so on any screen, so that this runs on the runner of the CI too
+        Ui.Run(() => Roomy(Create(null, environment, settings: new VoiceOverSettings()), height: 1020), async form =>
         {
             var dialog = (VoiceOverDialog)form;
             Control? column = dialog.LanguageCombo;
@@ -4891,7 +4894,8 @@ public sealed partial class VoiceOverDialogTests : IDisposable
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
 
-            Assert.Equal(["Play", "Start", "End", "Speaker", "Text", "Spoken"], dialog.ScriptGrid.Columns.Cast<DataGridViewColumn>().Select(c => c.Name));
+            Assert.Equal(["Play", "Start", "End", "Speaker", "Text", "Spoken"], dialog.ScriptGrid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).Select(c => c.Name));
+            Assert.False(dialog.ScriptGrid.Columns["Recorded"]!.Visible, "My voice is only there once the recordings have been heard");
             Assert.False(dialog.ScriptGrid.Columns["Start"]!.ReadOnly);
             Assert.False(dialog.ScriptGrid.Columns["End"]!.ReadOnly);
             Assert.False(dialog.ScriptGrid.Columns["Speaker"]!.ReadOnly); // the speaker is picked from a list
@@ -5559,7 +5563,7 @@ public sealed class VoiceOverStringsTests
     public void EveryText_IsInEnglish_AndInUkrainian_WithTheSamePlaceholders()
     {
         var ukrainian = AppLanguage.Find("ua");
-        Assert.Equal("Розпізнати", ukrainian.Resolve("VoiceOverStrings.Listen")); // the file of the repository was found
+        Assert.Equal("Розпізнати звук", ukrainian.Resolve("VoiceOverStrings.Listen")); // the file of the repository was found
         var report = ukrainian.Check();
         var names = Names().ToList();
         Assert.True(names.Count > 100);

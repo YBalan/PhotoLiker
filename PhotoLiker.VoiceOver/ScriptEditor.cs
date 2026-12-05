@@ -100,6 +100,7 @@ namespace PhotoLiker.VoiceOver
 
             var (firstOwn, secondOwn) = (basis[..cut].Trim(), basis[cut..].Trim());
             var (firstOther, secondOther) = CutAtShare(spoken ? line.Text : line.Spoken, share);
+            var (firstRecorded, secondRecorded) = CutAtShare(line.Recorded, share);
             var second = new ScriptLine
             {
                 Speaker = line.Speaker,
@@ -107,6 +108,7 @@ namespace PhotoLiker.VoiceOver
                 End = line.End,
                 Text = spoken ? secondOther : secondOwn,
                 Spoken = spoken ? secondOwn : secondOther,
+                Recorded = secondRecorded,
             };
 
             if (line.OtherSpoken is { Count: > 0 } aside)
@@ -123,6 +125,7 @@ namespace PhotoLiker.VoiceOver
             line.End = second.Start;
             line.Text = spoken ? firstOther : firstOwn;
             line.Spoken = spoken ? firstOwn : firstOther;
+            line.Recorded = firstRecorded;
             script.Lines.Insert(index + 1, second);
             return index + 1;
         }
@@ -156,6 +159,7 @@ namespace PhotoLiker.VoiceOver
             }
 
             first.Text = Join(first.Text, next.Text);
+            first.Recorded = Join(first.Recorded, next.Recorded);
             first.Spoken = spoken;
             first.End = Math.Max(first.End, next.End);
             script.Lines.RemoveAt(index + 1);

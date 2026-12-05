@@ -222,7 +222,7 @@ namespace PhotoLikerUI
             AiNotesBox.Enabled = idle && haveVideo; // the notes are of a video: there is none to keep them with before one is opened
             VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
             JoinLinesCheck.Enabled = idle && GetEngine(Pick(EngineCombo, PiperEngine.EngineId)) is { JoinCharacters: > 0 }; // only a voice that reads a text as a whole gains from it
-            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = FilmCraftFindButton.Enabled = VideoCodecCombo.Enabled = AudioFormatCombo.Enabled = idle;
+            OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = RecordingsCheck.Enabled = FilmCraftFindButton.Enabled = VideoCodecCombo.Enabled = AudioFormatCombo.Enabled = idle;
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
             ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
@@ -239,6 +239,7 @@ namespace PhotoLikerUI
             // Letting the whole grid be edited again makes every column of it editable (the grid sets them all): the button is not a text to edit (the times are written, the speaker is picked)
             if (idle && ScriptGrid.Columns["Play"] is { } play)
                 play.ReadOnly = true;
+            ApplyColumnUse(); // and the columns that are turned off stay as they are
 
             Timeline.Enabled = idle;
             RefreshTimeline();
@@ -248,10 +249,17 @@ namespace PhotoLikerUI
 
         private async Task OpenAsync()
         {
-            if (_firstVideo is not null)
-                await OpenVideoAsync(_firstVideo);
-            else
-                await BrowseAsync();
+            try
+            {
+                if (_firstVideo is not null)
+                    await OpenVideoAsync(_firstVideo);
+                else
+                    await BrowseAsync();
+            }
+            finally
+            {
+                HideLoading(); // whatever came of it, the cover does not stay
+            }
         }
 
         private void ShowNoVideo()
@@ -300,6 +308,19 @@ namespace PhotoLikerUI
             if (IsRunning)
                 return;
 
+            ShowLoading(VoiceOverStrings.LoadingVideo); // the preloader is up until everything the window shows of the video is there
+            try
+            {
+                await ReadVideoAsync(path);
+            }
+            finally
+            {
+                HideLoading();
+            }
+        }
+
+        private async Task ReadVideoAsync(string path)
+        {
             KeepAiNotes(); // of the video that is left
             SetStatus(VoiceOverStrings.StatusReading);
             _video = path;
@@ -326,10 +347,12 @@ namespace PhotoLikerUI
             if (IsDisposed)
                 return;
 
+            SetLoading(VoiceOverStrings.LoadingSubtitles);
             await ReadEmbeddedSubtitlesAsync(path);
             if (IsDisposed)
                 return;
 
+            SetLoading(VoiceOverStrings.LoadingScript);
             _scriptEmpty.Text = _videoHasNoSound ? VoiceOverStrings.ScriptEmptyNoSound : VoiceOverStrings.ScriptEmpty;
             LoadWorkOfFolder();
             await ResetPreviewAsync();
@@ -337,6 +360,7 @@ namespace PhotoLikerUI
             // A script that was made before has lines that can be played with the voice that was chosen for them: the voices of the engine are listed for it
             if (_script is { Lines.Count: > 0 } && !IsDisposed)
             {
+                SetLoading(VoiceOverStrings.LoadingVoices);
                 await RefreshVoicesAsync();
                 await RefreshVoiceFitAsync(); // a video that was voiced before shows at once how its voice fits
             }
@@ -530,6 +554,7 @@ namespace PhotoLikerUI
             }
 
             _scriptEmpty.Visible = script is null || script.Lines.Count == 0;
+            ShowRecordedColumn();
             RebuildSpeakers();
             RecomputeProposals();
             UpdatePreviewMarks();
@@ -547,9 +572,18 @@ namespace PhotoLikerUI
             {
                 ScriptGrid.Rows[i].Cells["Text"].Value = _script.Lines[i].Text;
                 ScriptGrid.Rows[i].Cells["Spoken"].Value = _script.Lines[i].Spoken;
+                ScriptGrid.Rows[i].Cells["Recorded"].Value = _script.Lines[i].Recorded;
             }
 
             _fillingGrid = false;
+            ShowRecordedColumn();
+        }
+
+        // The column of what the person said into the microphone is there while some line has such words (it is the third text beside the other two: not shown when empty everywhere)
+        private void ShowRecordedColumn()
+        {
+            ScriptGrid.Columns["Recorded"]!.Visible = _script?.Lines.Any(l => !string.IsNullOrWhiteSpace(l.Recorded)) == true;
+            ApplyColumnUse();
         }
 
         /// <param name="now">True when the lines are being worked on and the text typed in the cell is taken in (see <c>CommitTyping</c>), false when the grid says that a cell was let go of.</param>
@@ -567,6 +601,9 @@ namespace PhotoLikerUI
                     break;
                 case "Spoken":
                     _script.Lines[row].Spoken = value;
+                    break;
+                case "Recorded":
+                    _script.Lines[row].Recorded = value;
                     break;
                 case "Start" or "End":
                     EditTime(row, ScriptGrid.Columns[column].Name == "Start", value, now);
@@ -1307,14 +1344,17 @@ namespace PhotoLikerUI
                 throw new StepStop(VoiceOverStrings.StatusSameLanguage);
             if (onlyLine is { } picked && (picked < 0 || picked >= script.Lines.Count))
                 throw new StepStop(VoiceOverStrings.StatusTranslatePickLine);
-            if (onlyLine is { } row && string.IsNullOrWhiteSpace(script.Lines[row].Text))
+            if (onlyLine is { } row && string.IsNullOrWhiteSpace(script.SourceOf(script.Lines[row])))
                 throw new StepStop(VoiceOverStrings.StatusTranslateNoText);
+            if (onlyLine is null && !script.Lines.Any(l => !string.IsNullOrWhiteSpace(script.SourceOf(l))) && script.Lines.Count > 0)
+                throw new StepStop(VoiceOverStrings.StatusTranslateNoSource); // Said and Recorded are both empty or turned off
 
             var chat = _env.Chat ?? ChatOfPickedService() ?? throw new StepStop(VoiceOverStrings.StatusNoService);
             var from = SpeechLanguages.Find(script.Language)?.Name ?? script.Language;
             var to = SpeechLanguages.Find(code)?.Name ?? code;
             var glossary = NameEntries();
-            var declined = await work.TranslateAsync(script, new Translator(chat), from, to, code, glossary, Fraction(VoiceOverStrings.StatusTranslatingFormat), token, onlyLine is { } only ? [only] : null);
+            var fromRecorded = string.IsNullOrWhiteSpace(script.RecordedLanguage) ? null : SpeechLanguages.Find(script.RecordedLanguage)?.Name ?? script.RecordedLanguage;
+            var declined = await work.TranslateAsync(script, new Translator(chat), from, to, code, glossary, Fraction(VoiceOverStrings.StatusTranslatingFormat), token, onlyLine is { } only ? [only] : null, fromRecorded);
             RefreshTextColumns();
             if (onlyLine is { } line)
             {
@@ -1438,7 +1478,7 @@ namespace PhotoLikerUI
             SetStatus(string.Format(VoiceOverStrings.StatusMakingVideoFormat, 0));
             await work.MakeVideoAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, progress, note, token, _script is { Language.Length: > 0 } ? _script.Language : null, recoding);
             SavedPath = work.OutputPath;
-            SetStatus(string.Format(VoiceOverStrings.StatusDoneFormat, work.OutputPath));
+            SetStatus(string.Format(VoiceOverStrings.StatusDoneFormat, work.OutputPath) + RecordingsLaidNote(work, settings));
         }
 
         /// <summary>The other way to end: the project that the video is made from is saved as a FilmCraft project file (in the folder of the work), to be opened and worked on in FilmCraft.</summary>
@@ -1451,9 +1491,14 @@ namespace PhotoLikerUI
             var program = FilmCraftProgram ?? throw new StepStop(VoiceOverStrings.StatusFilmCraftMissing);
             var maker = _env.NewFilmCraft?.Invoke(program) ?? FilmCraftMaker.For(program);
             SetStatus(VoiceOverStrings.StatusSavingProject);
-            await work.SaveProjectAsync(maker, ReadSettings(), SubtitleLanguage(), withSubtitles: true, token);
-            SetStatus(string.Format(VoiceOverStrings.StatusProjectSavedFormat, work.ProjectPath));
+            var settings = ReadSettings();
+            await work.SaveProjectAsync(maker, settings, SubtitleLanguage(), withSubtitles: true, token);
+            SetStatus(string.Format(VoiceOverStrings.StatusProjectSavedFormat, work.ProjectPath) + RecordingsLaidNote(work, settings));
         }
+
+        // What is added to the end of the status of the video or the project: how many recordings were laid on its timeline (nothing when none)
+        private static string RecordingsLaidNote(VoiceOverWork work, VoiceOverSettings settings) =>
+            work.RecordingsToLay(settings) is { Count: > 0 } laid ? " " + string.Format(VoiceOverStrings.StatusRecordingsLaidFormat, laid.Count) : string.Empty;
 
         /// <summary>All the steps that are not done yet, one after the other; the first that does not go stops the rest.</summary>
         private async Task DoAllCoreAsync(CancellationToken token)

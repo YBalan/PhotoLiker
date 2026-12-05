@@ -31,15 +31,12 @@ public class AudioPlaybackTests
     // Digital silence as an MP3 (the sound of the real-speakers tests: it makes no noise), or a tone so faint (-46 dB by default) that it cannot be heard but can be measured
     private static async Task<string> SilentMp3(TempFolder folder, double seconds = 1.0, double amplitude = 0)
     {
-        var wav = folder.File("silence.wav");
-        using (var recording = new VoiceRecording(wav, 16000))
-        {
-            recording.Begin(0);
-            recording.Add([.. Enumerable.Range(0, (int)(16000 * seconds)).Select(i => (short)(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * 440 * i / 16000)))]);
-            await recording.FinishAsync(folder.File("silence.mp3"), RealFfmpeg.Path, CancellationToken.None);
-        }
+        var recording = new VoiceRecording(folder.File("silence"), 16000);
+        recording.Begin(0);
+        recording.Add([.. Enumerable.Range(0, (int)(16000 * seconds)).Select(i => (short)(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * 440 * i / 16000)))]);
+        var parts = await recording.FinishAsync(RealFfmpeg.Path, CancellationToken.None);
 
-        return folder.File("silence.mp3");
+        return parts.Single().Path;
     }
 
     /// <summary>The real speakers, for a person who wants to see it work on their computer: set <c>PHOTOLIKER_TEST_SPEAKERS=1</c>. The sound is silence, but the sound card is opened for a second.</summary>

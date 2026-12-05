@@ -73,6 +73,7 @@ namespace PhotoLikerUI
         internal readonly ComboBox AudioFormatCombo = new(); // the kind of file Save the audio offers first (MP3 or WAV)
         internal readonly CheckBox BurnCheck = new();
         internal readonly CheckBox OriginalTrackCheck = new();
+        internal readonly CheckBox RecordingsCheck = new();
         internal readonly CheckBox JoinLinesCheck = new();
         internal readonly Button ExportSubtitlesButton = new();
 
@@ -93,6 +94,12 @@ namespace PhotoLikerUI
         private readonly Label _statusLabel = new();
 
         private bool _loading = true;
+
+        // The preloader: a cover over the window with a moving bar, while the video, its subtitles, its script and the voices are being read (the window is made at once, and these take a moment)
+        internal readonly Panel LoadingPanel = new();
+        private readonly Label _loadingLabel = new();
+        private readonly ProgressBar _loadingBar = new();
+        private readonly TableLayoutPanel _loadingCard = new();
 
         /// <summary>The part of the screen the window may use when it is made: the working area of the screen the mouse is on. A test of the 1024 x 768 screen of the GitHub runner gives its own, so that the window is made as it is there.</summary>
         internal static Func<Rectangle> WorkingAreaOfScreen { get; set; } = () => Screen.FromPoint(MousePosition).WorkingArea;
@@ -117,7 +124,7 @@ namespace PhotoLikerUI
             // Big enough for the steps, the script and the preview, but never bigger than the screen it opens on (a laptop has 768 lines)
             var screen = WorkingAreaOfScreen();
             MinimumSize = new Size(Math.Min(1240, screen.Width - 40), Math.Min(700, screen.Height - 60));
-            ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(990, screen.Height - 100));
+            ClientSize = new Size(Math.Min(1500, screen.Width - 60), Math.Min(1020, screen.Height - 100));
 
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(10) };
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -129,6 +136,9 @@ namespace PhotoLikerUI
             root.Controls.Add(BuildStatus(), 0, 2);
             root.Controls.Add(BuildButtons(), 0, 3);
             Controls.Add(root);
+            BuildLoading();
+            Controls.Add(LoadingPanel);
+            LoadingPanel.BringToFront();
 
             CancelButton = CloseButton;
             FillCombos();
@@ -142,6 +152,8 @@ namespace PhotoLikerUI
             ShowNoVideo();
             RefreshFilmCraft();
             UpdateEnabled();
+            if (videoPath is not null)
+                ShowLoading(VoiceOverStrings.LoadingVideo); // it is there from the first picture of the window, not after it
 
             Shown += async (_, _) =>
             {
@@ -177,6 +189,76 @@ namespace PhotoLikerUI
 
         /// <summary>The finished video, once one was made (what the window hands back).</summary>
         public string? SavedPath { get; private set; }
+
+        /// <summary>The preloader is up: the video and what goes with it are being read.</summary>
+        internal bool IsLoading => _loadingUp;
+
+        // Kept apart from the panel's own Visible, which says no until the window is shown
+        private bool _loadingUp;
+
+        /// <summary>The words the preloader shows.</summary>
+        internal string LoadingText => _loadingLabel.Text;
+
+        private void BuildLoading()
+        {
+            LoadingPanel.Name = "loadingPanel";
+            LoadingPanel.Dock = DockStyle.Fill;
+            LoadingPanel.Visible = false;
+
+            _loadingLabel.AutoSize = true;
+            _loadingLabel.Font = new Font(SystemFonts.MessageBoxFont ?? SystemFonts.DefaultFont, FontStyle.Bold);
+            _loadingLabel.Anchor = AnchorStyles.None;
+            _loadingLabel.Margin = new Padding(0, 0, 0, 10);
+            _loadingBar.Style = ProgressBarStyle.Marquee;
+            _loadingBar.MarqueeAnimationSpeed = 0; // it moves while the cover is up
+            _loadingBar.Size = new Size(LogicalToDeviceUnits(320), LogicalToDeviceUnits(10));
+            _loadingBar.Anchor = AnchorStyles.None;
+            _loadingBar.Margin = new Padding(0);
+
+            _loadingCard.AutoSize = true;
+            _loadingCard.ColumnCount = 1;
+            _loadingCard.RowCount = 2;
+            _loadingCard.Controls.Add(_loadingLabel, 0, 0);
+            _loadingCard.Controls.Add(_loadingBar, 0, 1);
+            LoadingPanel.Controls.Add(_loadingCard);
+            LoadingPanel.Resize += (_, _) => CenterLoading();
+            _loadingCard.SizeChanged += (_, _) => CenterLoading();
+        }
+
+        // The words and the bar are in the middle of the window
+        private void CenterLoading() => _loadingCard.Location = new Point(Math.Max(0, (LoadingPanel.ClientSize.Width - _loadingCard.Width) / 2), Math.Max(0, (LoadingPanel.ClientSize.Height - _loadingCard.Height) / 2));
+
+        /// <summary>Covers the window with the preloader (the words say what is being read); what it covers cannot be clicked.</summary>
+        private void ShowLoading(string text)
+        {
+            _loadingLabel.Text = text;
+            _loadingUp = true;
+            LoadingPanel.Visible = true;
+            LoadingPanel.BringToFront();
+            _loadingBar.MarqueeAnimationSpeed = 30;
+            CenterLoading();
+        }
+
+        // What is being read now (the preloader stays up)
+        private void SetLoading(string text)
+        {
+            if (!_loadingUp)
+                return;
+
+            _loadingLabel.Text = text;
+            CenterLoading();
+            LoadingPanel.Update();
+        }
+
+        private void HideLoading()
+        {
+            if (IsDisposed)
+                return;
+
+            _loadingUp = false;
+            _loadingBar.MarqueeAnimationSpeed = 0;
+            LoadingPanel.Visible = false;
+        }
 
         // ── Building the window ─────────────────────────────────────────────
 
@@ -498,6 +580,7 @@ namespace PhotoLikerUI
             _toolTip.SetToolTip(NormalizeCheck, VoiceOverStrings.HintNormalize);
             var second = Line();
             second.Controls.Add(ListenButton);
+            second.Controls.Add(HearRecordingsButton);
             second.Controls.Add(NormalizeCheck);
             group.Controls.Add(second, 0, 2);
             return group;
@@ -634,7 +717,7 @@ namespace PhotoLikerUI
         // FilmCraft does the last step: its name is a link to its page (where it is downloaded from), then whether it is found (and the button to find it), then the two things it is asked to make
         private TableLayoutPanel BuildFilmCraft()
         {
-            var group = Group(3);
+            var group = Group(4);
 
             FilmCraftLink.Text = VoiceOverStrings.FilmCraftLink;
             FilmCraftLink.AutoSize = true;
@@ -652,6 +735,15 @@ namespace PhotoLikerUI
             where.Controls.Add(FilmCraftFindButton);
             group.Controls.Add(where, 0, 0);
 
+            // The pieces of voice that were recorded to the video go on the timeline, each at the place of the video in its name
+            RecordingsCheck.Text = VoiceOverStrings.CheckRecordings;
+            RecordingsCheck.AutoSize = true;
+            RecordingsCheck.Margin = new Padding(0, 3, 0, 3);
+            _toolTip.SetToolTip(RecordingsCheck, VoiceOverStrings.HintRecordings);
+            var recordings = Line();
+            recordings.Controls.Add(RecordingsCheck);
+            group.Controls.Add(recordings, 0, 1);
+
             MakeButton(MakeVideoButton, VoiceOverStrings.MakeVideo, 120);
             MakeButton(SaveProjectButton, VoiceOverStrings.SaveProject, 120);
             _toolTip.SetToolTip(MakeVideoButton, VoiceOverStrings.HintMakeVideo);
@@ -662,7 +754,7 @@ namespace PhotoLikerUI
             var make = Line();
             make.Controls.Add(MakeVideoButton);
             make.Controls.Add(SaveAudioButton);
-            group.Controls.Add(make, 0, 1);
+            group.Controls.Add(make, 0, 2);
 
             // The button that opens the project is right beside the one that saves it. FilmCraft has no file association: the project is opened by starting FilmCraft with its file
             MakeButton(OpenProjectButton, VoiceOverStrings.OpenProject, 110);
@@ -670,7 +762,7 @@ namespace PhotoLikerUI
             var save = Line();
             save.Controls.Add(SaveProjectButton);
             save.Controls.Add(OpenProjectButton);
-            group.Controls.Add(save, 0, 2);
+            group.Controls.Add(save, 0, 3);
             return group;
         }
 
@@ -1014,6 +1106,7 @@ namespace PhotoLikerUI
             LoudnessNumeric.Value = (decimal)settings.LoudnessLufs;
             BurnCheck.Checked = settings.BurnSubtitles;
             OriginalTrackCheck.Checked = settings.KeepOriginalTrack;
+            RecordingsCheck.Checked = settings.RecordingsAtTheirTimes;
             JoinLinesCheck.Checked = settings.JoinLines;
             Select(VideoCodecCombo, settings.VideoCodec);
             Select(AudioFormatCombo, settings.AudioFormat);
@@ -1094,6 +1187,7 @@ namespace PhotoLikerUI
                 LoudnessLufs = (double)LoudnessNumeric.Value,
                 BurnSubtitles = BurnCheck.Checked,
                 KeepOriginalTrack = OriginalTrackCheck.Checked,
+                RecordingsAtTheirTimes = RecordingsCheck.Checked,
                 JoinLines = JoinLinesCheck.Checked,
                 VideoCodec = Pick(VideoCodecCombo, FinalVideoCodec.H265),
                 AudioFormat = Pick(AudioFormatCombo, AudioFileFormat.Mp3),
@@ -1131,7 +1225,7 @@ namespace PhotoLikerUI
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
             _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, PlayRecordingsButton, HearRecordingsButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)
@@ -1149,6 +1243,8 @@ namespace PhotoLikerUI
             TranslateLineButton.Image = TranslateAllButton.Image = TranslatePicture(dark);
             oldTranslate?.Dispose();
 
+            LoadingPanel.BackColor = dark ? ThemeManager.DarkBack : ThemeManager.LightBack;
+            _loadingLabel.ForeColor = dark ? ThemeManager.DarkFore : ThemeManager.LightFore;
             ThemeGrid(dark);
             Timeline.Dark = dark;
             Timeline.Invalidate();
@@ -1159,6 +1255,7 @@ namespace PhotoLikerUI
         {
             ThemeGrid(ScriptGrid, dark);
             ThemeGrid(NamesGrid, dark);
+            ApplyColumnUse(); // the colours of a column that is turned off are the theme's
         }
 
         private static void ThemeGrid(DataGridView grid, bool dark)
@@ -1220,7 +1317,10 @@ namespace PhotoLikerUI
             // The speaker of the line is picked from the list of the speakers of the script (the cell holds the number of the speaker)
             ScriptGrid.Columns.Add(MakeSpeakerColumn());
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Text", HeaderText = VoiceOverStrings.ColumnText, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
+            // What the person said into the microphone (Hear recordings): a column of its own, right after what was said in the video, that is there once some line has such words
+            ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Recorded", HeaderText = VoiceOverStrings.ColumnRecorded, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable, Visible = false, ToolTipText = VoiceOverStrings.HintRecordedColumn });
             ScriptGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Spoken", HeaderText = VoiceOverStrings.ColumnSpoken, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 50, SortMode = DataGridViewColumnSortMode.NotSortable });
+            ConfigureColumnSwitches();
         }
     }
 

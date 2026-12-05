@@ -4,8 +4,9 @@ using PhotoLiker.VoiceOver;
 namespace PhotoLikerUI.Tests;
 
 /// <summary>
-/// Recording a voice while the video plays in the Computer voice window: the microphone to use, Record / Pause / Stop that run the video and the recording together, and the MP3 that becomes the Audio of the
-/// video. The microphone and the player are stand-ins (a build machine has no sound card, and a test must not record the room); the MP3 is made by the real ffmpeg, so these tests do nothing where it is not there.
+/// Recording a voice while the video plays in the Computer voice window: the microphone to use, Record / Pause / Stop that run the video and the recording together, and the MP3 of each piece in the recordings
+/// folder (the Audio of the video is not touched). The microphone and the player are stand-ins (a build machine has no sound card, and a test must not record the room); the MP3 is made by the real ffmpeg, so
+/// these tests do nothing where it is not there.
 /// </summary>
 public sealed partial class VoiceOverDialogTests
 {
@@ -25,6 +26,13 @@ public sealed partial class VoiceOverDialogTests
     }
 
     private static string WorkFolderOf(VoiceOverDialog dialog) => dialog.FolderBox.Text;
+
+    // The files of the recordings folder, by name (none while there is no folder yet)
+    private static string[] RecordedFilesOf(VoiceOverDialog dialog)
+    {
+        var folder = Path.Combine(WorkFolderOf(dialog), RecordingFiles.FolderName);
+        return Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder).Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal)] : [];
+    }
 
     // ── The microphones ─────────────────────────────────────────────────────
 
@@ -149,7 +157,7 @@ public sealed partial class VoiceOverDialogTests
     // ── Record, pause, stop ─────────────────────────────────────────────────
 
     [Fact]
-    public void Record_PlaysTheVideoAndRecordsTheMicrophone_Pause_StopsBoth_AndStop_MakesTheMp3TheAudio()
+    public void Record_PlaysTheVideoAndRecordsTheMicrophone_Pause_StopsBoth_AndStop_KeepsEachPieceAsAnMp3_WithoutTouchingTheAudio()
     {
         var video = Video();
         if (video is null || TestFfmpeg.Path is null)
@@ -222,22 +230,24 @@ public sealed partial class VoiceOverDialogTests
             Assert.Equal(2, preview.Pauses); // the video was stopped with it
             Assert.False(preview.Locked);
             Assert.True(second.Disposed);
-            var mp3 = dialog.AudioBox.Text;
-            Assert.EndsWith(".mp3", mp3);
-            Assert.Equal(WorkFolderOf(dialog), Path.GetDirectoryName(mp3));
-            Assert.StartsWith("recording-", Path.GetFileName(mp3));
-            Assert.True(File.Exists(mp3));
-            Assert.Empty(Directory.EnumerateFiles(WorkFolderOf(dialog), "recording-*.wav")); // the WAV it was kept in while it grew is gone
-            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedFormat, "0:02", Path.GetFileName(mp3)), dialog.StatusText);
 
-            var back = Mp3Files.Read(mp3, TestFfmpeg.Path);
-            Assert.InRange(back.Seconds, 1.9, 2.1);
-            Assert.InRange(Crossings(back.Samples, 0.2, 0.9, back.SampleRate) / 0.7, 850, 910); // 440 Hz in the first second
-            Assert.InRange(Crossings(back.Samples, 1.2, 1.9, back.SampleRate) / 0.7, 1700, 1820); // and 880 Hz in the second
+            // Each piece is an MP3 of its own in the recordings folder, named by the places of the video it was said at (no WAV is left, and no whole recording is made)
+            Assert.Equal(["00-00-00.000 - 00-00-01.000.mp3", "00-00-01.000 - 00-00-02.000.mp3"], RecordedFilesOf(dialog));
+            Assert.Empty(Directory.EnumerateFiles(WorkFolderOf(dialog), "recording-*"));
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedFormat, "0:02", "00-00-00.000 - 00-00-01.000, 00-00-01.000 - 00-00-02.000"), dialog.StatusText);
+            var recordings = Path.Combine(WorkFolderOf(dialog), RecordingFiles.FolderName);
+            var first = Mp3Files.Read(Path.Combine(recordings, "00-00-00.000 - 00-00-01.000.mp3"), TestFfmpeg.Path);
+            var second2 = Mp3Files.Read(Path.Combine(recordings, "00-00-01.000 - 00-00-02.000.mp3"), TestFfmpeg.Path);
+            Assert.InRange(first.Seconds, 0.9, 1.2);
+            Assert.InRange(second2.Seconds, 0.9, 1.2);
+            Assert.InRange(Crossings(first.Samples, 0.2, 0.9, first.SampleRate) / 0.7, 850, 910); // 440 Hz in the first second
+            Assert.InRange(Crossings(second2.Samples, 0.2, 0.9, second2.SampleRate) / 0.7, 1700, 1820); // and 880 Hz in the second
 
-            // It is the Audio of the video now, and the window is free again
-            Assert.Equal(mp3, new VoiceOverWork(WorkFolderOf(dialog), video, null).AlternativeAudio);
-            Assert.True(dialog.AudioClearButton.Enabled);
+            // The recording is not the Audio of the video: that is as it was (none), and the window is free again
+            Assert.Equal(string.Empty, dialog.AudioBox.Text);
+            Assert.Null(new VoiceOverWork(WorkFolderOf(dialog), video, null).AlternativeAudio);
+            Assert.False(dialog.RecordPlayButton.Enabled, "there is no Audio to listen to");
+            Assert.True(dialog.HearRecordingsButton.Enabled, "but there are recordings to turn into words");
             Assert.True(dialog.BrowseButton.Enabled);
             Assert.True(dialog.ListenButton.Enabled);
             Assert.True(dialog.RecordButton.Enabled);
@@ -256,7 +266,7 @@ public sealed partial class VoiceOverDialogTests
     }
 
     [Fact]
-    public void AVideoThatIsMovedForwardWhilePaused_LeavesTheSkippedPartSilent_AndOneMovedBackIsRecordedOver()
+    public void AVideoThatIsMovedWhilePaused_BeginsANewPieceAtThatPlace_AndOneMovedBackGoesOverTheEarlierPieces()
     {
         var video = Video();
         if (video is null || TestFfmpeg.Path is null)
@@ -274,25 +284,23 @@ public sealed partial class VoiceOverDialogTests
 
             preview.TimeMs = 5000; // moved forward while paused
             await dialog.RecordAsync();
-            Assert.Equal(5.0, dialog.Take!.Seconds, 2); // the three seconds in between are silence
-            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordingPaddedFormat, "0:05"), dialog.StatusText);
+            Assert.Equal(2.0, dialog.Take!.Seconds, 2); // the three seconds in between are not recorded: there is no silence made for them
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordingFormat, "0:05"), dialog.StatusText);
             doubles.Opened[1].Push(Voice(1.0, 880));
             preview.TimeMs = 6000;
             dialog.PauseRecording();
 
             preview.TimeMs = 1000; // moved back to a sentence that was not good
             await dialog.RecordAsync();
-            Assert.Equal(1.0, dialog.Take!.Seconds, 2); // what came after that place is replaced
-            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordingReplacedFormat, "0:01"), dialog.StatusText);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordingOverFormat, "0:01"), dialog.StatusText); // it goes over what was recorded after that place
             doubles.Opened[2].Push(Voice(1.0, 880));
             preview.TimeMs = 2000;
 
             await dialog.StopRecordingAsync();
 
-            var back = Mp3Files.Read(dialog.AudioBox.Text, TestFfmpeg.Path);
-            Assert.InRange(back.Seconds, 1.9, 2.1);
-            Assert.InRange(Crossings(back.Samples, 0.2, 0.9, back.SampleRate) / 0.7, 850, 910); // the first second is what was said first
-            Assert.InRange(Crossings(back.Samples, 1.2, 1.9, back.SampleRate) / 0.7, 1700, 1820); // the second is the new take
+            // Nothing is thrown away: the three pieces are files, each at the places it was said at (the later one covers the earlier where they meet)
+            Assert.Equal(["00-00-00.000 - 00-00-02.000.mp3", "00-00-01.000 - 00-00-02.000.mp3", "00-00-05.000 - 00-00-06.000.mp3"], RecordedFilesOf(dialog));
+            Assert.Equal(["00-00-00.000 - 00-00-02.000.mp3", "00-00-01.000 - 00-00-02.000.mp3", "00-00-05.000 - 00-00-06.000.mp3"], dialog.Work!.Recordings().Select(p => Path.GetFileName(p.Path)));
         }, seconds: 120);
     }
 
@@ -315,7 +323,7 @@ public sealed partial class VoiceOverDialogTests
 
             await dialog.RecordAsync();
 
-            Assert.Equal(1.1, dialog.Take!.Seconds, 2);
+            Assert.Equal(1.0, dialog.Take!.Seconds, 2); // what was said so far; the gap of a tenth of a second is not recorded
             Assert.Equal(string.Format(VoiceOverStrings.StatusRecordingFormat, "0:01"), dialog.StatusText);
             dialog.PauseRecording();
             await dialog.StopRecordingAsync();
@@ -340,7 +348,7 @@ public sealed partial class VoiceOverDialogTests
             var microphone = doubles.Opened.Single();
             dialog.PauseRecording();
             await dialog.StopRecordingAsync(); // nothing was said: a first try is thrown away
-            Assert.Empty(Directory.EnumerateFiles(WorkFolderOf(dialog), "recording-*"));
+            Assert.Empty(RecordedFilesOf(dialog));
             Assert.Equal(string.Empty, dialog.AudioBox.Text);
             Assert.Equal(VoiceOverStrings.StatusRecordNothing, dialog.StatusText);
 
@@ -386,7 +394,7 @@ public sealed partial class VoiceOverDialogTests
     }
 
     [Fact]
-    public void AnotherRecording_NeverTakesTheFileOfAnEarlierOne_AndBecomesTheAudio()
+    public void AnotherRecordingOverTheSamePlaces_NeverTakesTheFileOfAnEarlierOne()
     {
         var video = Video();
         if (video is null)
@@ -401,19 +409,16 @@ public sealed partial class VoiceOverDialogTests
             microphone.Push(Voice(1.0));
             preview.TimeMs = 1000;
             await dialog.StopRecordingAsync();
-            var first = dialog.AudioBox.Text;
+            Assert.Equal(["00-00-00.000 - 00-00-01.000.mp3"], RecordedFilesOf(dialog));
 
             preview.TimeMs = 0;
             await dialog.RecordAsync();
             doubles.Opened[^1].Push(Voice(1.0, 880));
             preview.TimeMs = 1000;
             await dialog.StopRecordingAsync();
-            var second = dialog.AudioBox.Text;
 
-            Assert.NotEqual(first, second);
-            Assert.True(File.Exists(first), "the first recording is still there");
-            Assert.True(File.Exists(second));
-            Assert.Equal(second, new VoiceOverWork(WorkFolderOf(dialog), video, null).AlternativeAudio);
+            Assert.Equal(["00-00-00.000 - 00-00-01.000 (2).mp3", "00-00-00.000 - 00-00-01.000.mp3"], RecordedFilesOf(dialog)); // the first recording is still there, and the second has its own file
+            Assert.Equal(string.Empty, dialog.AudioBox.Text);
         }, seconds: 120);
     }
 
@@ -435,8 +440,8 @@ public sealed partial class VoiceOverDialogTests
 
             preview.RaiseEnded();
 
-            Assert.True(await Ui.Until(() => dialog.Recording == VoiceOverDialog.RecordState.Idle && dialog.AudioBox.Text.EndsWith(".mp3"), 30000), dialog.StatusText);
-            Assert.True(File.Exists(dialog.AudioBox.Text));
+            Assert.True(await Ui.Until(() => dialog.Recording == VoiceOverDialog.RecordState.Idle && RecordedFilesOf(dialog).Any(f => f.EndsWith(".mp3")), 30000), dialog.StatusText);
+            Assert.Equal(["00-00-00.000 - 00-00-01.000.mp3"], RecordedFilesOf(dialog));
             Assert.True(microphone.Disposed);
             Assert.False(preview.Locked);
         }, seconds: 120);
@@ -483,8 +488,8 @@ public sealed partial class VoiceOverDialogTests
 
             await dialog.StopRecordingAsync();
 
-            Assert.EndsWith(".mp3", dialog.AudioBox.Text); // still the Audio: the person decides
-            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedSilentFormat, "0:01", Path.GetFileName(dialog.AudioBox.Text)), dialog.StatusText);
+            Assert.Equal(["00-00-00.000 - 00-00-01.000.mp3"], RecordedFilesOf(dialog)); // kept all the same: the person decides
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedSilentFormat, "0:01", "00-00-00.000 - 00-00-01.000"), dialog.StatusText);
         }, seconds: 120);
     }
 
@@ -503,12 +508,12 @@ public sealed partial class VoiceOverDialogTests
             var (_, microphone) = await Recording(dialog, doubles);
             microphone.Push(Voice(1.0, amplitude: 0.01)); // -40 dB
             await dialog.StopRecordingAsync();
-            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedQuietFormat, "0:01", Path.GetFileName(dialog.AudioBox.Text)), dialog.StatusText);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedQuietFormat, "0:01", "00-00-00.000 - 00-00-01.000"), dialog.StatusText);
 
             await dialog.RecordAsync();
             doubles.Opened[^1].Push(Voice(1.0, amplitude: 0.2)); // -14 dB
             await dialog.StopRecordingAsync();
-            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedFormat, "0:01", Path.GetFileName(dialog.AudioBox.Text)), dialog.StatusText);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedFormat, "0:01", "00-00-00.000 - 00-00-01.000 (2)"), dialog.StatusText); // the second take of the same place has a number
         }, seconds: 120);
     }
 
@@ -533,7 +538,7 @@ public sealed partial class VoiceOverDialogTests
             Assert.Empty(doubles.Preview!.PlayedFrom);
             Assert.True(dialog.RecordButton.Enabled, "it can be tried again");
             Assert.True(dialog.BrowseButton.Enabled);
-            Assert.Empty(Directory.Exists(WorkFolderOf(dialog)) ? Directory.EnumerateFiles(WorkFolderOf(dialog), "recording-*") : []);
+            Assert.Empty(RecordedFilesOf(dialog));
         }, seconds: 120);
     }
 
@@ -585,7 +590,7 @@ public sealed partial class VoiceOverDialogTests
             Assert.Equal(VoiceOverStrings.StatusRecordNotStarted, dialog.StatusText);
             Assert.Equal(VoiceOverDialog.RecordState.Idle, dialog.Recording);
             Assert.All(doubles.Opened, m => Assert.True(!m.Started && m.Disposed)); // the microphone that was opened is let go of
-            Assert.Empty(Directory.Exists(WorkFolderOf(dialog)) ? Directory.EnumerateFiles(WorkFolderOf(dialog), "recording-*") : []);
+            Assert.Empty(RecordedFilesOf(dialog));
             Assert.True(dialog.RecordButton.Enabled);
         }, seconds: 120);
     }
@@ -642,12 +647,13 @@ public sealed partial class VoiceOverDialogTests
             Assert.Equal(1.0, dialog.Take!.Seconds, 2);
 
             await dialog.StopRecordingAsync();
-            Assert.InRange(Mp3Files.Read(dialog.AudioBox.Text, TestFfmpeg.Path).Seconds, 0.9, 1.1);
+            var piece = Assert.Single(dialog.Work!.Recordings());
+            Assert.InRange(Mp3Files.Read(piece.Path, TestFfmpeg.Path).Seconds, 0.9, 1.1);
         }, seconds: 120);
     }
 
     [Fact]
-    public void WhenTheMp3CannotBeMade_TheSoundIsKeptAsAWav_AndTheAudioIsNotChanged()
+    public void WhenTheMp3CannotBeMade_ThePieceIsKeptAsAWav_AndTheStatusIsTheUsualOne()
     {
         var video = Video();
         if (video is null)
@@ -673,11 +679,11 @@ public sealed partial class VoiceOverDialogTests
 
             await dialog.StopRecordingAsync();
 
-            var wav = Directory.EnumerateFiles(WorkFolderOf(dialog), "recording-*.wav").Single();
-            Assert.Equal(1.0, WavFile.Read(wav).Seconds, 2); // the voice is not lost
+            var piece = Assert.Single(dialog.Work!.Recordings());
+            Assert.Equal(".wav", Path.GetExtension(piece.Path));
+            Assert.Equal(1.0, WavFile.Read(piece.Path).Seconds, 2); // the voice is not lost, and a WAV is read as well
             Assert.Equal(string.Empty, dialog.AudioBox.Text);
-            Assert.StartsWith("The recording could not be saved as MP3", dialog.StatusText);
-            Assert.Contains(wav, dialog.StatusText);
+            Assert.Equal(string.Format(VoiceOverStrings.StatusRecordedFormat, "0:01", "00-00-00.000 - 00-00-01.000"), dialog.StatusText);
             Assert.Equal(VoiceOverDialog.RecordState.Idle, dialog.Recording);
             Assert.True(dialog.BrowseButton.Enabled);
         }, seconds: 120);
@@ -691,7 +697,7 @@ public sealed partial class VoiceOverDialogTests
     }
 
     [Fact]
-    public void Closing_WhileRecording_FinishesAndKeepsTheRecording_BeforeTheWindowGoes()
+    public void Closing_WhileRecording_FinishesAndKeepsThePieces_BeforeTheWindowGoes()
     {
         var video = Video();
         if (video is null)
@@ -710,17 +716,16 @@ public sealed partial class VoiceOverDialogTests
             dialog.Close();
 
             Assert.False(dialog.IsDisposed, "the window waits for the recording to be saved");
-            Assert.True(await Ui.Until(() => dialog.AudioBox.Text.EndsWith(".mp3"), 30000), dialog.StatusText); // set when the MP3 is whole (a file that is there is not yet one that is written)
+            Assert.True(await Ui.Until(() => RecordedFilesOf(dialog) is [var only] && only.EndsWith(".mp3"), 30000), string.Join(", ", RecordedFilesOf(dialog))); // the piece is an MP3, whole (the WAV goes when the MP3 is made), before the window goes
             Assert.True(microphone.Disposed);
         }, seconds: 120);
 
-        Assert.Single(Directory.EnumerateFiles(folder, "recording-*.mp3"));
-        Assert.Empty(Directory.EnumerateFiles(folder, "recording-*.wav"));
-        Assert.Equal(Directory.EnumerateFiles(folder, "recording-*.mp3").Single(), new VoiceOverWork(folder, video, null).AlternativeAudio);
+        Assert.Equal(["00-00-00.000 - 00-00-01.000.mp3"], Directory.EnumerateFiles(Path.Combine(folder, RecordingFiles.FolderName)).Select(f => Path.GetFileName(f)));
+        Assert.Null(new VoiceOverWork(folder, video, null).AlternativeAudio);
     }
 
     [Fact]
-    public void AWindowThatIsDisposedInTheMiddleOfARecording_LetsGoOfTheMicrophone_AndLeavesNoFile()
+    public void AWindowThatIsDisposedInTheMiddleOfARecording_LetsGoOfTheMicrophone_AndKeepsWhatWasSaid()
     {
         var video = Video();
         if (video is null)
@@ -740,6 +745,8 @@ public sealed partial class VoiceOverDialogTests
             Assert.True(microphone.Disposed);
             Assert.False(microphone.Started);
             Assert.Empty(Directory.EnumerateFiles(folder, "recording-*"));
+            var kept = Directory.EnumerateFiles(Path.Combine(folder, RecordingFiles.FolderName)).Select(f => Path.GetFileName(f)).ToList();
+            Assert.Equal(["00-00-00.000 - 00-00-00.500.wav"], kept); // what was said is a piece of its own, as it was when it stopped
             await Task.CompletedTask;
         }, seconds: 120);
     }
@@ -1000,34 +1007,38 @@ public sealed partial class VoiceOverDialogTests
     }
 
     [Fact]
-    public void ARecordedVoice_IsListenedToFromItsMp3_WithTheVideoPaused_AndStopsWhenAnotherIsRecordedOrTheAudioChanges()
+    public void TheAudio_IsListenedToWithTheVideoPaused_AndStopsWhenAVoiceIsRecordedOrTheAudioChanges()
     {
         var video = Video();
         if (video is null || TestFfmpeg.Path is null)
             return;
 
+        var voice = SomeSound("voice.mp3");
         var other = SomeSound("other.wav");
         var (environment, doubles) = Env();
         using var _ = TestFfmpeg.Use();
         Ui.Run(() => Create(video, environment), async form =>
         {
             var dialog = (VoiceOverDialog)form;
-            var (preview, microphone) = await Recording(dialog, doubles);
+            await Opened(dialog);
+            dialog.AskAudioPath = (_, _, _) => voice;
+            dialog.BrowseAudio();
+            await dialog.RecordAsync();
+            var preview = doubles.Preview!;
+            var microphone = doubles.Opened[^1];
             Assert.False(dialog.RecordPlayButton.Enabled, "nothing is listened to while the voice is recorded");
             microphone.Push(Voice(1.0));
             preview.TimeMs = 1000;
             dialog.PauseRecording();
-            Assert.False(dialog.RecordPlayButton.Enabled, "nor while it is paused: the MP3 is not made yet");
+            Assert.False(dialog.RecordPlayButton.Enabled, "nor while it is paused");
             await dialog.StopRecordingAsync();
-            var mp3 = dialog.AudioBox.Text;
-            Assert.EndsWith(".mp3", mp3);
+            Assert.Equal(voice, dialog.AudioBox.Text); // the recording did not take the place of the Audio
             Assert.True(dialog.RecordPlayButton.Enabled);
 
             var pauses = preview.Pauses;
             preview.IsPlaying = true; // the video is playing when the person wants to listen: its sound would be heard over the voice
             await dialog.PlayRecordingAsync();
-            Assert.Equal(mp3, doubles.Listened.Single().File); // the very file that was made
-            Assert.True(File.Exists(doubles.Listened[0].File));
+            Assert.Equal(voice, doubles.Listened.Single().File); // the Audio, not the recording
             Assert.Equal(pauses + 1, preview.Pauses);
             Assert.False(preview.IsPlaying);
 

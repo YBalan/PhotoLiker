@@ -928,16 +928,30 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
 (The windows are shown in the dark theme, with made-up talks and made-up videos, plain pictures with the time written on them. Everything runs on this computer except what you choose to send to an AI service. The [user manual](docs/manual.en.html#voice) tells it step by step, with the same pictures and a short way through the window.)
 
 - **A sound recorded separately.** The **Audio** row (under the video) takes a sound that you recorded for the video by itself (a voice recorder, a microphone: any sound file): it is used **instead of the sound of the
-  video**. **Hear it** listens to it (the words are heard in it, so a clearer recording gives better words), and the finished video has it in place of the sound of the video (which is muted) when **Sound of the
+  video**. **Hear Audio** listens to it (the words are heard in it, so a clearer recording gives better words), and the finished video has it in place of the sound of the video (which is muted) when **Sound of the
   video** is kept or lowered (taken away, the usual, leaves only the new voice). The recording must begin together with the video. It is kept with the work of the video, and **Clear** goes back to the sound
-  of the video. The words are heard again only when **Hear it** is pressed again.
+  of the video. The words are heard again only when **Hear Audio** is pressed again.
 - **Record your own voice while you watch the video.** The **Record** row (under **Audio**) has a list of microphones (the one Windows uses first; the list is read again each time you open it) and the buttons
-  **Record**, **Pause**, **Stop** and **Play**. **Record** plays the video in the small player and records the microphone together; **Pause** stops both (**Continue** goes on from where the video is); **Stop** saves the
-  recording as an MP3 in the work folder (`recording-<date and time>.mp3`; an earlier recording is never replaced) and makes it the **Audio**, so **Hear it** can turn what you said into words; **Play** lets you listen to it (the sound alone, with the level bar), and **Video volume** sets how loud the video's own sound is, apart from the recording. The voice is laid on
-  the **time of the video**: move the video forward while it is paused and the part you skipped stays silent, move it back and what you said after that place is recorded over (a sentence that went wrong is said
-  again that way). A bar shows how loud you are, so a microphone that is off is seen at once, and a recording that is silent or very quiet says so when it is saved. The end of the video finishes the recording. Use
-  headphones, or the microphone records the sound of the video too.
-- **1. Hear the video.** **Hear it** does four steps, each leaving its file in the **work folder** (next to the video, named after it, with `voice-over` added; change it if you like), so a step that is
+  **Record**, **Pause**, **Stop**, **Play** and **Play recordings**. **Record** plays the video in the small player and records the microphone together; **Pause** stops both (**Continue** goes on from where the video is);
+  **Stop** finishes the recording. Each piece you record between **Record** and **Pause** (or **Stop**) is kept on its own as an MP3 in the `recordings` folder of the work, named by the times of the *video* it
+  begins and ends at (`00-01-05.800 - 00-02-10.000.mp3` is from 1 minute 5.8 seconds to 2 minutes 10 seconds: a file name cannot hold a colon). The recording does **not** become the **Audio** and does not change the sound of
+  the video. **Record** begins where the video is, also where you moved it by hand (click the strip, a line or the slider first); move the video back and record over a place that already has a piece, and the new piece is the one
+  that counts there (the older one stays in the folder). A bar shows how loud you are, so a microphone that is off is seen at once, and a recording that is silent or very quiet says so when it is saved. The end of
+  the video finishes the recording. Use headphones, or the microphone records the sound of the video too. **Play** lets you listen to the **Audio** (a sound picked in the **Audio** row: the sound alone, with the level bar);
+  **Play recordings** plays the pieces one after the other in the order of the video (the picture goes to the place of each, and the time beside it is the time of the video; pressed again it stops); and
+  **Video volume** sets how loud the video's own sound is in the small player, apart from your recording.
+- **Hear recordings: what you said, in words.** It is the second button of step 1, beside **Hear Audio**. The video has to be heard first (the words go on its lines). **Hear recordings** reads every piece in the `recordings` folder with the
+  same speech recognition as **Hear Audio** (Whisper on this computer, or OpenAI or Gemini as chosen on the heading of step 1, in the **Spoken language**) and puts the words in the column **Recorded**, right after **Said**, on the line whose
+  time they were said in; words said where no line is go on the nearest line, and a piece recorded later covers what it reaches of an earlier one, so a sentence said again is there once. The column shows only when it has words; you can
+  correct it, it is saved with the script and goes with the text when a line is cut or joined, and **Undo** takes it back. The lines themselves, the computer voice and the subtitles are not changed. The box **Lay the recordings at their times**
+  (off at first) in the FilmCraft group has FilmCraft put every recording on a track of its own, each at its place of the video, when the video is made or the project is saved. They are your own voice, so **Sound of the video**
+  does not touch them; they are laid beside the **Audio** file, if there is one, and a piece that was recorded again over an earlier one covers the part of it that it reaches.
+- **Which words are translated: Said and Recorded.** **Translate** and **Translate all** make **To say** from **Said** (what was said in the video); a line that has nothing in **Said** is translated from **Recorded** (what you said into the
+  microphone), told to the service in the language the recording was heard in. Each of the two columns has a box in its heading: untick it and the column is greyed, cannot be typed in, and is left out when translating (a line with nothing
+  in the columns that are on has nothing to translate); the right button on the heading offers the same switch, **Undo** takes it back, and it is kept with the script.
+- **The window opens with a cover.** Reading the video, its subtitles, an earlier script and the voices takes a moment: a cover with a moving bar and the name of what is being read stays over the window until everything is there, and
+  comes back when another video is opened.
+- **1. Hear the video.** **Hear Audio** (it hears the sound of the video, or the **Audio** you picked when there is one) does four steps, each leaving its file in the **work folder** (next to the video, named after it, with `voice-over` added; change it if you like), so a step that is
   done is not done again: the **sound** of the video as 16 kHz mono, evened out where it is quiet (ffmpeg; `original-audio.wav`); the **words with their times** (Whisper, the speech model of the speech search,
   on this computer: Ukrainian, Russian, English and the other languages it knows, or **Detect it**; `transcript.json`); **who speaks when** (the segmentation model of pyannote 3.0 and the WeSpeaker speaker
   model, run with ONNX Runtime on the processor, no Python; `speakers.json`; **Speakers** says how many voices there are, 0 lets the program decide from how much the voices differ); and the two **put together**
@@ -949,11 +963,11 @@ subtitles and an even loudness, ready for YouTube. The window follows the dark t
   **Add names of people** adds the people you labelled in the photos of the folder.
 
   ![The script: the AI buttons, the buttons for the lines, the strip, the grid and the speakers](docs/images/58-voice-script.png)
-- **A video with no sound, or words you write yourself.** When the video has no sound, **Hear it** does not fail: it starts an empty script, and the lines are yours. The buttons above the grid are pictures only, in one row (hold the pointer over one to see its name and what it does): **Add line** (**Insert**)
+- **A video with no sound, or words you write yourself.** When the video has no sound, **Hear Audio** does not fail: it starts an empty script, and the lines are yours. The buttons above the grid are pictures only, in one row (hold the pointer over one to see its name and what it does): **Add line** (**Insert**)
   adds an empty line after the picked one, **Split** (**Ctrl+Enter**) cuts the picked line in two where the cursor is (the time is shared by the letters of each part), **Join** joins it with the next one,
   **Delete** takes it away, and **Undo** (**Ctrl+Z**, when the cursor is not in a cell) takes back the last change of the lines, or the last correction. **Start** and **End** can be edited, written like `1:05.250`,
   `1:05` or `65.25`; a line that is moved goes to its place in the order. Lines may overlap: the start of such a line is orange, and the voice says them one after the other. **Import subtitles...** takes the lines
-  and their times from a `.srt` or `.vtt` file (UTF-8, UTF-16 or an old Windows code page) instead of the lines there are, after asking; Undo brings them back. **Hear it** on a video that has a script asks first too,
+  and their times from a `.srt` or `.vtt` file (UTF-8, UTF-16 or an old Windows code page) instead of the lines there are, after asking; Undo brings them back. **Hear Audio** on a video that has a script asks first too,
   since it makes the script anew. Then the video is voiced like any other: the voice track is as long as the video, and the second audio track is not made, as there is no sound to keep.
 
   ![A script written by hand over a video with no sound](docs/images/59-voice-by-hand.png)
@@ -2251,7 +2265,7 @@ To follow a run that is going already (the window of `-Watch` was closed, or its
 `installer\watch-release.ps1` (`-Version 2.1.0` for the run of that tag; without it, the latest run). It ends with `Published: ...` or throws; it does not take the exit code of `gh run watch`
 for the answer (a dropped connection stops the watch while the run goes on), it asks GitHub what the run is after every watch, and only a conclusion of `success` counts as published.
 
-`.github\workflows\release.yml` then runs the tests of the test projects, builds the installer with `build-installer.ps1 -Version 2.1.0`,
+`.github\workflows\release.yml` then runs the tests of the test projects (except the long tests of the Computer voice window, `VoiceOverDialogTests`, which `build.yml` runs on every push), builds the installer with `build-installer.ps1 -Version 2.1.0`,
 zips the same published folder and creates the GitHub release **Photo Liker 2.1.0** with `PhotoLiker-Setup-2.1.0.exe`,
 `PhotoLiker-2.1.0-win-x64.zip` and `CHANGELOG.md`. Its notes are the sentences of version 2.1.0 from `CHANGELOG.md`, then `.github\release-intro.md` (how to install and update,
 the SmartScreen warning, the ffmpeg licence); GitHub's own list of merged pull requests is not used any more. The workflow fails, and publishes nothing, if a test fails,

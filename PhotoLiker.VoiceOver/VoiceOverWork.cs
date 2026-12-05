@@ -139,17 +139,12 @@ namespace PhotoLiker.VoiceOver
         public string SoundSource => AlternativeAudio ?? Video;
 
         /// <summary>
-        /// Where a voice that is recorded to the video goes, without the ending: the work folder and <c>recording-20261205-143012</c> (the time it was begun, so that a new recording never takes the place of an
-        /// earlier one; a second begun in the same second gets a number). The recording is kept as <c>.wav</c> while it grows and as <c>.mp3</c> when it is done (<see cref="VoiceRecording"/>).
+        /// The folder of the recordings: every piece of voice that was recorded while the video played is a file in it, named by the places of the video it begins and ends at (see <see cref="RecordingFiles"/>).
         /// </summary>
-        public string NextRecordingStem(DateTime now)
-        {
-            var stem = Path.Combine(Folder, "recording-" + now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
-            var candidate = stem;
-            for (var number = 2; File.Exists(candidate + Mp3Files.Extension) || File.Exists(candidate + ".wav"); number++)
-                candidate = $"{stem} ({number})";
-            return candidate;
-        }
+        public string RecordingsFolder => Path.Combine(Folder, RecordingFiles.FolderName);
+
+        /// <summary>The recordings of this video, in the order of the video; none when nothing was recorded.</summary>
+        public IReadOnlyList<RecordedPart> Recordings() => RecordingFiles.List(RecordingsFolder);
 
         /// <summary>The sound of the video (or of the alternative audio), the original that the words are heard in: it does not depend on the language of the voice.</summary>
         public string AudioPath => Path.Combine(Folder, "original-audio.wav");
@@ -229,6 +224,67 @@ namespace PhotoLiker.VoiceOver
             return transcript;
         }
 
+        /// <summary>The 16 kHz sound of the piece of the recordings that is being read (made for the recognizer, and deleted after it).</summary>
+        private string RecordingReadPath => Path.Combine(Folder, "recording-read.wav");
+
+        /// <summary>
+        /// Hears the person's own voice: every recording (see <see cref="Recordings"/>) is made a 16 kHz sound, the recognizer writes its words, and the words are put at the places of the video that the
+        /// name of the recording says. Nothing is written to the work but the words that are returned (the recordings are not touched). A piece that was recorded again over an earlier one covers it.
+        /// </summary>
+        /// <exception cref="VoiceOverException">There is no recording, or the sound or the speech could not be made.</exception>
+        public async Task<RecordedSpeech> HearRecordingsAsync(IWordRecognizer recognizer, string language, IReadOnlyList<GlossaryEntry> glossary, bool normalize, int threads, IProgress<double>? progress, CancellationToken cancellationToken)
+        {
+            var parts = RecordingFiles.InOrderMade(Recordings());
+            if (parts.Count == 0)
+                throw new VoiceOverException("There are no recordings to hear.", VoiceOverFailure.NotReady);
+
+            var heard = new List<(RecordedPart Part, IReadOnlyList<Word> Words)>();
+            var languages = new List<string>();
+            var prompt = Glossary.Prompt(glossary);
+            try
+            {
+                for (var i = 0; i < parts.Count; i++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var part = parts[i];
+                    var first = i;
+                    await new SoundExtractor(ffmpeg).ExtractAsync(part.Path, RecordingReadPath, normalize, cancellationToken).ConfigureAwait(false);
+
+                    Transcript transcript;
+                    try
+                    {
+                        transcript = await recognizer.TranscribeAsync(RecordingReadPath, language, prompt, threads, progress is null ? null : new Progress<double>(f => progress.Report((first + f) / parts.Count)), cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not (OperationCanceledException or VoiceOverException))
+                    {
+                        throw new VoiceOverException($"The speech in {Path.GetFileName(part.Path)} could not be recognized: " + ex.Message, VoiceOverFailure.AnalysisFailed, ex);
+                    }
+
+                    WordTimes.Tighten(transcript, WavFile.Read(RecordingReadPath));
+                    if (transcript.Words.Count > 0 && !string.IsNullOrWhiteSpace(transcript.Language))
+                        languages.Add(transcript.Language.Trim().ToLowerInvariant());
+                    // The words are in the time of the piece; they are laid on the time of the video, and none is let go past the end of its piece
+                    heard.Add((part, [.. transcript.Words.Select(w => new Word(w.Text, Math.Min(part.Start + w.Start, part.End), Math.Min(part.Start + w.End, part.End)))]));
+                    progress?.Report((double)(i + 1) / parts.Count);
+                }
+            }
+            finally
+            {
+                try
+                {
+                    File.Delete(RecordingReadPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // the next piece (or the next time) writes over it
+                }
+            }
+
+            // The language the person spoke in: the one most of the pieces were heard in
+            var spoken = languages.GroupBy(l => l).OrderByDescending(g => g.Count()).Select(g => g.Key).FirstOrDefault() ?? string.Empty;
+            return new RecordedSpeech(RecordedText.Combine(heard), parts.Count, spoken);
+        }
+
         /// <summary>Step 3: who speaks when; written to <c>speakers.json</c>.</summary>
         public async Task<IReadOnlyList<SpeakerTurn>> FindSpeakersAsync(IDiarizer diarizer, DiarizerOptions options, IProgress<double>? progress, CancellationToken cancellationToken)
         {
@@ -304,9 +360,9 @@ namespace PhotoLiker.VoiceOver
         /// Step 5: the text in another language by any chat service; the script is saved with the translations. Returns the places of the lines the service declined to translate (see
         /// <see cref="Translator.TranslateAsync"/>), which are saved without a translation.
         /// </summary>
-        public async Task<IReadOnlyList<int>> TranslateAsync(Script script, Translator translator, string from, string to, string toCode, IReadOnlyList<GlossaryEntry> glossary, IProgress<double>? progress, CancellationToken cancellationToken, IReadOnlyCollection<int>? only = null)
+        public async Task<IReadOnlyList<int>> TranslateAsync(Script script, Translator translator, string from, string to, string toCode, IReadOnlyList<GlossaryEntry> glossary, IProgress<double>? progress, CancellationToken cancellationToken, IReadOnlyCollection<int>? only = null, string? fromRecorded = null)
         {
-            var declined = await translator.TranslateAsync(script, from, to, toCode, glossary, progress, cancellationToken, only).ConfigureAwait(false);
+            var declined = await translator.TranslateAsync(script, from, to, toCode, glossary, progress, cancellationToken, only, fromRecorded).ConfigureAwait(false);
             script.Save(ScriptPath);
             return declined;
         }
@@ -855,12 +911,17 @@ namespace PhotoLiker.VoiceOver
         // The video that FilmCraft is given: the one converted for it when that was done (and is not older than the video), else the video itself
         private string VideoForFilmCraft => File.Exists(ConvertedVideoPath) && File.GetLastWriteTimeUtc(ConvertedVideoPath) >= File.GetLastWriteTimeUtc(Video) ? ConvertedVideoPath : Video;
 
+        /// <summary>The recordings that go on the timeline of the finished video: all of them, in the order they were made, when <see cref="VoiceOverSettings.RecordingsAtTheirTimes"/> is set; else none.</summary>
+        public IReadOnlyList<RecordedPart> RecordingsToLay(VoiceOverSettings settings) => settings.RecordingsAtTheirTimes ? RecordingFiles.InOrderMade(Recordings()) : [];
+
         private FinalVideoOptions OptionsOf(string video, VoiceOverSettings settings, string languageCode, bool withSubtitles) => new()
         {
             Video = video,
             Voice = VoicePath,
             // The alternative audio takes the place of the sound of the video; when that sound is taken away there is nothing of it to put in the video
             AlternativeAudio = settings.Original == OriginalSound.Mute ? null : AlternativeAudioThere(),
+            // The recordings are the voice that was said to this video, each at its own place of it (only when the person asked for them to be laid)
+            Recordings = RecordingsToLay(settings),
             Subtitles = withSubtitles && File.Exists(SubtitlesPath) ? SubtitlesPath : null,
             Output = OutputPath,
             Language = languageCode,

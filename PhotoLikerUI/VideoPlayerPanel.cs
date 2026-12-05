@@ -44,6 +44,8 @@ namespace PhotoLikerUI
         private bool _pauseWhenPlaying; // a video that was opened to show a picture (ShowAtAsync): paused once it plays, at the place it was asked for
         private long _showAtMs;
         private int _pauseTries;
+        private long _seekTarget = -1; // the place the video was last told to go to (by the slider, a click on a line or on the strip), and when
+        private long _seekAtTicks;
 
         public VideoPlayerPanel()
         {
@@ -142,7 +144,22 @@ namespace PhotoLikerUI
         public bool IsPlaying => _player is { State: VLCState.Playing };
 
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-        public long TimeMs => _player is { } p && !_stopping ? Math.Max(0, p.Time) : 0;
+        public long TimeMs => _player is { } p && !_stopping ? ReportedTime(Math.Max(0, p.Time), _pauseWhenPlaying, _showAtMs, _seekTarget, Environment.TickCount64 - _seekAtTicks) : 0;
+
+        /// <summary>
+        /// Where the video is, for whoever asks (the voice recording begins from it). The engine takes a moment to say that it has gone to the place it was told to go to: a video that was opened to show a place
+        /// (<paramref name="opening"/>) that has not got there yet, or was moved by hand less than a second ago, is where it was sent, not where it was a moment before. Otherwise it is where the engine says.
+        /// </summary>
+        internal static long ReportedTime(long engineTime, bool opening, long openedAt, long seekTarget, long sinceSeekMs)
+        {
+            if (opening && engineTime + 300 < openedAt)
+                return openedAt;
+
+            if (seekTarget >= 0 && sinceSeekMs is >= 0 and < 800 && Math.Abs(engineTime - seekTarget) > 300)
+                return seekTarget;
+
+            return engineTime;
+        }
 
         [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public long LengthMs => _player is { } p && !_stopping ? Math.Max(0, p.Length) : 0;
@@ -374,6 +391,8 @@ namespace PhotoLikerUI
 
             var length = Math.Max(0, player.Length);
             var target = Math.Max(0, length > 0 ? Math.Min(ms, Math.Max(0, length - 200)) : ms);
+            _seekTarget = target;
+            _seekAtTicks = Environment.TickCount64;
             if (player.State is VLCState.Ended or VLCState.Stopped or VLCState.Error)
                 _ = PlayAsync(file, target);
             else

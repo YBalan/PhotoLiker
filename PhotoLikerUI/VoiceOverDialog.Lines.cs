@@ -213,7 +213,7 @@ namespace PhotoLikerUI
 
         // ── The grid ────────────────────────────────────────────────────────
 
-        private object[] RowOf(Script script, ScriptLine line) => [PlayGlyph, Transcript.Format(line.Start), Transcript.Format(line.End), line.Speaker, line.Text, line.Spoken];
+        private object[] RowOf(Script script, ScriptLine line) => [PlayGlyph, Transcript.Format(line.Start), Transcript.Format(line.End), line.Speaker, line.Text, line.Recorded, line.Spoken];
 
         // The row of a line shows what the line is now
         private void UpdateRow(int row)
