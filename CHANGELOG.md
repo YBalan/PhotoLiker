@@ -14,7 +14,7 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
-## Unreleased
+## 4.8.25 - 2026-12-06
 
 - Added Ctrl+M and the Mute button of a remote to turn the sound of slideshow videos off and on without pausing, with a "Muted" mark over a muted video.
 
