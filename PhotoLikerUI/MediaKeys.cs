@@ -6,8 +6,14 @@ namespace PhotoLikerUI
         /// <summary>Not a media key: it is an ordinary key.</summary>
         None,
 
-        /// <summary>Volume up, volume down or mute. It belongs to the system (it changes the sound of the computer), not to the slideshow, so the show takes no notice of it.</summary>
+        /// <summary>Volume up or volume down. It belongs to the system (it changes the sound of the computer), not to the slideshow, so the show takes no notice of it.</summary>
         Volume,
+
+        /// <summary>
+        /// Mute (of a keyboard or a remote). The system mutes the computer, as it does without a slideshow, and the show mutes the sound of its videos too, or turns it back on, like Ctrl+M: the show does
+        /// not take the button, it only follows it.
+        /// </summary>
+        Mute,
 
         /// <summary>Play: goes on if the show is paused, and does nothing if it runs.</summary>
         Play,
@@ -72,9 +78,10 @@ namespace PhotoLikerUI
             switch (code)
             {
                 case VkVolumeMute:
+                    return MediaCommand.Mute;   // with Shift or Ctrl as well: the sound is the system's whatever is held with it
                 case VkVolumeDown:
                 case VkVolumeUp:
-                    return MediaCommand.Volume; // with Shift or Ctrl as well: the sound is the system's whatever is held with it
+                    return MediaCommand.Volume; // likewise
                 case VkMediaPlayPause when modifiers == 0:
                     return MediaCommand.PlayPause;
                 case VkPlay when modifiers == 0:
@@ -96,7 +103,8 @@ namespace PhotoLikerUI
 
         public static MediaCommand FromAppCommand(int appCommand) => appCommand switch
         {
-            AppCommandVolumeMute or AppCommandVolumeDown or AppCommandVolumeUp => MediaCommand.Volume,
+            AppCommandVolumeMute => MediaCommand.Mute,
+            AppCommandVolumeDown or AppCommandVolumeUp => MediaCommand.Volume,
             AppCommandMediaPlay => MediaCommand.Play,
             AppCommandMediaPause => MediaCommand.Pause,
             AppCommandMediaPlayPause => MediaCommand.PlayPause,

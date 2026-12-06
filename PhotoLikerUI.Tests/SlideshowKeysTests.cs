@@ -76,6 +76,10 @@ public sealed class SlideshowKeysTests : IDisposable
     [InlineData(Keys.NumPad4, true)]
     [InlineData(Keys.L | Keys.Shift, true)]       // a Caps Lock, or a finger that slipped
     [InlineData(Keys.M | Keys.Shift, true)]
+    [InlineData(Keys.M | Keys.Control, true)]               // the sound of the videos
+    [InlineData(Keys.M | Keys.Control | Keys.Shift, false)] // the Manuscript key of the main window: not the show's
+    [InlineData(Keys.M | Keys.Control | Keys.Alt, false)]
+    [InlineData(Keys.M | Keys.Alt, false)]
     [InlineData(Keys.Right, false)]
     [InlineData(Keys.Left, false)]
     [InlineData(Keys.A, false)]

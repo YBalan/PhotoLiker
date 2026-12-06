@@ -7,12 +7,17 @@ namespace PhotoLiker.Tests
         // Numbers as System.Windows.Forms.Keys has them: VolumeMute 173, VolumeDown 174, VolumeUp 175, MediaNextTrack 176, MediaPreviousTrack 177, MediaPlayPause 179, Play 250, P 80, F 70, B 66; Shift 0x10000, Control 0x20000, Alt 0x40000.
 
         [Theory]
-        [InlineData(173)]
         [InlineData(174)]
         [InlineData(175)]
         [InlineData(175 | 0x10000)] // the volume is the system's with Shift held as well
         [InlineData(174 | 0x20000)]
         public void VolumeKeysAreVolume(int keyData) => Assert.Equal(MediaCommand.Volume, MediaKeys.FromKey(keyData));
+
+        [Theory]
+        [InlineData(173)]
+        [InlineData(173 | 0x10000)] // and so is the mute
+        [InlineData(173 | 0x20000)]
+        public void TheMuteKeyIsMute(int keyData) => Assert.Equal(MediaCommand.Mute, MediaKeys.FromKey(keyData));
 
         [Fact]
         public void PlayKeyGoesOn() => Assert.Equal(MediaCommand.Play, MediaKeys.FromKey(250));
@@ -61,7 +66,7 @@ namespace PhotoLiker.Tests
         public void OtherKeysAreNotMediaKeys(int keyData) => Assert.Equal(MediaCommand.None, MediaKeys.FromKey(keyData));
 
         [Theory]
-        [InlineData(8, "Volume")]   // APPCOMMAND_VOLUME_MUTE
+        [InlineData(8, "Mute")]     // APPCOMMAND_VOLUME_MUTE
         [InlineData(9, "Volume")]   // APPCOMMAND_VOLUME_DOWN
         [InlineData(10, "Volume")]  // APPCOMMAND_VOLUME_UP
         [InlineData(14, "PlayPause")]

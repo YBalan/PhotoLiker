@@ -80,6 +80,7 @@ namespace PhotoLikerUI
         private bool _paused;                                  // a key was pressed: nothing changes by itself until Space
         private SlideshowIndexing? _indexing;                  // what the indexing behind the show says now; null when none runs
         private long _playPauseAt;                            // when the last Play/Pause button was taken (0: none yet), so that one press that arrives twice is not taken twice
+        private long _muteButtonAt;                           // the same for the Mute button
         private readonly bool _hasPeople;                      // there is something to ask who is in a photo (the folder has an index)
         private readonly SlideshowDepthOptions? _depth;        // how to work out how near the parts of a photo are (the Parallax effect); null when the depth model is not on this computer
         private bool _showFaces;                               // the boxes with the names on the faces are on (F)
@@ -100,6 +101,7 @@ namespace PhotoLikerUI
         private int _quickFinishes;                            // videos in a row that ended at once: a show of videos only gives up when none of them can be played
         private long _videoStartedAt;
         private IDisposable? _ducking;                         // what puts the other programs' sound back
+        private bool _muted;                                   // the videos play without their sound: as the show began (MuteVideo), or as Ctrl+M left it
         private int _changes;                                  // sets of photos shown so far, and videos played, for the memory log (read on another thread)
         private int _videosPlayed;
 
@@ -109,7 +111,7 @@ namespace PhotoLikerUI
         /// <summary>The settings of the show as a few words, for <see cref="SlideshowMemoryLog"/>.</summary>
         internal string Describe() =>
             $"{_photos.Length} photos, {_videos.Length} videos, {_screens.Length} screen(s), mode {(_shuffle is null ? "OneByOne" : "Random")}, timeout {_timeoutSeconds} s, effect {_effect}, " +
-            $"depth {(_depth is null ? "no" : "yes")}, video {(_videoOptions is null ? "off" : _videoOptions.Mute ? "muted" : "with sound")}, captions {(_showCaptions ? "on" : "off")}, names {(_showNames ? "on" : "off")}, faces {(_showFaces ? "on" : "off")}";
+            $"depth {(_depth is null ? "no" : "yes")}, video {(_videoOptions is null ? "off" : _muted ? "muted" : "with sound")}, captions {(_showCaptions ? "on" : "off")}, names {(_showNames ? "on" : "off")}, faces {(_showFaces ? "on" : "off")}";
 
         /// <summary>A video, and the place it has among the photos: it follows the photo <paramref name="AfterPhoto"/> of the list of photos (-1: it comes before the first).</summary>
         private readonly record struct VideoSlot(PhotoFile File, int AfterPhoto);
@@ -198,6 +200,7 @@ namespace PhotoLikerUI
             _showFaces = people?.ShowFaces ?? false;
             _showNames = people?.ShowNames ?? false;
             _showCaptions = _videoOptions?.ShowCaptions ?? false;
+            _muted = _videoOptions?.Mute ?? false;
             foreach (var screen in _screens)
             {
                 screen.Frames.Loaded += (_, _) => Advance();
@@ -243,6 +246,9 @@ namespace PhotoLikerUI
 
         /// <summary>Whether the words said in a video are written over it now: as the show began, or as the C key left it. Null when the show has no videos (there is nothing to caption, and the setting is not touched).</summary>
         public bool? ShowCaptions => _videoOptions is null ? null : _showCaptions;
+
+        /// <summary>Whether the videos play without their sound now: as the show began (the row MuteVideo), or as Ctrl+M left it. Null when the show has no videos (there is nothing to mute, and the setting is not touched).</summary>
+        public bool? VideoMuted => _videoOptions is null ? null : _muted;
 
         /// <summary>The file of the photo (or video) that was on the screen of the main window last; null if none was shown.</summary>
         public string? LastShownPath =>
@@ -457,6 +463,10 @@ namespace PhotoLikerUI
                     if (!repeat)
                         ChangeCollage(SlideshowCollage.Mixed);
                     return true;
+                case Keys.M | Keys.Control:
+                    if (!repeat)
+                        ToggleMute();
+                    return true;
                 case Keys.R:
                 case Keys.R | Keys.Shift:
                     if (!repeat)
@@ -468,8 +478,8 @@ namespace PhotoLikerUI
         }
 
         /// <summary>
-        /// The keys that change how the show looks and do not stop it: Down and Up (the effect), F and N (the faces and the names), C (the captions), L (the look), B (the card), and 1, 2, 3, 4 (also on the number pad)
-        /// M and R (the collage). The letters may come with Shift (a Caps Lock, or a finger that slipped), the others come alone. Every other key pauses the show.
+        /// The keys that change how the show looks (or sounds) and do not stop it: Down and Up (the effect), F and N (the faces and the names), C (the captions), L (the look), B (the card), 1, 2, 3, 4 (also on the number pad)
+        /// M and R (the collage), and Ctrl+M (the sound of the videos). The letters may come with Shift (a Caps Lock, or a finger that slipped), the others come alone. Every other key pauses the show.
         /// </summary>
         internal static bool KeepsTheShowGoing(Keys keyData)
         {
@@ -477,6 +487,7 @@ namespace PhotoLikerUI
             return (keyData & Keys.KeyCode) switch
             {
                 Keys.Down or Keys.Up or Keys.D1 or Keys.D2 or Keys.D3 or Keys.D4 or Keys.NumPad1 or Keys.NumPad2 or Keys.NumPad3 or Keys.NumPad4 => modifiers == Keys.None,
+                Keys.M when modifiers == Keys.Control => true, // the sound of the videos (M alone is the collage; Ctrl+Shift+M is not the show's)
                 Keys.F or Keys.N or Keys.C or Keys.L or Keys.B or Keys.M or Keys.R => modifiers is Keys.None or Keys.Shift,
                 _ => false,
             };
@@ -495,8 +506,9 @@ namespace PhotoLikerUI
         /// <summary>
         /// Play goes on with a paused show (and leaves a running one as it is), Pause stops it, and the one button for both does what Space does. The volume, and the track buttons (Next and
         /// Previous: FWD, SKIP, REW, REPLAY of a remote, next and previous track of a keyboard) are the system's: the show neither pauses by them nor takes them (false), so they go on to
-        /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. One press of the one Play/Pause button can come to the window twice (as a
-        /// key and as an application command), so a second one within a fraction of a second is the same press.
+        /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. Mute is the system's too (false: the computer is muted as it is without a
+        /// show), and the show follows it: the videos are muted, or get their sound back, as by Ctrl+M. One press of the Play/Pause or the Mute button can come to the window twice (as a key and as an
+        /// application command), so a second one within a fraction of a second is the same press.
         /// </summary>
         private bool HandleMedia(MediaCommand media, bool repeat)
         {
@@ -506,6 +518,10 @@ namespace PhotoLikerUI
                 case MediaCommand.Next:
                 case MediaCommand.Previous:
                     return false;
+                case MediaCommand.Mute:
+                    if (!SameAsBefore(ref _muteButtonAt) && !repeat && _videoOptions is not null) // a show without videos has nothing to follow it with, and says nothing
+                        ToggleMute();
+                    return false;
                 case MediaCommand.Play:
                     Resume();
                     return true;
@@ -513,9 +529,7 @@ namespace PhotoLikerUI
                     Pause();
                     return true;
                 case MediaCommand.PlayPause:
-                    var now = Stopwatch.GetTimestamp();
-                    var same = _playPauseAt != 0 && Stopwatch.GetElapsedTime(_playPauseAt, now) < SamePress;
-                    _playPauseAt = now;
+                    var same = SameAsBefore(ref _playPauseAt);
                     if (!repeat && !same)
                     {
                         if (_paused)
@@ -527,6 +541,15 @@ namespace PhotoLikerUI
                 default:
                     return false;
             }
+        }
+
+        /// <summary>Whether the button was pressed a moment ago (the one press that came twice); notes the time of this one in <paramref name="at"/> (0: never).</summary>
+        private static bool SameAsBefore(ref long at)
+        {
+            var now = Stopwatch.GetTimestamp();
+            var same = at != 0 && Stopwatch.GetElapsedTime(at, now) < SamePress;
+            at = now;
+            return same;
         }
 
         private static readonly TimeSpan SamePress = TimeSpan.FromMilliseconds(300);
@@ -578,6 +601,34 @@ namespace PhotoLikerUI
             foreach (var screen in _screens)
             {
                 screen.SetCaptionsShown(_showCaptions);
+                screen.ShowNotice(text);
+            }
+        }
+
+        /// <summary>
+        /// Ctrl+M: the videos play without their sound if they had it, and with it if they did not, from now on and for the video that plays now (which goes quiet, or loud, at once), on every screen; the
+        /// person is told which, and a video that is muted says so over its picture (see <see cref="SlideshowScreen.SetMuted"/>). The sound of the other programs, which is turned down while a video
+        /// plays with its sound, comes back at once when the video is muted, and goes down again when it is not. A show without videos has nothing to mute, and the person is told so.
+        /// </summary>
+        private void ToggleMute()
+        {
+            if (_videoOptions is null)
+            {
+                foreach (var screen in _screens)
+                    screen.ShowNotice(SlideshowStrings.NoVideosToMute);
+                return;
+            }
+
+            _muted = !_muted;
+            if (_muted)
+                ReleaseDucking();
+            else if (_interlude)
+                LowerOtherAudioIfWanted(); // a video is playing now, and is heard: the others make way for it
+
+            var text = _muted ? SlideshowStrings.SoundOff : SlideshowStrings.SoundOn;
+            foreach (var screen in _screens)
+            {
+                screen.SetMuted(_muted);
                 screen.ShowNotice(text);
             }
         }
@@ -1267,15 +1318,21 @@ namespace PhotoLikerUI
                 facts = facts with { Taken = fileDate };
             var segments = SlideshowVideo.Segments(options.Part, facts.Found, facts.LengthMs);
 
-            // The others' sound is turned down for as long as videos play with theirs (and put back when they are over)
-            if (_ducking is null && !options.Mute && SlideshowVideo.LowerOtherAudioOf(options.LowerOtherAudio) > 0)
-            {
-                var level = SlideshowVideo.LevelOfOthers(options.LowerOtherAudio);
-                _ducking = options.Duck is { } duck ? duck(level) : AudioDucking.Lower(level);
-            }
+            LowerOtherAudioIfWanted();
 
             _videoStartedAt = Stopwatch.GetTimestamp();
-            _screens[_primary].ShowVideo(file, segments, options.Mute, facts.Taken, facts.Speech); // the screen writes the words when captions are on (C turns them on and off while the video plays)
+            _screens[_primary].ShowVideo(file, segments, _muted, facts.Taken, facts.Speech); // the screen writes the words when captions are on (C turns them on and off while the video plays)
+        }
+
+        /// <summary>The others' sound is turned down for as long as videos play with theirs (and put back when they are over, or when Ctrl+M mutes the video); a muted video does not need it.</summary>
+        private void LowerOtherAudioIfWanted()
+        {
+            var options = _videoOptions;
+            if (options is null || _ducking is not null || _muted || SlideshowVideo.LowerOtherAudioOf(options.LowerOtherAudio) <= 0)
+                return;
+
+            var level = SlideshowVideo.LevelOfOthers(options.LowerOtherAudio);
+            _ducking = options.Duck is { } duck ? duck(level) : AudioDucking.Lower(level);
         }
 
         private void OnVideoFinished(SlideshowScreen screen)
