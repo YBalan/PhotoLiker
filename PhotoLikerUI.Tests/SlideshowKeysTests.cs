@@ -120,80 +120,56 @@ public sealed class SlideshowKeysTests : IDisposable
         });
     }
 
-    // ── the skip buttons of a remote ─────────────────────────────────────────
-
-    private static Task<bool> Shows(SlideshowSession session, PhotoFile photo) => Ui.Until(() => session.ShownPaths[0] == photo.OriginalFilePath, 15000);
+    // ── the track buttons of a remote ────────────────────────────────────────
 
     [Fact]
-    public void TheSkipButtonsOfARemote_ShowTheNextOrThePreviousPhoto_AndDoNotPauseTheShow()
+    public void TheTrackButtonsOfARemote_DoNotPauseTheShow_DoNotMoveIt_AndAreLeftToWindows()
     {
         var photos = MakePhotos(4);
         using var session = Session(photos);
 
         Show(session, async screen =>
         {
-            Assert.False(screen.IsPaused);
+            // FWD, SKIP, REW, REPLAY as keys (the combinations of a Media Center remote) and the next and previous track keys of a keyboard
+            Keys[] keys =
+            [
+                Keys.Control | Keys.Shift | Keys.F, Keys.Control | Keys.F, Keys.Control | Keys.Shift | Keys.B, Keys.Control | Keys.B, Keys.MediaNextTrack, Keys.MediaPreviousTrack,
+            ];
+            // and as the application commands of Windows: next track, previous track, fast forward, rewind
+            int[] commands = [11, 12, 49, 50];
 
-            // As keys: FWD and SKIP go on, REW and REPLAY go back (different buttons, so none is taken for the same press twice)
-            session.HandleKey(Keys.Control | Keys.Shift | Keys.F);
-            Assert.True(await Shows(session, photos[1]), "FWD shows the next photo");
-            Assert.False(screen.IsPaused, "FWD does not pause the show");
+            // `paused`: whether the show is paused while they are pressed, and so must be after each of them
+            void PressAll(bool paused)
+            {
+                foreach (var key in keys)
+                {
+                    Assert.False(session.HandleKey(key), $"{key} is not taken: it goes on to Windows, to the player of music that is open in another program");
+                    Assert.False(session.HandleKey(key, repeat: true), $"{key} held is not taken either");
+                    Assert.Equal(paused, screen.IsPaused);
+                }
 
-            session.HandleKey(Keys.Control | Keys.B);
-            Assert.True(await Shows(session, photos[0]), "REPLAY shows the previous photo");
-            Assert.False(screen.IsPaused, "REPLAY does not pause the show");
+                foreach (var command in commands)
+                {
+                    Assert.False(session.HandleAppCommand(command), $"application command {command} is not taken: it goes on to Windows");
+                    Assert.Equal(paused, screen.IsPaused);
+                }
+            }
 
-            await Task.Delay(400); // a press of the same button that follows too soon is the same press: let that time pass
-            session.HandleKey(Keys.Control | Keys.F);
-            Assert.True(await Shows(session, photos[1]), "SKIP shows the next photo");
+            PressAll(paused: false);
+            Assert.False(await Ui.Until(() => session.ShownPaths[0] != photos[0].OriginalFilePath, 1500), "the show did not move on by them");
 
-            session.HandleKey(Keys.Control | Keys.Shift | Keys.B);
-            Assert.True(await Shows(session, photos[0]), "REW shows the previous photo");
-            Assert.False(screen.IsPaused, "none of them pauses the show");
-
-            // As the application commands of Windows: fast forward, next track, rewind, previous track
-            await Task.Delay(400);
-            Assert.True(session.HandleAppCommand(49), "the show takes fast forward");
-            Assert.True(await Shows(session, photos[1]));
-            Assert.True(session.HandleAppCommand(50), "the show takes rewind");
-            Assert.True(await Shows(session, photos[0]));
-            await Task.Delay(400);
-            Assert.True(session.HandleAppCommand(12), "the show takes previous track");
-            Assert.True(await Shows(session, photos[3]), "and goes round the end of the list");
-            await Task.Delay(400);
-            Assert.True(session.HandleAppCommand(11), "the show takes next track");
-            Assert.True(await Shows(session, photos[0]));
-            Assert.False(screen.IsPaused, "no application command pauses the show");
-
-            // A show that is paused stays paused, and moves
+            // A show that is paused stays paused, and stays where it is
             session.HandleKey(Keys.MediaPlayPause);
-            Assert.True(screen.IsPaused, "Play/Pause pauses a show that runs");
-            await Task.Delay(400);
-            session.HandleKey(Keys.MediaNextTrack);
-            Assert.True(await Shows(session, photos[1]), "next track moves a paused show");
-            Assert.True(screen.IsPaused, "and leaves it paused");
-        });
-    }
+            Assert.True(screen.IsPaused, "Play/Pause is the show's: it pauses a show that runs");
+            PressAll(paused: true);
+            Assert.True(screen.IsPaused, "a paused show stays paused");
+            Assert.False(await Ui.Until(() => session.ShownPaths[0] != photos[0].OriginalFilePath, 1500), "and does not move");
 
-    [Fact]
-    public void OnePressOfASkipButton_ThatComesAsAKeyAndAsAnApplicationCommand_MovesOnePhoto_AndAHeldButtonMovesOnPerRepeat()
-    {
-        var photos = MakePhotos(6);
-        using var session = Session(photos);
-
-        Show(session, async screen =>
-        {
-            session.HandleKey(Keys.Control | Keys.Shift | Keys.F);
-            session.HandleAppCommand(49); // the same press, once more
-            Assert.True(await Shows(session, photos[1]));
-            Assert.False(await Ui.Until(() => session.ShownPaths[0] == photos[2].OriginalFilePath, 1500), "one press is one photo");
-
-            await Task.Delay(400);
-            session.HandleKey(Keys.MediaNextTrack);
-            session.HandleKey(Keys.MediaNextTrack, repeat: true); // a held button: every repeat is a step
-            session.HandleKey(Keys.MediaNextTrack, repeat: true);
-            Assert.True(await Shows(session, photos[4]), "a held button goes on");
-            Assert.False(screen.IsPaused);
+            // Play and Pause are still the show's
+            Assert.True(session.HandleAppCommand(46), "Play is taken");
+            Assert.False(screen.IsPaused, "and goes on with the show");
+            Assert.True(session.HandleAppCommand(47), "Pause is taken");
+            Assert.True(screen.IsPaused, "and pauses it");
         });
     }
 

@@ -18,10 +18,10 @@ namespace PhotoLikerUI
         /// <summary>One button for both: stops a show that runs and goes on with one that is paused.</summary>
         PlayPause,
 
-        /// <summary>Fast forward or skip (of a remote), next track (of a keyboard): the next photo, and the show is neither paused nor continued by it.</summary>
+        /// <summary>Fast forward or skip (of a remote), next track (of a keyboard). It belongs to the player of music or video that runs in another program, not to the slideshow, which takes no notice of it and does not pause.</summary>
         Next,
 
-        /// <summary>Rewind or replay (of a remote), previous track (of a keyboard): the previous photo, and the show is neither paused nor continued by it.</summary>
+        /// <summary>Rewind or replay (of a remote), previous track (of a keyboard). It belongs to the player of music or video that runs in another program, not to the slideshow, which takes no notice of it and does not pause.</summary>
         Previous,
     }
 

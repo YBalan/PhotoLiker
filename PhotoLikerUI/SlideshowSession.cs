@@ -79,8 +79,7 @@ namespace PhotoLikerUI
         private bool _closing;
         private bool _paused;                                  // a key was pressed: nothing changes by itself until Space
         private SlideshowIndexing? _indexing;                  // what the indexing behind the show says now; null when none runs
-        private MediaCommand _lastMedia;                       // the last Play/Pause, Next or Previous button that was taken, and when (0: none yet), so that one press that arrives twice is not taken twice
-        private long _lastMediaAt;
+        private long _playPauseAt;                            // when the last Play/Pause button was taken (0: none yet), so that one press that arrives twice is not taken twice
         private readonly bool _hasPeople;                      // there is something to ask who is in a photo (the folder has an index)
         private readonly SlideshowDepthOptions? _depth;        // how to work out how near the parts of a photo are (the Parallax effect); null when the depth model is not on this computer
         private bool _showFaces;                               // the boxes with the names on the faces are on (F)
@@ -494,16 +493,18 @@ namespace PhotoLikerUI
         }
 
         /// <summary>
-        /// Play goes on with a paused show (and leaves a running one as it is), Pause stops it, and the one button for both does what Space does. The volume is the system's: the show does
-        /// not pause by it and does not take it, so the sound still changes. Next and Previous (FWD, SKIP, REW, REPLAY of a remote) show the next or the previous photo like Right and Left do,
-        /// but do not pause the show: a show that runs goes on from the new photo, and one that was paused stays paused. One press of such a button can come to the window twice (as a key and
-        /// as an application command), so a second one within a fraction of a second is the same press; a held button (its repeats) steps on, as a held arrow does.
+        /// Play goes on with a paused show (and leaves a running one as it is), Pause stops it, and the one button for both does what Space does. The volume, and the track buttons (Next and
+        /// Previous: FWD, SKIP, REW, REPLAY of a remote, next and previous track of a keyboard) are the system's: the show neither pauses by them nor takes them (false), so they go on to
+        /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. One press of the one Play/Pause button can come to the window twice (as a
+        /// key and as an application command), so a second one within a fraction of a second is the same press.
         /// </summary>
         private bool HandleMedia(MediaCommand media, bool repeat)
         {
             switch (media)
             {
                 case MediaCommand.Volume:
+                case MediaCommand.Next:
+                case MediaCommand.Previous:
                     return false;
                 case MediaCommand.Play:
                     Resume();
@@ -512,7 +513,10 @@ namespace PhotoLikerUI
                     Pause();
                     return true;
                 case MediaCommand.PlayPause:
-                    if (!repeat && !IsSamePress(media))
+                    var now = Stopwatch.GetTimestamp();
+                    var same = _playPauseAt != 0 && Stopwatch.GetElapsedTime(_playPauseAt, now) < SamePress;
+                    _playPauseAt = now;
+                    if (!repeat && !same)
                     {
                         if (_paused)
                             Resume();
@@ -520,24 +524,9 @@ namespace PhotoLikerUI
                             Pause();
                     }
                     return true;
-                case MediaCommand.Next:
-                case MediaCommand.Previous:
-                    if (repeat || !IsSamePress(media))
-                        Step(media == MediaCommand.Next ? 1 : -1);
-                    return true;
                 default:
                     return false;
             }
-        }
-
-        /// <summary>Whether this is the same button that was taken a moment ago (the one press that came twice); notes it as the last one.</summary>
-        private bool IsSamePress(MediaCommand media)
-        {
-            var now = Stopwatch.GetTimestamp();
-            var same = _lastMediaAt != 0 && _lastMedia == media && Stopwatch.GetElapsedTime(_lastMediaAt, now) < SamePress;
-            _lastMedia = media;
-            _lastMediaAt = now;
-            return same;
         }
 
         private static readonly TimeSpan SamePress = TimeSpan.FromMilliseconds(300);
