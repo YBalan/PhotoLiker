@@ -647,6 +647,43 @@ namespace PhotoLikerUI
             g.DrawLine(cross, 12.8f, 9.2f, 9.2f, 12.8f);
         });
 
+        // All the lines taken away: three bars in a pile, and a big red cross over the middle of them
+        public static Bitmap LineClear() => DrawOnBitmap(g =>
+        {
+            DrawBar(g, 1.5f, 1.3f, 13f, 3.2f);
+            DrawBar(g, 1.5f, 6.4f, 13f, 3.2f, ghost: true);
+            DrawBar(g, 1.5f, 11.5f, 13f, 3.2f);
+            DrawBadge(g, 8f, 8f, 5.4f, Color.FromArgb(215, 50, 50));
+            using var cross = new Pen(Color.White, 1.7f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+            g.DrawLine(cross, 5.8f, 5.8f, 10.2f, 10.2f);
+            g.DrawLine(cross, 10.2f, 5.8f, 5.8f, 10.2f);
+        });
+
+        // The folder of the pieces of voice that were recorded: a folder with the red dot of a recording on it
+        public static Bitmap RecordingsFolder() => DrawOnBitmap(g =>
+        {
+            DrawFolder(g, Color.FromArgb(255, 220, 140), Color.FromArgb(200, 140, 20));
+            DrawBadge(g, 11f, 11.2f, 4.4f, Color.FromArgb(215, 50, 50));
+            using var dot = new SolidBrush(Color.White);
+            g.FillEllipse(dot, 9.5f, 9.7f, 3f, 3f);
+        });
+
+        // The finished video: a frame of film (dark, with a hole at each side of the picture) and a green triangle of play on it
+        public static Bitmap PlayFinished() => DrawOnBitmap(g =>
+        {
+            using var film = new SolidBrush(Color.FromArgb(55, 62, 78));
+            g.FillRoundedRectangle(film, 1f, 2.2f, 14f, 11.6f, 1.4f);
+            using var hole = new SolidBrush(Color.FromArgb(225, 232, 245));
+            for (var i = 0; i < 3; i++)
+            {
+                g.FillRectangle(hole, 1.9f, 3.6f + i * 3.6f, 1.6f, 1.9f);
+                g.FillRectangle(hole, 12.5f, 3.6f + i * 3.6f, 1.6f, 1.9f);
+            }
+
+            using var play = new SolidBrush(Color.FromArgb(70, 200, 105));
+            g.FillPolygon(play, [new PointF(5.6f, 4.6f), new PointF(11.2f, 8f), new PointF(5.6f, 11.4f)]);
+        });
+
         // Undo: an arrow that goes back (the head at the left, the line turns round and comes back under itself)
         public static Bitmap LineUndo() => DrawOnBitmap(g =>
         {

@@ -25,6 +25,8 @@ namespace PhotoLikerUI
         public static string NoVideo => T();
         public static string InfoFormat => T();
         public static string InfoUnknown => T();
+        public static string InfoNoSound => T();
+        public static string InfoSilent => T();
         public static string LabelFolder => T();
         public static string HintFolder => T();
         public static string HintBrowseFolder => T();
@@ -107,6 +109,8 @@ namespace PhotoLikerUI
         public static string HintNormalize => T();
         public static string Listen => T();
         public static string HintListen => T();
+        public static string HintListenNoSound => T();
+        public static string HintListenSilent => T();
 
         // Names and terms
         public static string GroupNames => T();
@@ -153,6 +157,10 @@ namespace PhotoLikerUI
         public static string HintMergeLines => T();
         public static string DeleteLine => T();
         public static string HintDeleteLine => T();
+        public static string ClearLines => T();
+        public static string HintClearLines => T();
+        public static string ConfirmClearLinesFormat => T();
+        public static string StatusLinesClearedFormat => T();
         public static string ImportSubtitles => T();
         public static string HintImportSubtitles => T();
         public static string UndoLines => T();
@@ -177,6 +185,8 @@ namespace PhotoLikerUI
         public static string HintSpeakerSample => T();
         public static string NoVoices => T();
         public static string NoSpeakersYet => T();
+        public static string HintApplyName => T();
+        public static string ApplyNameFormat => T();
         public static string GroupCorrections => T();
         public static string CorrectionFormat => T();
         public static string ReasonAlias => T();
@@ -356,6 +366,13 @@ namespace PhotoLikerUI
         // The preview of the video
         public static string GroupPreview => T();
         public static string PreviewHint => T();
+        public static string PlayVideo => T();
+        public static string HintPlayVideo => T();
+        public static string OpenRecordings => T();
+        public static string HintOpenRecordings => T();
+        public static string PlayResult => T();
+        public static string HintPlayResult => T();
+        public static string StatusNoResultVideo => T();
         public static string PreviewNoPlayer => T();
 
         // The lines by hand, part two: speakers, a pasted text, the times of many lines, the voice and the time, the player, subtitles in the video

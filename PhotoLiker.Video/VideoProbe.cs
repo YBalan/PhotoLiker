@@ -51,6 +51,7 @@ namespace PhotoLiker.Video
             var seenFileInfo = false;
 
             string? video = null, audio = null;
+            long audioRate = 0;
             int width = 0, height = 0, rotation = 0;
             double fps = 0;
             var inVideo = false;
@@ -84,6 +85,7 @@ namespace PhotoLiker.Video
                     else if (kind == "Audio" && audio is null)
                     {
                         audio = AudioOf(details);
+                        audioRate = AudioRateOf(details);
                     }
                     continue;
                 }
@@ -113,7 +115,7 @@ namespace PhotoLiker.Video
                 return null;
 
             var (latitude, longitude) = LocationOf(location);
-            return new VideoInfo(duration, width, height, rotation, fps, video, audio, bitrate, ParseDate(created), latitude, longitude, encoder);
+            return new VideoInfo(duration, width, height, rotation, fps, video, audio, bitrate, ParseDate(created), latitude, longitude, encoder, audioRate);
         }
 
         /// <summary>
@@ -175,6 +177,10 @@ namespace PhotoLiker.Video
             return string.Join(", ", parts);
         }
 
+        // "aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 2 kb/s (default)"  ->  2000; 0 when the line has no rate
+        private static long AudioRateOf(string details) =>
+            Kilobits().Match(details) is { Success: true } match && long.TryParse(match.Groups["n"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var kilobits) ? kilobits * 1000 : 0;
+
         // A music file's cover or a still picture is a "video" to ffmpeg; it is not what is meant
         private static bool IsCoverPicture(string streamLine) =>
             streamLine.Contains("attached pic", StringComparison.OrdinalIgnoreCase)
@@ -203,6 +209,9 @@ namespace PhotoLiker.Video
 
         [GeneratedRegex(@"(?<n>\d+(?:\.\d+)?)\s*tbr", RegexOptions.CultureInvariant)]
         private static partial Regex Tbr();
+
+        [GeneratedRegex(@"(?<n>\d+)\s*kb/s", RegexOptions.CultureInvariant)]
+        private static partial Regex Kilobits();
 
         [GeneratedRegex(@"\d+ Hz", RegexOptions.CultureInvariant)]
         private static partial Regex Hertz();

@@ -9,6 +9,7 @@ public sealed class LineToolIconTests
         ("LineSplit", AppIcons.LineSplit),
         ("LineMerge", AppIcons.LineMerge),
         ("LineDelete", AppIcons.LineDelete),
+        ("LineClear", AppIcons.LineClear),
         ("LineUndo", AppIcons.LineUndo),
         ("SubtitlesFile", AppIcons.SubtitlesFile),
         ("SubtitlesFromVideo", AppIcons.SubtitlesFromVideo),
@@ -18,6 +19,8 @@ public sealed class LineToolIconTests
         ("MarkAdd", AppIcons.MarkAdd),
         ("MarkStart", AppIcons.MarkStart),
         ("MarkEnd", AppIcons.MarkEnd),
+        ("RecordingsFolder", AppIcons.RecordingsFolder),
+        ("PlayFinished", AppIcons.PlayFinished),
     ];
 
     private static readonly Color DarkButton = Color.FromArgb(51, 51, 55);

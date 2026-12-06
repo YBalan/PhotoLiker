@@ -118,6 +118,7 @@ if ($latest) {
 }
 Write-Host "Changes   : $($changes.Count) in CHANGELOG.md"
 foreach ($change in $changes) { Write-Host "            $change" }
+Write-Host 'Mandatory : CLAUDE.md "Before preparing a release": the screenshots of docs\images are retaken, the tests pass as GitHub CI runs them (Release, 1024x768 screen, UTC, no models), and ## Unreleased is compacted (at most 2 sentences per feature).'
 if ($renameUnreleased) {
     Write-Host "Changelog : '## Unreleased' becomes '## $Version - $today' in a commit ""Changelog for $Version"", pushed to origin/$branch before the tag"
 }

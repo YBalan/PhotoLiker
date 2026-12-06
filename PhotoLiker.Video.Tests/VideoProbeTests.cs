@@ -231,6 +231,31 @@ public class VideoProbeTests
         Assert.Equal(longitude, lon!.Value, 0.00001);
     }
 
+    [Fact]
+    public void TheBitrateOfTheSoundTrack_IsReadAlone_AndIsNothingWhenTheFileDoesNotSayIt()
+    {
+        Assert.Equal(705_000, VideoProbe.Parse(CanonAvi)!.AudioBitsPerSecond); // not the 14 200 kb/s of the picture, nor the 14 900 of the whole file
+        Assert.Equal(127_000, VideoProbe.Parse(AndroidMp4)!.AudioBitsPerSecond);
+        Assert.Equal(122_000, VideoProbe.Parse(SamsungMp4)!.AudioBitsPerSecond);
+        Assert.Equal(0, VideoProbe.Parse(OnlyStreamDates)!.AudioBitsPerSecond); // opus in a matroska file: no rate on its line
+    }
+
+    [Fact]
+    public void ASoundTrackOfAScreenRecordingWithTheMicrophoneOff_ReadsAsAboutOneKilobit()
+    {
+        const string silent = """
+            Input #0, mov,mp4,m4a,3gp,3g2,mj2, from 'screen.mp4':
+              Metadata:
+                creation_time   : 2025-03-04T10:00:00.000000Z
+              Duration: 00:00:12.00, start: 0.000000, bitrate: 880 kb/s
+              Stream #0:0[0x1](und): Video: h264 (High) (avc1 / 0x31637661), yuv420p(tv, bt709, progressive), 1920x1080 [SAR 1:1 DAR 16:9], 872 kb/s, 30 fps, 30 tbr, 15360 tbn (default)
+              Stream #0:1[0x2](und): Audio: aac (LC) (mp4a / 0x6134706D), 44100 Hz, stereo, fltp, 2 kb/s (default)
+            """;
+
+        Assert.Equal(2_000, VideoProbe.Parse(silent)!.AudioBitsPerSecond);
+        Assert.Equal(880_000, VideoProbe.Parse(silent)!.BitsPerSecond); // the rate of the whole file is still its own
+    }
+
     [Theory]
     [InlineData("+00.0000+000.0000/")] // a phone that had no fix writes zeros
     [InlineData("+95.0000+030.0000/")]

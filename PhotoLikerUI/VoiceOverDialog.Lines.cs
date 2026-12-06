@@ -18,6 +18,7 @@ namespace PhotoLikerUI
         internal readonly Button SplitLineButton = new();
         internal readonly Button MergeLinesButton = new();
         internal readonly Button DeleteLineButton = new();
+        internal readonly Button ClearLinesButton = new();
         internal readonly Button ImportSubtitlesButton = new();
         internal readonly Button UndoLinesButton = new();
         private readonly ContextMenuStrip _lineMenu = new();
@@ -25,6 +26,7 @@ namespace PhotoLikerUI
         private readonly ToolStripMenuItem _splitItem = new();
         private readonly ToolStripMenuItem _mergeItem = new();
         private readonly ToolStripMenuItem _deleteItem = new();
+        private readonly ToolStripMenuItem _clearItem = new();
         private readonly ToolStripMenuItem _importItem = new();
 
         /// <summary>Asks a question that is answered yes or no (a test answers it): gets the question.</summary>
@@ -41,15 +43,17 @@ namespace PhotoLikerUI
             MakeIconButton(SplitLineButton, AppIcons.LineSplit, VoiceOverStrings.SplitLine, VoiceOverStrings.HintSplitLine);
             MakeIconButton(MergeLinesButton, AppIcons.LineMerge, VoiceOverStrings.MergeLines, VoiceOverStrings.HintMergeLines);
             MakeIconButton(DeleteLineButton, AppIcons.LineDelete, VoiceOverStrings.DeleteLine, VoiceOverStrings.HintDeleteLine);
+            MakeIconButton(ClearLinesButton, AppIcons.LineClear, VoiceOverStrings.ClearLines, VoiceOverStrings.HintClearLines);
             MakeIconButton(UndoLinesButton, AppIcons.LineUndo, VoiceOverStrings.UndoLines, VoiceOverStrings.HintUndoLines, gapAfter: 8);
             MakeIconButton(ImportSubtitlesButton, AppIcons.SubtitlesFile, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.HintImportSubtitles);
             AddLineButton.Name = "addLineButton";
             SplitLineButton.Name = "splitLineButton";
             MergeLinesButton.Name = "mergeLinesButton";
             DeleteLineButton.Name = "deleteLineButton";
+            ClearLinesButton.Name = "clearLinesButton";
             ImportSubtitlesButton.Name = "importSubtitlesButton";
             UndoLinesButton.Name = "undoLinesButton";
-            row.Controls.AddRange([AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, UndoLinesButton, ImportSubtitlesButton]);
+            row.Controls.AddRange([AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ClearLinesButton, UndoLinesButton, ImportSubtitlesButton]);
             AddSubtitleTools(row);
             AddTimeTools(row);
 
@@ -61,8 +65,9 @@ namespace PhotoLikerUI
             _mergeItem.Text = VoiceOverStrings.MergeLines;
             _deleteItem.Text = VoiceOverStrings.DeleteLine;
             _deleteItem.ShortcutKeyDisplayString = "Delete";
+            _clearItem.Text = VoiceOverStrings.ClearLines;
             _importItem.Text = VoiceOverStrings.ImportSubtitles;
-            _lineMenu.Items.AddRange([_addItem, _splitItem, _mergeItem, _deleteItem, new ToolStripSeparator(), _speakerItem, _timesItem, new ToolStripSeparator(), _pasteItem, _importItem, _fromVideoItem]);
+            _lineMenu.Items.AddRange([_addItem, _splitItem, _mergeItem, _deleteItem, _clearItem, new ToolStripSeparator(), _speakerItem, _timesItem, new ToolStripSeparator(), _pasteItem, _importItem, _fromVideoItem]);
             ScriptGrid.ContextMenuStrip = _lineMenu;
             return row;
         }
@@ -73,12 +78,14 @@ namespace PhotoLikerUI
             SplitLineButton.Click += (_, _) => SplitLine();
             MergeLinesButton.Click += (_, _) => MergeLines();
             DeleteLineButton.Click += (_, _) => DeleteLine();
+            ClearLinesButton.Click += (_, _) => ClearLines();
             ImportSubtitlesButton.Click += (_, _) => ImportSubtitles();
             UndoLinesButton.Click += (_, _) => UndoCorrection();
             _addItem.Click += (_, _) => AddLine();
             _splitItem.Click += (_, _) => SplitLine();
             _mergeItem.Click += (_, _) => MergeLines();
             _deleteItem.Click += (_, _) => DeleteLine();
+            _clearItem.Click += (_, _) => ClearLines();
             _importItem.Click += (_, _) => ImportSubtitles();
             WireSpeakerEvents();
             WireTimeEvents();
@@ -99,6 +106,7 @@ namespace PhotoLikerUI
                 _fromVideoItem.Enabled = idle && _embedded.Count > 0;
                 _splitItem.Enabled = idle && picked >= 0;
                 _deleteItem.Enabled = _speakerItem.Enabled = idle && picked >= 0;
+                _clearItem.Enabled = idle && _script is { Lines.Count: > 0 };
                 _mergeItem.Enabled = idle && CanMerge();
                 FillSpeakerMenu();
                 _lineMenu.Renderer = _dark ? new DarkToolStripRenderer() : new ToolStripProfessionalRenderer();
@@ -122,6 +130,7 @@ namespace PhotoLikerUI
             var picked = PickedLine;
             AddLineButton.Enabled = ImportSubtitlesButton.Enabled = AddSpeakerButton.Enabled = idle && haveVideo;
             SplitLineButton.Enabled = DeleteLineButton.Enabled = idle && haveScript && picked >= 0;
+            ClearLinesButton.Enabled = idle && haveScript;
             MergeLinesButton.Enabled = idle && haveScript && CanMerge();
             UndoLinesButton.Enabled = idle && _undo.Count > 0;
             UpdateRemoveSpeakerButtons(idle);
@@ -344,6 +353,36 @@ namespace PhotoLikerUI
 
             LinesChanged(script.Speakers.Count);
             PickRow(next);
+        }
+
+        /// <summary>Takes every line of the script away, after asking (the question names how many there are). Undo brings them all back. Returns whether they were taken away.</summary>
+        internal bool ClearLines()
+        {
+            if (IsRunning || _script is not { Lines.Count: > 0 } script)
+                return false;
+
+            CommitTyping();
+            var count = script.Lines.Count;
+            if (!Ask(string.Format(VoiceOverStrings.ConfirmClearLinesFormat, count)))
+                return false;
+
+            StopSound();
+            PushSnapshot();
+            ScriptEditor.DeleteMany(script, [.. Enumerable.Range(0, count)]);
+            SaveScript();
+            _fillingGrid = true;
+            try
+            {
+                ScriptGrid.Rows.Clear();
+            }
+            finally
+            {
+                _fillingGrid = false;
+            }
+
+            LinesChanged(script.Speakers.Count);
+            SetStatus(string.Format(VoiceOverStrings.StatusLinesClearedFormat, count));
+            return true;
         }
 
         /// <summary>

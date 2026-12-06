@@ -16,6 +16,8 @@ namespace PhotoLikerUI
         private string? _video;
         private double _videoSeconds;
         private bool _videoHasNoSound;
+        private bool _videoSilent; // the video has a sound track, but it holds only silence (measured: see CheckSoundAsync)
+        private CancellationTokenSource? _soundCheck;
         private VoiceOverWork? _work;
         private Script? _script;
         private IReadOnlyList<Correction> _proposals = [];
@@ -95,7 +97,7 @@ namespace PhotoLikerUI
         /// <summary>A step is running, or a voice is being recorded: nothing else is started meanwhile (the video, its folder and the lines stay as they are).</summary>
         internal bool IsRunning => _running is not null || _recordState != RecordState.Idle;
 
-        internal string StatusText => _statusLabel.Text;
+        internal string StatusText => _statusLabel.Text == EmptyStatus ? string.Empty : _statusLabel.Text;
 
         internal string InfoText => _infoLabel.Text;
 
@@ -106,9 +108,13 @@ namespace PhotoLikerUI
         /// <summary>The soft end of a step: it can not go on for a reason the person can mend (no key, no voice), and says so; not a failure of the program.</summary>
         private sealed class StepStop(string message) : Exception(message);
 
+        // A label with no text is a little lower than one with some (it is measured another way): the line of the status keeps its height when it is cleared and when it is written, by holding a space instead of nothing,
+        // so that the window under it does not move
+        private const string EmptyStatus = " ";
+
         private void SetStatus(string text, bool failure = false)
         {
-            _statusLabel.Text = text;
+            _statusLabel.Text = text.Length == 0 ? EmptyStatus : text;
             _statusLabel.ForeColor = failure ? Color.FromArgb(220, 80, 70) : _dark ? ThemeManager.DarkFore : ThemeManager.LightFore;
         }
 
@@ -138,6 +144,7 @@ namespace PhotoLikerUI
             WireRecordEvents();
             OpenProjectButton.Click += (_, _) => OpenProject();
             ListenButton.Click += async (_, _) => await ListenClickedAsync();
+            PlayVideoButton.Click += async (_, _) => await PlayVideoAsync();
             AddPeopleButton.Click += (_, _) => AddPeople();
             ApplyCorrectionsButton.Click += (_, _) => ApplyCorrections();
             AiServicesButton.Click += async (_, _) => await OpenAiServicesAsync();
@@ -148,6 +155,7 @@ namespace PhotoLikerUI
             MakeVideoButton.Click += async (_, _) => await MakeVideoAsync();
             SaveProjectButton.Click += async (_, _) => await SaveProjectAsync();
             SaveAudioButton.Click += async (_, _) => await SaveAudioAsync();
+            PlayResultButton.Click += (_, _) => PlayResultVideo();
             DoAllButton.Click += async (_, _) => await DoAllAsync();
             StopButton.Click += (_, _) => Stop();
             CloseButton.Click += (_, _) => Close();
@@ -184,6 +192,7 @@ namespace PhotoLikerUI
             }
 
             _running?.Cancel();
+            CancelSoundCheck();
             StopSound();
             KeepAiNotes();
             SaveSettings();
@@ -208,8 +217,15 @@ namespace PhotoLikerUI
             AudioClearButton.Enabled = idle && _work?.AlternativeAudio is not null;
             AudioBox.Enabled = idle;
             OpenProjectButton.Enabled = idle && _work is not null && File.Exists(_work.ProjectPath);
-            ListenButton.Enabled = idle && haveVideo;
-            LanguageCombo.Enabled = SpeakersNumeric.Enabled = NormalizeCheck.Enabled = HearWithCombo.Enabled = idle;
+            // A video with no sound track has nothing to hear (unless a sound was picked for it in the Audio row): what hears it is left off. The language and where the words are heard stay, they are for the lines
+            // that are written by hand and for the recordings
+            var hearable = !NothingToHear || _work?.AlternativeAudio is not null;
+            ListenButton.Enabled = idle && haveVideo && hearable;
+            SpeakersNumeric.Enabled = NormalizeCheck.Enabled = idle && hearable;
+            LanguageCombo.Enabled = HearWithCombo.Enabled = idle;
+            var listenTip = hearable ? VoiceOverStrings.HintListen : _videoHasNoSound ? VoiceOverStrings.HintListenNoSound : VoiceOverStrings.HintListenSilent;
+            if (_toolTip.GetToolTip(ListenButton) != listenTip)
+                _toolTip.SetToolTip(ListenButton, listenTip);
             NamesGrid.Enabled = AddPeopleButton.Enabled = idle;
             TranslateAllButton.Enabled = idle && haveScript;
             TranslateLineButton.Enabled = idle && haveScript && PickedLine >= 0;
@@ -226,7 +242,7 @@ namespace PhotoLikerUI
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
             MakeVideoButton.Enabled = SaveProjectButton.Enabled = idle && _work is not null && File.Exists(_work.VoicePath);
             ExportSubtitlesButton.Enabled = idle && _work is not null && File.Exists(_work.SubtitlesPath);
-            SaveAudioButton.Enabled = idle && _work is not null && File.Exists(_work.OutputPath);
+            SaveAudioButton.Enabled = PlayResultButton.Enabled = idle && _work is not null && File.Exists(_work.OutputPath);
             DoAllButton.Enabled = idle && haveVideo;
             StopButton.Enabled = _running is not null; // a recording has its own Stop
             ScriptGrid.ReadOnly = !idle;
@@ -243,6 +259,7 @@ namespace PhotoLikerUI
 
             Timeline.Enabled = idle;
             RefreshTimeline();
+            UpdatePreviewStart();
         }
 
         // ── The video and the folder ────────────────────────────────────────
@@ -319,6 +336,59 @@ namespace PhotoLikerUI
             }
         }
 
+        // The length of the video, and, in orange, that it has no sound track (there is nothing to hear in it)
+        private void ShowVideoInfo()
+        {
+            var length = _videoSeconds > 0 ? string.Format(VoiceOverStrings.InfoFormat, Transcript.Format(_videoSeconds)) : VoiceOverStrings.InfoUnknown;
+            var note = _videoHasNoSound ? VoiceOverStrings.InfoNoSound : _videoSilent ? VoiceOverStrings.InfoSilent : null;
+            _infoLabel.Text = note is null ? length : length + " · " + note;
+            _infoLabel.ForeColor = InfoColour;
+        }
+
+        private Color InfoColour => NothingToHear ? Color.FromArgb(220, 120, 60) : SystemColors.GrayText;
+
+        // The video has no sound track, or one that holds only silence: either way there is nothing to hear in it
+        private bool NothingToHear => _videoHasNoSound || _videoSilent;
+
+        /// <summary>The measuring of how loud the sound track is, while it goes on (it is done at once for a video that is not looked at, and for one with no track); a test waits for it.</summary>
+        internal Task SoundChecked { get; private set; } = Task.CompletedTask;
+
+        private void CancelSoundCheck()
+        {
+            var check = _soundCheck;
+            _soundCheck = null;
+            check?.Cancel();
+        }
+
+        /// <summary>
+        /// Measures how loud the sound track of the video is, in the background, and when it holds only silence (a screen recording made with the microphone off has a track, but nothing on it) says so as it does for
+        /// a video with no track: the length line, the Hear button and the empty script note. It is asked only for a track that is thin enough to be silent (see <see cref="SoundLevel.IsThin"/>): a video with
+        /// real sound is not read through for this, which from a share of a router would take long. Does nothing when another video is opened meanwhile.
+        /// </summary>
+        private async Task CheckSoundAsync(string path)
+        {
+            CancelSoundCheck();
+            var check = _soundCheck = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+            double? level;
+            try
+            {
+                level = await SoundLevel.MeanDbAsync(path, _env.Ffmpeg, check.Token);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or VoiceOverException or IOException or InvalidOperationException)
+            {
+                return; // nothing is known: the video is taken to have sound, as it was before
+            }
+
+            if (IsDisposed || check.IsCancellationRequested || _video != path || level is not { } db || db >= SoundLevel.SilenceDb)
+                return;
+
+            _videoSilent = true;
+            ShowVideoInfo();
+            if (_script is null || _script.Lines.Count == 0)
+                _scriptEmpty.Text = VoiceOverStrings.ScriptEmptyNoSound;
+            UpdateEnabled();
+        }
+
         private async Task ReadVideoAsync(string path)
         {
             KeepAiNotes(); // of the video that is left
@@ -329,19 +399,24 @@ namespace PhotoLikerUI
             _work = null;
             _videoSeconds = 0;
             _videoHasNoSound = false;
+            CancelSoundCheck(); // of the video that is left
+            SoundChecked = Task.CompletedTask;
+            _videoSilent = false;
             _embedded = [];
-            _infoLabel.Text = VoiceOverStrings.InfoUnknown;
+            ShowVideoInfo();
             try
             {
                 var info = await VideoProbe.ReadAsync(path, _lifetime.Token);
                 _videoSeconds = info.DurationSeconds;
                 _videoHasNoSound = string.IsNullOrWhiteSpace(info.Audio);
-                _infoLabel.Text = info.DurationSeconds > 0 ? string.Format(VoiceOverStrings.InfoFormat, Transcript.Format(info.DurationSeconds)) : VoiceOverStrings.InfoUnknown;
+                ShowVideoInfo();
+                if (!_videoHasNoSound && SoundLevel.IsThin(info.AudioBitsPerSecond))
+                    SoundChecked = CheckSoundAsync(path); // goes on while the rest of the video is read
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // A video that can not be probed may still be heard (ffmpeg is more forgiving than the header reader): only the length is not known
-                _infoLabel.Text = VoiceOverStrings.InfoUnknown;
+                ShowVideoInfo();
             }
 
             if (IsDisposed)
@@ -353,7 +428,7 @@ namespace PhotoLikerUI
                 return;
 
             SetLoading(VoiceOverStrings.LoadingScript);
-            _scriptEmpty.Text = _videoHasNoSound ? VoiceOverStrings.ScriptEmptyNoSound : VoiceOverStrings.ScriptEmpty;
+            _scriptEmpty.Text = NothingToHear ? VoiceOverStrings.ScriptEmptyNoSound : VoiceOverStrings.ScriptEmpty;
             LoadWorkOfFolder();
             await ResetPreviewAsync();
 
@@ -425,6 +500,28 @@ namespace PhotoLikerUI
 
             Directory.CreateDirectory(work.PhrasesFolder);
             OpenShell(work.PhrasesFolder);
+        }
+
+        // The folder with the pieces of voice that were recorded (they are named by the time of the video they were said at); made when it is asked for, as the folder of the replicas is
+        private void OpenRecordingsFolder()
+        {
+            if (EnsureWork() is not { } work)
+                return;
+
+            Directory.CreateDirectory(work.RecordingsFolder);
+            OpenShell(work.RecordingsFolder);
+        }
+
+        // The finished video (the file Make the video wrote) is played by the video player of Windows. The small player of this window shows the video that is being worked on, and stays with it
+        private void PlayResultVideo()
+        {
+            if (_work is not { } work || !File.Exists(work.OutputPath))
+            {
+                SetStatus(VoiceOverStrings.StatusNoResultVideo, failure: true);
+                return;
+            }
+
+            OpenShell(work.OutputPath);
         }
 
         private VoiceOverWork? EnsureWork()
@@ -924,12 +1021,25 @@ namespace PhotoLikerUI
                 RecomputeProposals();
         }
 
-        // The button at the end of a row of the names takes the row away (the empty row at the end is where a new name is typed: it has nothing to take away)
+        // The buttons at the end of a row of the names: the first makes the sure corrections of the row, the last takes the row away (the empty row at the end is where a new name is typed: it has nothing to do)
         private void OnNamesClicked(int row, int column)
         {
-            if (_fillingNames || row < 0 || column < 0 || NamesGrid.Columns[column].Name != "Remove" || NamesGrid.Rows[row].IsNewRow || IsRunning)
+            if (_fillingNames || row < 0 || column < 0 || NamesGrid.Rows[row].IsNewRow || IsRunning)
                 return;
 
+            switch (NamesGrid.Columns[column].Name)
+            {
+                case "Apply":
+                    ApplyNameCorrections(row);
+                    break;
+                case "Remove":
+                    RemoveName(row);
+                    break;
+            }
+        }
+
+        private void RemoveName(int row)
+        {
             _fillingNames = true;
             try
             {
@@ -959,7 +1069,41 @@ namespace PhotoLikerUI
 
             CorrectionsNote.Text = VoiceOverStrings.NoCorrections;
             CorrectionsNote.Visible = _script is { Lines.Count: > 0 } && _proposals.Count == 0;
+            ShowSureCorrections();
             UpdateEnabled();
+        }
+
+        // The button of each row of the names shows how many sure corrections the row has (its aliases standing in the script: "✓ 3"); a row with none shows no button
+        private void ShowSureCorrections()
+        {
+            foreach (DataGridViewRow row in NamesGrid.Rows)
+            {
+                if (row.IsNewRow)
+                    continue;
+
+                var entry = Glossary.Entry(row.Cells["Term"].Value as string, row.Cells["Aliases"].Value as string);
+                var count = entry is null ? 0 : CorrectionProposer.ExactFor(_proposals, entry).Count;
+                row.Cells["Apply"].Value = count > 0 ? ApplyGlyph + " " + count : string.Empty;
+                row.Cells["Apply"].ToolTipText = count > 0 ? string.Format(VoiceOverStrings.ApplyNameFormat, count, entry!.Term) : string.Empty;
+            }
+
+            NamesGrid.InvalidateColumn(NamesGrid.Columns["Apply"]!.Index);
+        }
+
+        /// <summary>
+        /// The button of a row of the names: writes the name in place of its aliases wherever they stand in the script (only what the person wrote as an alias of it: the words that merely sound alike, and
+        /// the same name in another case, are left to the list of corrections, which the person looks through). It can be taken back with Undo.
+        /// </summary>
+        internal void ApplyNameCorrections(int row)
+        {
+            if (_script is null || IsRunning || row < 0 || row >= NamesGrid.Rows.Count || NamesGrid.Rows[row].IsNewRow)
+                return;
+
+            var cells = NamesGrid.Rows[row].Cells;
+            if (Glossary.Entry(cells["Term"].Value as string, cells["Aliases"].Value as string) is not { } entry)
+                return;
+
+            MakeCorrections(CorrectionProposer.ExactFor(_proposals, entry));
         }
 
         /// <summary>Writes the ticked corrections into the text of the lines.</summary>
@@ -968,8 +1112,12 @@ namespace PhotoLikerUI
             if (_script is null || IsRunning)
                 return;
 
-            var accepted = _proposals.Where((_, i) => i < CorrectionsList.Items.Count && CorrectionsList.GetItemChecked(i)).ToList();
-            if (accepted.Count == 0)
+            MakeCorrections(_proposals.Where((_, i) => i < CorrectionsList.Items.Count && CorrectionsList.GetItemChecked(i)).ToList());
+        }
+
+        private void MakeCorrections(IReadOnlyList<Correction> accepted)
+        {
+            if (_script is null || accepted.Count == 0)
                 return;
 
             var before = _script.Lines.Select(line => line.Text).ToArray();
@@ -1281,6 +1429,14 @@ namespace PhotoLikerUI
         {
             var work = RequireWork();
             var settings = ReadSettings();
+
+            // A sound track that holds only silence is not given to the models (they write words for silence): it is the same as a video with no sound, and says so before a model is asked for
+            if (_videoSilent && work.AlternativeAudio is null)
+            {
+                if (_script is null)
+                    ShowScript(ScriptEditor.NewByHand(LanguageHint()));
+                throw new StepStop(VoiceOverStrings.StatusNoSoundWrite);
+            }
 
             // Heard by OpenAI or Gemini: the key is needed, and the Whisper model is not (it is not asked for, nor downloaded)
             var cloud = settings.HearWith != HearingService.Local;

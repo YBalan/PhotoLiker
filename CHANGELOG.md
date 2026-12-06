@@ -10,8 +10,15 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 - While you work, add sentences under `## Unreleased`. `installer\publish-release.ps1 -Version 2.1.0` renames that heading to `## 2.1.0 - <today>` for you, commits and pushes it, and then tags the release (by hand: rename it and commit). A release whose version has no section here is refused.
 - One sentence per line, a line that starts with `- `, beginning with a verb (Added, Fixed, Changed), ending with a full stop, at most 160 characters. Plain text only: the About box shows the line as it is, so no `**bold**`, backticks or links.
 - A release that changes nothing you can see (only tests or build scripts) still gets one line saying so.
+- Before a release, compact `## Unreleased`: the lines of one feature are merged so that each feature has at most 2 sentences (2 lines), telling what the user can now do, not the steps of the work.
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
+
+## Unreleased
+
+- Changed Computer voice to say when a video has no sound or only a silent track (a microphone that was off), gray Hear Audio then, and added Play the video.
+- Added Remove all, Open recordings folder and Play the finished video buttons to Computer voice, and a tick button in Names and terms for exact alias fixes.
+- Fixed the Computer voice window jumping when a step shows its progress bar.
 
 ## 4.8.21 - 2026-12-05
 

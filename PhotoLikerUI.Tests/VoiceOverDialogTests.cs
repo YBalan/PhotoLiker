@@ -651,7 +651,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
 
             // There is nothing to hear: the window says what to do instead, and has a script ready to write the lines in
             Assert.Equal(VoiceOverStrings.StatusNoSoundWrite, dialog.StatusText);
-            Assert.True(dialog.ListenButton.Enabled);
+            Assert.False(dialog.ListenButton.Enabled); // and the button that hears is off: there is nothing for it to hear
             Assert.Empty(dialog.Script!.Lines);
         });
     }
@@ -1748,7 +1748,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             var dialog = await HeardDialog((VoiceOverDialog)form);
 
             // The text of the settings is a table: a name, what else it is called, and a button that takes it away; the empty row at the end is where a new name is typed
-            Assert.Equal(["Term", "Aliases", "Remove"], dialog.NamesGrid.Columns.Cast<DataGridViewColumn>().Select(c => c.Name));
+            Assert.Equal(["Term", "Aliases", "Apply", "Remove"], dialog.NamesGrid.Columns.Cast<DataGridViewColumn>().Select(c => c.Name));
             Assert.Equal(3, dialog.NamesGrid.Rows.Count);
             Assert.Equal("Мирон", dialog.NamesGrid.Rows[0].Cells["Term"].Value);
             Assert.Equal("Мирончик, Мірон", dialog.NamesGrid.Rows[0].Cells["Aliases"].Value);
@@ -1766,9 +1766,11 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             Assert.Equal("Мирон = Мирончик, Мірон\nКиїв\nОлена = Лена", dialog.NamesText); // what is kept in the settings
 
             // The button at the end of the row takes the row away, and the correction with it; the empty row has none to take
-            ClickCell(dialog.NamesGrid, 3, 2);
+            var remove = dialog.NamesGrid.Columns["Remove"]!.Index;
+            Assert.Equal(3, remove); // after the button that makes the sure corrections of the row
+            ClickCell(dialog.NamesGrid, 3, remove);
             Assert.Equal(4, dialog.NamesGrid.Rows.Count);
-            ClickCell(dialog.NamesGrid, row, 2);
+            ClickCell(dialog.NamesGrid, row, remove);
             Assert.Equal(["Мирон", "Київ"], dialog.NamesGrid.Rows.Cast<DataGridViewRow>().Where(r => !r.IsNewRow).Select(r => (string)r.Cells["Term"].Value!));
             Assert.Empty(dialog.Proposals);
 
@@ -2355,7 +2357,8 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             await dialog.OpenVideoAsync(second);
 
             Assert.Equal(1, preview.Stops);
-            Assert.Null(preview.CurrentFile);
+            Assert.Equal(second, preview.CurrentFile); // the old one is let go of, and the new one is in the player at once, on its first picture
+            Assert.Equal(0L, preview.Shown[^1]);
             Assert.Equal(second, dialog.VideoPath);
             Assert.Empty(preview.Marks!); // the other video has no script yet
             Assert.Equal(string.Empty, preview.Caption ?? string.Empty);
@@ -5317,7 +5320,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
             var dialog = await HeardDialog((VoiceOverDialog)form);
             var menu = Assert.IsType<ContextMenuStrip>(dialog.ScriptGrid.ContextMenuStrip);
 
-            Assert.Equal([VoiceOverStrings.AddLine, VoiceOverStrings.SplitLine, VoiceOverStrings.MergeLines, VoiceOverStrings.DeleteLine, VoiceOverStrings.MenuSpeaker, VoiceOverStrings.LineTimes, VoiceOverStrings.PasteText, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.FromVideo],
+            Assert.Equal([VoiceOverStrings.AddLine, VoiceOverStrings.SplitLine, VoiceOverStrings.MergeLines, VoiceOverStrings.DeleteLine, VoiceOverStrings.ClearLines, VoiceOverStrings.MenuSpeaker, VoiceOverStrings.LineTimes, VoiceOverStrings.PasteText, VoiceOverStrings.ImportSubtitles, VoiceOverStrings.FromVideo],
                 menu.Items.OfType<ToolStripMenuItem>().Select(i => i.Text));
             Assert.Equal(VoiceOverStrings.AddLine + Environment.NewLine + VoiceOverStrings.HintAddLine, ToolTipOf(dialog, dialog.AddLineButton)); // a button that is only a picture says what it is first
 
