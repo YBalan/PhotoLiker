@@ -367,6 +367,10 @@ namespace PhotoLikerUI
 
         // ── a video ────────────────────────────────────────────────────────
 
+        /// <summary>Where the player's engine comes from. The tests give one that never arrives, so that a video stays on the screen until they end it, whatever engine and sound device the computer has.</summary>
+        [System.ComponentModel.Browsable(false), System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        internal Func<Task<LibVLC>> VideoEngine { get; set; } = VideoPlayerPanel.EngineAsync;
+
         /// <summary>Raised once for each video that was shown, when its last stretch is over, or when it could not be played; not for one that was stopped or replaced.</summary>
         internal event Action<SlideshowScreen>? VideoFinished;
 
@@ -398,7 +402,7 @@ namespace PhotoLikerUI
 
             try
             {
-                var engine = await VideoPlayerPanel.EngineAsync();
+                var engine = await VideoEngine();
                 if (generation != _videoGeneration || IsDisposed)
                     return; // another video, a photo, or the end of the show came while the engine started
 
@@ -716,6 +720,9 @@ namespace PhotoLikerUI
 
             FinishVideo(_videoGeneration);
         }
+
+        /// <summary>The video that is on the screen is over now, as if it had played to its end: for the tests, which have no video engine to wait for.</summary>
+        internal void FinishVideoNow() => FinishVideo(_videoGeneration);
 
         private void FinishVideo(int generation)
         {

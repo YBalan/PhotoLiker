@@ -42,6 +42,15 @@ namespace PhotoLiker.Tests
         [InlineData(177)]                      // previous track
         public void TheBackButtonsArePrevious(int keyData) => Assert.Equal(MediaCommand.Previous, MediaKeys.FromKey(keyData));
 
+        [Fact]
+        public void TheBrowserBackKeyIsBack() => Assert.Equal(MediaCommand.Back, MediaKeys.FromKey(166));
+
+        [Theory]
+        [InlineData(8)]                             // Backspace is an ordinary key of the show
+        [InlineData(166 | 0x20000)]                 // Ctrl+Browser back
+        [InlineData(166 | 0x40000)]                 // Alt+Browser back
+        public void OtherBackKeysAreNotTheBackButton(int keyData) => Assert.Equal(MediaCommand.None, MediaKeys.FromKey(keyData));
+
         [Theory]
         [InlineData(0x46)]                          // F alone is the faces key of the show
         [InlineData(0x46 | 0x10000)]                // Shift+F
@@ -66,6 +75,7 @@ namespace PhotoLiker.Tests
         public void OtherKeysAreNotMediaKeys(int keyData) => Assert.Equal(MediaCommand.None, MediaKeys.FromKey(keyData));
 
         [Theory]
+        [InlineData(1, "Back")]     // APPCOMMAND_BROWSER_BACKWARD: Back
         [InlineData(8, "Mute")]     // APPCOMMAND_VOLUME_MUTE
         [InlineData(9, "Volume")]   // APPCOMMAND_VOLUME_DOWN
         [InlineData(10, "Volume")]  // APPCOMMAND_VOLUME_UP

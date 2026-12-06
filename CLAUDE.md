@@ -2,6 +2,13 @@
 
 These are rules of this repository. They are read at the start of every session. The checklist below is **mandatory**: it is not a suggestion, and nothing in it may be skipped because a change "looks small".
 
+## All tests are ready for GitHub CI/CD, always (MANDATORY)
+
+Every test must be ready to pass in GitHub CI/CD at all times, not only when a release is prepared. A test that passes only on this PC is not finished. Whenever you add or change a test, or code that tests cover:
+
+1. Write it for the CI machine: what that machine has, and what a test must not assume, is listed in step 2 of the release checklist below. Do not rely on a real video engine, a sound device, a wait of a set length or a time window of a few hundred milliseconds: give the code a seam, so that the test holds a fake worker on a gate or sets the window itself.
+2. Before saying the work is done, build the touched test projects in Release with `--no-incremental` (zero warnings) and run them. Show that a new test can fail, and say what was not run and why.
+
 ## Before preparing a release (MANDATORY)
 
 Do all of this, in this order, **before** `installer\publish-release.ps1` is run or a `v*` tag is pushed, and **before** telling the user that a release is ready. A release run on GitHub takes 12 to 25 minutes and is public: a version number is never used twice, so a red release run costs a tag and a version.
@@ -24,7 +31,8 @@ The pictures are in `docs\images` and are used by `README.md` and by both manual
 
 - **A screen of 1024 x 768.** A window never opens bigger than the screen. Layout, splitter and scroll-bar tests must make the window the size they need (`Roomy(...)` in `VoiceOverDialogTests`), not assume this PC's 1920 x 1080. A test that `return`s on a small screen does not run on CI: make the window instead.
 - **UTC time zone** (this PC is UTC+3): derive every date from the same API the code uses, never write a date that is only right in one zone.
-- **No AI models, no VLC engine, no user settings, no files outside the checkout** (no `D:\` drive, no folder of the user, nothing in `%APPDATA%` that a test did not make). Windows tests use the stand-ins (`StandInRecognizer`, `StandInPreview`, ...). ffmpeg is the one in the repo (`PhotoLikerUI\ffmpeg`).
+- **No AI models, no user settings, no files outside the checkout** (no `D:\` drive, no folder of the user, nothing in `%APPDATA%` that a test did not make). Windows tests use the stand-ins (`StandInRecognizer`, `StandInPreview`, ...). ffmpeg is the one in the repo (`PhotoLikerUI\ffmpeg`).
+- **The VLC engine, but no sound device.** Tests of the real player do run there, and the player cannot tell whether it is muted: do not assert on its sound without first checking that it can tell. A test that only needs a video to be on the screen gives the screen an engine that never arrives (`SlideshowScreen.VideoEngine`).
 - **A slow, busy machine.** No assertion on a flag that is true for a few hundred milliseconds: hold a fake worker on a gate (`TaskCompletionSource`) so the state lasts as long as the test needs. A file that exists may still be open: wait for the "saved" signal, not for the file.
 - Real windows flash on its desktop, so a test must answer its own prompts (a modal box would wait for ever) and close what it opens.
 - No real paths in tests, samples or docs: bare file names, never the user's drives or family folders.

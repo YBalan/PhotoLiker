@@ -29,6 +29,9 @@ namespace PhotoLikerUI
 
         /// <summary>Rewind or replay (of a remote), previous track (of a keyboard). It belongs to the player of music or video that runs in another program, not to the slideshow, which takes no notice of it and does not pause.</summary>
         Previous,
+
+        /// <summary>The Back button (of a remote, or the browser back key of a keyboard). The slideshow takes it: like Backspace it shows what was on the screen before, and pauses.</summary>
+        Back,
     }
 
     /// <summary>
@@ -44,6 +47,7 @@ namespace PhotoLikerUI
         private const int Shift = 0x10000;
         private const int Control = 0x20000;
 
+        private const int VkBrowserBack = 0xA6;
         private const int VkVolumeMute = 0xAD;
         private const int VkVolumeDown = 0xAE;
         private const int VkVolumeUp = 0xAF;
@@ -55,6 +59,7 @@ namespace PhotoLikerUI
         private const int VkF = 0x46;
         private const int VkB = 0x42;
 
+        private const int AppCommandBrowserBackward = 1;
         private const int AppCommandVolumeMute = 8;
         private const int AppCommandVolumeDown = 9;
         private const int AppCommandVolumeUp = 10;
@@ -77,6 +82,8 @@ namespace PhotoLikerUI
 
             switch (code)
             {
+                case VkBrowserBack when modifiers == 0:
+                    return MediaCommand.Back;
                 case VkVolumeMute:
                     return MediaCommand.Mute;   // with Shift or Ctrl as well: the sound is the system's whatever is held with it
                 case VkVolumeDown:
@@ -103,6 +110,7 @@ namespace PhotoLikerUI
 
         public static MediaCommand FromAppCommand(int appCommand) => appCommand switch
         {
+            AppCommandBrowserBackward => MediaCommand.Back,
             AppCommandVolumeMute => MediaCommand.Mute,
             AppCommandVolumeDown or AppCommandVolumeUp => MediaCommand.Volume,
             AppCommandMediaPlay => MediaCommand.Play,
