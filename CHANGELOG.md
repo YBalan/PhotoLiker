@@ -14,7 +14,7 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
-## Unreleased
+## 4.8.26 - 2026-12-06
 
 - Changed the Mute button of a remote in a slideshow with videos to mute only the videos, not the computer; without videos it still mutes the computer.
 
