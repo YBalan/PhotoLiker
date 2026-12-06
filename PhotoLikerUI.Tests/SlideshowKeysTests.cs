@@ -82,6 +82,7 @@ public sealed class SlideshowKeysTests : IDisposable
     [InlineData(Keys.M | Keys.Alt, false)]
     [InlineData(Keys.Right, false)]
     [InlineData(Keys.Left, false)]
+    [InlineData(Keys.Back, false)]
     [InlineData(Keys.A, false)]
     [InlineData(Keys.D5, false)]
     [InlineData(Keys.Enter, false)]

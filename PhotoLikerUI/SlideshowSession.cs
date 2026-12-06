@@ -25,6 +25,9 @@ namespace PhotoLikerUI
     /// F turns the boxes with the names on the faces of the people on and off, and N the line of their names in the corner (see <see cref="SlideshowPeopleOptions"/>): each on its own,
     /// on every screen, for the photo that is shown and the ones after it, and what the show ends with is what <see cref="ShowFaces"/> and <see cref="ShowNames"/> say.
     ///
+    /// Backspace (and the Back button of a remote) shows what was on the screens before: the very photos, or the video, in the order they were shown, whatever the mode is (see <see cref="GoBack"/>). The show is
+    /// paused by it, as by Left.
+    ///
     /// Any key but Esc (and Alt+Enter, which go back) pauses the show, and Space, which pauses a running one too, continues it. While it is paused nothing changes by
     /// itself: the timer is off, a video is held, and "Paused" is written in the top right corner of every screen; the keys still work (Right and Left browse, Down and Up choose
     /// the effect), the show stays paused after them, and Space gives the shown photo its full time again. A modifier alone (Shift, Ctrl, Alt) and Alt+F4 are no keys to pause by.
@@ -44,6 +47,8 @@ namespace PhotoLikerUI
         private const int PrefetchBehind = 2;                  // ... and on the other side
         private const int PrefetchRandom = 3;                  // the next sets of photos of the random order
         private const int MaxQueuedSteps = 3;                  // keys kept while their photos are being made
+        private const int MaxHistory = 1000;                   // changes of the screens that Backspace can go back through
+        private const int PrefetchBack = 2;                    // of them, the last ones are kept ready
 
         private PhotoFile[] _photos;                           // what the show goes through, one step each: the photos, or the pages of the collage that are made of them (the videos are played in between, see below)
         private readonly SlideshowScreen[] _screens;           // left to right
@@ -61,6 +66,11 @@ namespace PhotoLikerUI
         private readonly SlideshowMode _mode;
         private SlideshowCollage _collage;                     // how many photos of one event are on a screen at once now: as the show began, or as the keys left it
         private IReadOnlyList<int[]> _pageGroups = [];         // for each of _photos, the photos of _singles it is made of
+        private int[] _pageOf = [];                            // for each of _singles, the photo (page) of _photos it is on
+        private readonly List<Seen> _history = [];             // what was on the screens before what is there now, the latest last: Backspace goes back through it
+        private Seen? _now;                                    // what is on the screens now
+        private int _goingBack;                                // Backspace was pressed and its photos are being made: how far into the history it goes; 0 when it is not
+        private (bool AsCommand, long At) _backButton;         // the last press of the Back button of a remote, which may arrive twice (as a key and as an application command)
         private SlideshowBorder _border;                       // what the photos are put in now: as the show began, or as the B key left it
         private readonly int _styleSeed = Random.Shared.Next(); // what the chance of a random look, card and collage goes by (see RandomStyle): the same all through a show
         private readonly SlideshowGpu _gpu;                    // the graphics chip, for the steps of effects that are heavy for the processor: started when the show is made, let go of when it is over
@@ -115,6 +125,13 @@ namespace PhotoLikerUI
 
         /// <summary>A video, and the place it has among the photos: it follows the photo <paramref name="AfterPhoto"/> of the list of photos (-1: it comes before the first).</summary>
         private readonly record struct VideoSlot(PhotoFile File, int AfterPhoto);
+
+        /// <summary>
+        /// Something the show had on its screens: a set of photos (<paramref name="Video"/> is -1), or a video on the screen of the window, with the photos that were on the screens behind it, the videos that
+        /// were to follow it and the photos that waited for them all (<paramref name="Then"/>, null for none). A photo or a page of a collage is kept as its first photo (a place in <see cref="_singles"/>, -1 for a
+        /// screen that had none), not as a page number, which means something else once the collage is changed.
+        /// </summary>
+        private sealed record Seen(int[] Photos, int Video, int[] Rest, int[]? Then);
 
         /// <param name="items">The photos, and the videos too when <paramref name="video"/> is given (without it they are left out), in the order of the list.</param>
         /// <param name="start">The place in <paramref name="items"/> of the photo (or video) that is shown in the main window.</param>
@@ -172,6 +189,7 @@ namespace PhotoLikerUI
             var (pages, pageOf, groups) = Paginate(_collage);
             _photos = pages;
             _pageGroups = groups;
+            _pageOf = pageOf;
             _videos = [.. videos.Select(slot => slot with { AfterPhoto = slot.AfterPhoto >= 0 ? pageOf[slot.AfterPhoto] : -1 })];
             if (startPhoto >= 0 && startPhoto < photos.Count)
                 startPhoto = pageOf[startPhoto];
@@ -407,6 +425,9 @@ namespace PhotoLikerUI
                 case Keys.Left:
                     Step(-1);
                     return true;
+                case Keys.Back: // what was shown before, not the neighbour in the list
+                    GoBack(repeat);
+                    return true;
                 case Keys.Down: // down the drop-down of the Effect row
                     ChangeEffect(1);
                     return true;
@@ -500,7 +521,7 @@ namespace PhotoLikerUI
         internal bool HandleAppCommand(int appCommand)
         {
             var media = MediaKeys.FromAppCommand(appCommand);
-            return media != MediaCommand.None && HandleMedia(media, repeat: false);
+            return media != MediaCommand.None && HandleMedia(media, repeat: false, asCommand: true);
         }
 
         /// <summary>
@@ -509,12 +530,20 @@ namespace PhotoLikerUI
         /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. Mute is the show's when it has videos: it is taken (true), the videos are
         /// muted, or get their sound back, as by Ctrl+M, and the computer is NOT muted (Windows never gets the button); a show without videos has nothing to mute, so there the button goes on to
         /// Windows (false) and mutes the computer as it does without a show. One press of the Play/Pause or the Mute button can come to the window twice (as a key and as an application command), so a
-        /// second one within a fraction of a second is the same press.
+        /// second one within a fraction of a second is the same press. Back does what Backspace does (see <see cref="GoBack"/>).
         /// </summary>
-        private bool HandleMedia(MediaCommand media, bool repeat)
+        /// <param name="asCommand">The button came as an application command, not as a key.</param>
+        private bool HandleMedia(MediaCommand media, bool repeat, bool asCommand = false)
         {
             switch (media)
             {
+                case MediaCommand.Back:
+                    if (!SamePressTheOtherWay(asCommand))
+                    {
+                        Pause();
+                        GoBack(repeat);
+                    }
+                    return true;
                 case MediaCommand.Volume:
                 case MediaCommand.Next:
                 case MediaCommand.Previous:
@@ -557,6 +586,21 @@ namespace PhotoLikerUI
         }
 
         private static readonly TimeSpan SamePress = TimeSpan.FromMilliseconds(300);
+
+        /// <summary>How close together the two ways of one press of the Back button come (the tests set it, so that how fast the computer is does not matter).</summary>
+        internal TimeSpan BackPressWindow { get; set; } = SamePress;
+
+        /// <summary>
+        /// Whether this press of the Back button is the one that has just come the other way (as a key, now as an application command, or the other way round). Two presses that come the same way are two
+        /// presses, however quick: going back twice in a hurry goes back twice.
+        /// </summary>
+        private bool SamePressTheOtherWay(bool asCommand)
+        {
+            var now = Stopwatch.GetTimestamp();
+            var same = _backButton.At != 0 && _backButton.AsCommand != asCommand && Stopwatch.GetElapsedTime(_backButton.At, now) < BackPressWindow;
+            _backButton = (asCommand, now);
+            return same;
+        }
 
         /// <summary>
         /// F / N: the boxes with the names on the faces, or the line of names in the corner, are turned on if they were off and off if they were on, on every screen, and the person is told
@@ -740,8 +784,9 @@ namespace PhotoLikerUI
 
             _direction = direction;
             _scrolling = true;
-            _jump = null; // the person takes over from the timer
+            _jump = null; // the person takes over from the timer (and from a Backspace whose photos are not there yet)
             _jumpByTimer = false;
+            _goingBack = 0;
             _steps = Math.Clamp(_steps + direction, -MaxQueuedSteps, MaxQueuedSteps);
             _timer.Stop(); // the photos that come start it again
             Prefetch();    // the way may have changed
@@ -750,6 +795,118 @@ namespace PhotoLikerUI
             if (_steps == 0 && _jump is null)
                 RestartTimer(); // Right and Left cancelled each other: nothing new comes to start it
         }
+
+        // ── going back ─────────────────────────────────────────────────────
+
+        /// <summary>Whether a Backspace waits for its photos; for the tests.</summary>
+        internal bool IsGoingBack => _goingBack > 0;
+
+        /// <summary>
+        /// Backspace (and the Back button of a remote): what was on the screens before what is there now, the very photos or the video, also in the random mode (where Left shows the neighbour in the list), and
+        /// further back with each press, up to <see cref="MaxHistory"/> changes. A video that is gone back to is played again and followed by what came after it the first time; after a photo the show goes on,
+        /// once Space continues it, as it does from any photo. When there is nothing further back the person is told so.
+        /// </summary>
+        /// <param name="repeat">The key is held down: it goes back one at a time, as fast as the photos can be made.</param>
+        private void GoBack(bool repeat)
+        {
+            if (_closing || (repeat && _goingBack > 0))
+                return;
+
+            var depth = _goingBack + 1;
+            while (depth <= _history.Count && !CanGoBackTo(_history[^depth]))
+                depth++;
+            if (depth > _history.Count)
+            {
+                foreach (var screen in _screens)
+                    screen.ShowNotice(SlideshowStrings.NothingBefore);
+                if (_jump is null)
+                {
+                    _goingBack = 0;
+                    if (!_interlude)
+                        RestartTimer(); // a show that was continued while the photo was awaited goes on (a paused one has no timer)
+                }
+                return;
+            }
+
+            var target = _history[^depth];
+            _steps = 0;
+            _timer.Stop();
+            if (_interlude)
+                StopInterlude();
+            _jumpByTimer = false;
+            _goingBack = depth;
+
+            // The photos of that moment come first; behind a video only the other screens are seen, so one screen alone does not wait for any
+            _jump = target.Video < 0 || _screens.Length > 1 ? PagesOf(target.Photos) : null;
+            if (_jump is null)
+            {
+                FinishBack(frames: null);
+                return;
+            }
+
+            Prefetch();
+            Advance(); // finishes it, now or when the photos are there
+        }
+
+        /// <summary>
+        /// Whether going back to this moment shows something else: not so for photos that can not be read any more, nor, after the collage was changed, for photos that are now on the page that is on the screen,
+        /// or on one page for two screens.
+        /// </summary>
+        private bool CanGoBackTo(Seen seen)
+        {
+            if (seen.Video >= 0)
+                return true;
+
+            return PagesOf(seen.Photos) is { } pages && !pages.Any(IsUnreadable) && pages.Distinct().Count() == pages.Length
+                && !(_now is { Video: < 0 } && pages.SequenceEqual(_shown));
+        }
+
+        /// <summary>The moment that was gone back to is put on the screens: its photos (<paramref name="frames"/>, null when none were waited for), and its video.</summary>
+        private void FinishBack(SlideshowFrame[]? frames)
+        {
+            var target = _history[^_goingBack];
+            _history.RemoveRange(_history.Count - _goingBack, _goingBack);
+            _goingBack = 0;
+            _now = target;
+
+            if (PagesOf(target.Photos) is { } pages)
+            {
+                if (frames is null)
+                    pages.CopyTo(_shown, 0); // behind the video: not seen, but what Right, Left and the timer go on from
+                else
+                    PutOnScreens(pages, frames, byTimer: false);
+            }
+
+            if (target.Video < 0)
+            {
+                Prefetch();
+                RestartTimer(); // not while the show is paused
+                return;
+            }
+
+            _jump = target.Then is { } then ? PagesOf(then) : null;
+            _jumpByTimer = _jump is not null;
+            Prefetch();
+            PlayVideos([target.Video, .. target.Rest]);
+        }
+
+        /// <summary>Notes that this is on the screens now: what was there before goes into the history, unless it is the same thing.</summary>
+        private void Remember(Seen seen)
+        {
+            if (_now is { } before && (before.Video != seen.Video || (seen.Video < 0 && !before.Photos.SequenceEqual(seen.Photos))))
+            {
+                _history.Add(before);
+                if (_history.Count > MaxHistory)
+                    _history.RemoveAt(0);
+            }
+            _now = seen;
+        }
+
+        /// <summary>The first photo of each of these pages, as <see cref="Seen"/> keeps them.</summary>
+        private int[] SinglesOf(int[] pages) => [.. pages.Select(page => page >= 0 ? _pageGroups[page][0] : -1)];
+
+        /// <summary>The pages that hold these photos now; null if one of them is no photo.</summary>
+        private int[]? PagesOf(int[] singles) => singles.Any(single => single < 0) ? null : [.. singles.Select(single => _pageOf[single])];
 
         /// <summary>Down / Up: the next / previous effect, from now on; the person is told which, on every screen.</summary>
         internal void ChangeEffect(int direction)
@@ -927,6 +1084,8 @@ namespace PhotoLikerUI
             _collage = target;
             _photos = pages;
             _pageGroups = groups;
+            _pageOf = pageOf;
+            _goingBack = 0;
             for (var v = 0; v < _videos.Length; v++)
                 _videos[v] = _videos[v] with { AfterPhoto = _videoAfterSingle[v] >= 0 ? pageOf[_videoAfterSingle[v]] : -1 };
             _videosAfter = VideosAfterEachPhoto();
@@ -971,10 +1130,12 @@ namespace PhotoLikerUI
 
         // ── what comes next ────────────────────────────────────────────────
 
-        private void AdvanceByTimer()
+        /// <summary>What the timer does when the time of the shown photo is up (the tests call it, instead of waiting).</summary>
+        internal void AdvanceByTimer()
         {
             _timer.Stop(); // the photos that come start it again
             _steps = 0;
+            _goingBack = 0;
             _jumpByTimer = true;
 
             if (_shuffle is not null)
@@ -1029,12 +1190,25 @@ namespace PhotoLikerUI
                     var byTimer = _jumpByTimer;
                     _jump = null;
                     _jumpByTimer = false;
-                    ShowFrames(jump, frames, byTimer);
+                    if (_goingBack > 0)
+                        FinishBack(frames);
+                    else
+                        ShowFrames(jump, frames, byTimer);
                     return;
                 }
 
                 if (!jump.Any(IsUnreadable))
                     return; // still being made
+
+                if (_goingBack > 0)
+                {
+                    // A photo of that moment turns out to be unreadable now (moved or deleted since): the moment is forgotten, and the one before it is gone back to
+                    _history.RemoveAt(_history.Count - _goingBack);
+                    _goingBack--;
+                    _jump = null;
+                    GoBack(repeat: false);
+                    return;
+                }
 
                 if (attempts >= _photos.Length)
                 {
@@ -1127,6 +1301,15 @@ namespace PhotoLikerUI
         /// <param name="byTimer">The change is the timer's: the photos take each other's place by the effect. Else (a key, the start) they are just there.</param>
         private void ShowFrames(int[] photos, SlideshowFrame[] frames, bool byTimer = false)
         {
+            PutOnScreens(photos, frames, byTimer);
+            Remember(new Seen(SinglesOf(photos), Video: -1, Rest: [], Then: null));
+
+            Prefetch(); // the photos that were shown before can go now
+            RestartTimer();
+        }
+
+        private void PutOnScreens(int[] photos, SlideshowFrame[] frames, bool byTimer)
+        {
             var plan = PlanEffect(byTimer);
             for (var screen = 0; screen < photos.Length; screen++)
             {
@@ -1134,9 +1317,6 @@ namespace PhotoLikerUI
                 _screens[screen].ShowFrame(frames[screen], plan);
             }
             Interlocked.Increment(ref _changes);
-
-            Prefetch(); // the photos that were shown before can go now
-            RestartTimer();
         }
 
         /// <summary>What the screens do with the photos of this change: one plan for all of them, with one clock, so that they change in step.</summary>
@@ -1184,6 +1364,8 @@ namespace PhotoLikerUI
         {
             var count = _photos.Length;
             var screens = _screens.Length;
+            if (count == 0)
+                return; // a show of videos only
 
             // In the random mode the neighbours are there for the keys only, and every new photo has new neighbours (on every screen): until a key is
             // used there are just the two next to the photo, or the one after it when there are several screens, then they follow the way the person goes
@@ -1238,6 +1420,13 @@ namespace PhotoLikerUI
                         Add(neighbours[i]);
                     if (i < coming.Count)
                         Add(coming[i]);
+                }
+
+                // What Backspace shows next: the last photos that were here, which are not read again for it
+                for (var back = 1; back <= Math.Min(PrefetchBack, _history.Count); back++)
+                {
+                    if (PagesOf(_history[^back].Photos) is { } past)
+                        Add(past[screen]);
                 }
 
                 // The photo that is leaving while an effect lasts is still being painted: it stays as well
@@ -1313,6 +1502,7 @@ namespace PhotoLikerUI
             var options = _videoOptions!;
             var index = _videoQueue.Dequeue();
             _videoNow = _videoCursor = index;
+            Remember(new Seen(SinglesOf(_shown), index, [.. _videoQueue], _jump is { } then ? SinglesOf(then) : null));
 
             var file = _videos[index].File.OriginalFilePath;
             var facts = options.FactsOf(file);
