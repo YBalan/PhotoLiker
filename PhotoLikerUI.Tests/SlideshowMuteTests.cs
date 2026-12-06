@@ -89,32 +89,32 @@ public sealed class SlideshowMuteTests : IDisposable
     }
 
     [Fact]
-    public void TheMuteButtonOfARemote_MutesTheVideosToo_AndStillGoesOnToWindows_WhileTheVolumeButtonsDoNothingToThem()
+    public void TheMuteButtonOfARemote_MutesTheVideosOnly_ItIsTaken_SoWindowsDoesNotMuteTheComputer_WhileTheVolumeButtonsGoOnToWindows()
     {
         using var session = Session([Photo("a.jpg"), _folder.File("clip.mp4")], Options(mute: false));
 
-        // The commands are given to the session, not sent to the window: a real Mute would mute the sound of this computer
+        // The commands are given to the session, not sent to the window: should the show ever let a Mute go on to Windows again, a test that sent it would mute the sound of the computer it runs on
         Show(session, async screen =>
         {
-            Assert.False(session.HandleKey(Keys.VolumeMute), "the show does not take the button: it goes on to Windows, which mutes the computer");
-            Assert.True(session.VideoMuted, "and the videos are muted too");
+            Assert.True(session.HandleKey(Keys.VolumeMute), "the show takes the button: Windows never gets it, so the computer is not muted");
+            Assert.True(session.VideoMuted, "the videos are muted");
             Assert.False(screen.IsPaused, "the show is not paused");
             Assert.Equal(SlideshowStrings.SoundOff, screen.Notice);
 
-            Assert.False(session.HandleAppCommand(8)); // the same press, as the application command it can come as too, is not another press
+            Assert.True(session.HandleAppCommand(8)); // the same press, as the application command it can come as too, is taken and is not another press
             Assert.True(session.VideoMuted);
 
             await Task.Delay(400); // a press that follows that long after is another press
-            Assert.False(session.HandleAppCommand(8), "a remote sends it as an application command");
+            Assert.True(session.HandleAppCommand(8), "a remote sends it as an application command, and it is taken too");
             Assert.False(session.VideoMuted, "the videos have their sound again");
             Assert.Equal(SlideshowStrings.SoundOn, screen.Notice);
 
             await Task.Delay(400);
-            session.HandleKey(Keys.VolumeMute, repeat: true); // a held button counts once
+            Assert.True(session.HandleKey(Keys.VolumeMute, repeat: true), "a held button is taken, and counts once");
             Assert.False(session.VideoMuted);
 
             await Task.Delay(400);
-            Assert.False(session.HandleKey(Keys.VolumeUp));
+            Assert.False(session.HandleKey(Keys.VolumeUp), "the volume buttons are the computer's");
             Assert.False(session.HandleKey(Keys.VolumeDown));
             Assert.False(session.HandleAppCommand(9));
             Assert.False(session.HandleAppCommand(10));
@@ -124,7 +124,7 @@ public sealed class SlideshowMuteTests : IDisposable
     }
 
     [Fact]
-    public void ForAShowWithoutVideos_TheMuteButtonGoesOnToWindows_AndTheShowSaysNothing()
+    public void ForAShowWithoutVideos_TheMuteButtonIsNotTaken_SoItStillMutesTheComputer_AndTheShowSaysNothing()
     {
         using var session = Session([Photo("a.jpg")]);
 
@@ -133,7 +133,7 @@ public sealed class SlideshowMuteTests : IDisposable
             Assert.False(session.HandleKey(Keys.VolumeMute));
             Assert.False(session.HandleAppCommand(8));
             Assert.Null(session.VideoMuted);
-            Assert.Null(screen.Notice); // the computer is muted, and there is nothing in the show to say about it
+            Assert.Null(screen.Notice); // the computer is muted by Windows, and there is nothing in the show to say about it
             Assert.False(screen.IsPaused);
             return Task.CompletedTask;
         });
@@ -268,19 +268,25 @@ public sealed class SlideshowMuteTests : IDisposable
                 Assert.NotNull(MutedMark(screen));
                 Assert.Equal(0, lowered); // the video is muted: the others are left as they are
 
+                // VLC can tell whether it is muted only on a computer that has a sound output: on one that has none (the machine that runs the tests on GitHub) it says "not muted" whatever it was told.
+                // The video was started muted, so a player that does not say so can not be asked, and what it says about its sound is left out below; all the rest is looked at on every machine
+                var playerCanTell = await Ui.Until(() => screen.PlayerMute == true, 5000);
+
                 session.HandleKey(Keys.Control | Keys.M); // sound on
                 Assert.False(session.VideoMuted);
                 Assert.False(screen.IsVideoMuted);
                 Assert.Null(MutedMark(screen));
                 Assert.Equal(1, lowered); // the others make way for a video that is heard, at once
                 Assert.Equal(0, released);
-                Assert.True(await Ui.Until(() => screen.PlayerMute == false, 3000), "the player is not muted");
+                if (playerCanTell)
+                    Assert.True(await Ui.Until(() => screen.PlayerMute == false, 3000), "the player is not muted");
 
                 session.HandleKey(Keys.Control | Keys.M); // sound off
                 Assert.True(session.VideoMuted);
                 Assert.NotNull(MutedMark(screen));
                 Assert.Equal(1, released); // and come back at once
-                Assert.True(await Ui.Until(() => screen.PlayerMute == true, 3000), "the player is muted");
+                if (playerCanTell)
+                    Assert.True(await Ui.Until(() => screen.PlayerMute == true, 3000), "the player is muted");
                 Assert.False(screen.IsPaused, "the show was never paused");
             }
             finally

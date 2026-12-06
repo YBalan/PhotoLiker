@@ -506,9 +506,10 @@ namespace PhotoLikerUI
         /// <summary>
         /// Play goes on with a paused show (and leaves a running one as it is), Pause stops it, and the one button for both does what Space does. The volume, and the track buttons (Next and
         /// Previous: FWD, SKIP, REW, REPLAY of a remote, next and previous track of a keyboard) are the system's: the show neither pauses by them nor takes them (false), so they go on to
-        /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. Mute is the system's too (false: the computer is muted as it is without a
-        /// show), and the show follows it: the videos are muted, or get their sound back, as by Ctrl+M. One press of the Play/Pause or the Mute button can come to the window twice (as a key and as an
-        /// application command), so a second one within a fraction of a second is the same press.
+        /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. Mute is the show's when it has videos: it is taken (true), the videos are
+        /// muted, or get their sound back, as by Ctrl+M, and the computer is NOT muted (Windows never gets the button); a show without videos has nothing to mute, so there the button goes on to
+        /// Windows (false) and mutes the computer as it does without a show. One press of the Play/Pause or the Mute button can come to the window twice (as a key and as an application command), so a
+        /// second one within a fraction of a second is the same press.
         /// </summary>
         private bool HandleMedia(MediaCommand media, bool repeat)
         {
@@ -519,9 +520,12 @@ namespace PhotoLikerUI
                 case MediaCommand.Previous:
                     return false;
                 case MediaCommand.Mute:
-                    if (!SameAsBefore(ref _muteButtonAt) && !repeat && _videoOptions is not null) // a show without videos has nothing to follow it with, and says nothing
+                    if (_videoOptions is null)
+                        return false; // nothing in this show to mute: the button is the computer's, as it is without a show
+                    var again = SameAsBefore(ref _muteButtonAt);
+                    if (!again && !repeat)
                         ToggleMute();
-                    return false;
+                    return true; // taken: only the videos are muted, not the computer (a held button, or the same press come twice, is taken and does nothing more)
                 case MediaCommand.Play:
                     Resume();
                     return true;

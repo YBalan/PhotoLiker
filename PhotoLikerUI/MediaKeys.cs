@@ -10,8 +10,8 @@ namespace PhotoLikerUI
         Volume,
 
         /// <summary>
-        /// Mute (of a keyboard or a remote). The system mutes the computer, as it does without a slideshow, and the show mutes the sound of its videos too, or turns it back on, like Ctrl+M: the show does
-        /// not take the button, it only follows it.
+        /// Mute (of a keyboard or a remote). A show that has videos takes it and mutes the sound of its videos, or turns it back on, like Ctrl+M, and the computer is not muted; a show without videos has
+        /// nothing to mute and leaves the button to the system, which mutes the computer as it does without a slideshow.
         /// </summary>
         Mute,
 

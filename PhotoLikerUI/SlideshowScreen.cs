@@ -777,7 +777,7 @@ namespace PhotoLikerUI
         private const int ScScreenSave = 0xF140;
 
         /// <summary>
-        /// The buttons of a remote control (Play, Pause) mostly come as application commands, not as keys; the volume ones are left to the system on purpose.
+        /// The buttons of a remote control (Play, Pause, Mute) mostly come as application commands, not as keys; the volume, track and (in a show without videos) mute ones are left to the system on purpose.
         /// The screen saver is refused: <see cref="KeepAwake"/> holds the display and the computer, but the screen saver is a request of its own.
         /// </summary>
         protected override void WndProc(ref Message m)

@@ -1289,9 +1289,10 @@ black around it, and the mouse pointer is hidden. <kbd>Esc</kbd> (or <kbd>Alt</k
   (the photo you were looking at stays). A modifier key alone (<kbd>Shift</kbd>, <kbd>Ctrl</kbd>, <kbd>Alt</kbd>, <kbd>Win</kbd>, <kbd>Caps Lock</kbd>) and <kbd>Alt</kbd>+<kbd>F4</kbd> do not
   pause; <kbd>Esc</kbd> and <kbd>Alt</kbd>+<kbd>Enter</kbd> go back, paused or not.
 - **Media keys and remote controls** (a keyboard with media keys, or a remote such as that of Windows Media Center): **Play** continues a paused show (and does nothing
-  to one that runs), **Pause** pauses it, and a single **Play/Pause** button does what <kbd>Space</kbd> does. **Volume up, volume down and mute do not pause**: they are left to
-  Windows, so the sound changes and the show goes on. **Mute also mutes the videos of the show** (and gives them their sound back when you press it again), as <kbd>Ctrl</kbd>+<kbd>M</kbd>
-  does, so the computer and the video go quiet together; the volume buttons leave the videos alone. The buttons are understood both as keys (Play/Pause, Play, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, which is how
+  to one that runs), **Pause** pauses it, and a single **Play/Pause** button does what <kbd>Space</kbd> does. **Volume up and volume down do not pause**: they are left to
+  Windows, so the sound changes and the show goes on. **Mute does not pause either, and in a show that has videos it mutes only the videos** (and gives them their sound back when you press it again), as <kbd>Ctrl</kbd>+<kbd>M</kbd>
+  does: the show takes the button, so Windows never gets it, the computer is not muted and the music of other programs goes on. In a show without videos there is nothing to mute, and Mute goes
+  to Windows and mutes the computer as usual; the volume buttons leave the videos alone. The buttons are understood both as keys (Play/Pause, Play, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, which is how
   Media Center remotes send Play) and as Windows application commands.
   **FWD, SKIP, REW and REPLAY (fast forward, next track, rewind, previous track) do not pause the show and are not taken by it**: like the volume, they are left to Windows, so the music
   or video that plays in another program (a music player, a browser) still skips and rewinds, and the show goes on as it was (running, or paused). They are recognised both as keys
@@ -1314,7 +1315,7 @@ black around it, and the mouse pointer is hidden. <kbd>Esc</kbd> (or <kbd>Alt</k
   the videos after it. It does not pause the show (a paused video shows the words of the place it stands at). Each press writes `Captions: on` /
   `Captions: off` in the top left corner for a moment; a held key counts once. A show without videos has nothing to caption: the corner says `No videos to caption: turn UseVideo on (and SupportVideo)`
   and the setting is left as it is. How the key left the captions when the show ended is the setting from then on.
-- <kbd>Ctrl</kbd>+<kbd>M</kbd>, and the **Mute** button of a keyboard or a remote, turn the **sound of the videos** off and on (the row **MuteVideo**, see [below](#videos-in-the-slideshow)); the Mute button mutes the computer as well, and Ctrl+M only the videos. The video that plays goes quiet (or loud) at once, and so
+- <kbd>Ctrl</kbd>+<kbd>M</kbd>, and the **Mute** button of a keyboard or a remote, turn the **sound of the videos** off and on (the row **MuteVideo**, see [below](#videos-in-the-slideshow)); the Mute button does the same and does not mute the computer (in a show without videos it goes to Windows as usual). The video that plays goes quiet (or loud) at once, and so
   do the videos after it. **A video that plays without its sound says so**: `Muted (Ctrl+M for sound)` is written over its picture in the top right corner (under `Paused` when the show is
   paused too), whether the row or the key muted it; a photo has no sound, so it has no mark. It does not pause the show. Each press writes `Video sound: off` / `Video sound: on` in the top left
   corner for a moment; a held key counts once. The sound of the other programs, which is turned down while a video plays with its sound (see **LowerOtherAudio**), comes back at once when the
