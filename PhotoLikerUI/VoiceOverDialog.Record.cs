@@ -37,6 +37,7 @@ namespace PhotoLikerUI
         internal readonly Button RecordStopButton = new();
         internal readonly Button RecordPlayButton = new();
         internal readonly Button PlayRecordingsButton = new(); // plays the pieces that were recorded, one after the other (in the Record row)
+        internal readonly Button OpenRecordingsButton = new(); // shows the folder of those pieces in Explorer (a picture and no words, right after Play recordings)
         internal readonly Button HearRecordingsButton = new(); // turns the pieces into words (it is in the first step, beside Hear Audio)
         internal readonly Label RecordTimeLabel = new();
         internal readonly LevelMeter RecordLevel = new();
@@ -102,6 +103,10 @@ namespace PhotoLikerUI
             PlayRecordingsButton.ImageAlign = ContentAlignment.MiddleLeft;
             PlayRecordingsButton.TextImageRelation = TextImageRelation.ImageBeforeText;
 
+            // The folder of the pieces, to see them, copy them or take one away: a picture only, so that the row stays as it was
+            MakeIconButton(OpenRecordingsButton, AppIcons.RecordingsFolder, VoiceOverStrings.OpenRecordings, VoiceOverStrings.HintOpenRecordings);
+            OpenRecordingsButton.Name = "openRecordingsButton";
+
             // The same pieces are turned into words by the first step's second button (Hear recordings): they go on the lines in the column Recorded
             MakeButton(HearRecordingsButton, VoiceOverStrings.RecordHear, 120);
             _toolTip.SetToolTip(HearRecordingsButton, VoiceOverStrings.HintRecordHear);
@@ -128,7 +133,7 @@ namespace PhotoLikerUI
                 _toolTip.SetToolTip(control, VoiceOverStrings.HintVideoVolume);
 
             var bar = new FlowLayoutPanel { AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Margin = new Padding(0), Dock = DockStyle.Fill };
-            bar.Controls.AddRange([MicrophoneCombo, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, PlayRecordingsButton, RecordTimeLabel, RecordLevel, volumeCaption, VideoVolumeBar, VideoVolumeLabel]);
+            bar.Controls.AddRange([MicrophoneCombo, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, PlayRecordingsButton, OpenRecordingsButton, RecordTimeLabel, RecordLevel, volumeCaption, VideoVolumeBar, VideoVolumeLabel]);
             return bar;
         }
 
@@ -139,6 +144,7 @@ namespace PhotoLikerUI
             RecordStopButton.Click += async (_, _) => await StopRecordingAsync();
             RecordPlayButton.Click += async (_, _) => await PlayRecordingAsync();
             PlayRecordingsButton.Click += async (_, _) => await PlayRecordingsAsync();
+            OpenRecordingsButton.Click += (_, _) => OpenRecordingsFolder();
             HearRecordingsButton.Click += async (_, _) => await HearRecordingsAsync();
             VideoVolumeBar.Seek += at => SetVideoVolume((int)at);
             MicrophoneCombo.DropDown += (_, _) => FillMicrophones();
@@ -222,6 +228,7 @@ namespace PhotoLikerUI
             var recordings = _work is { } work && work.Recordings().Count > 0;
             PlayRecordingsButton.Enabled = _pieces is not null || (quiet && _playback is null && recordings);
             HearRecordingsButton.Enabled = quiet && _playback is null && _pieces is null && recordings;
+            OpenRecordingsButton.Enabled = _video is not null; // the folder is made when it is asked for (a recording is made into it, so it can be opened while one is made, as it is)
             if (state == RecordState.Idle && _take is null && _playback is null)
             {
                 RecordTimeLabel.Text = "0:00";

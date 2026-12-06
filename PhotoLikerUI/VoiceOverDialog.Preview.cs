@@ -67,6 +67,44 @@ namespace PhotoLikerUI
             }
         }
 
+        /// <summary>
+        /// Shows the video in the preview and plays it from its start. This is how a video is looked at without hearing it first (a video that has no sound has no lines to pick, and so nothing else would start
+        /// the player). The first time it makes the player, which asks for the engine of VLC when it is not there.
+        /// </summary>
+        internal async Task PlayVideoAsync()
+        {
+            if (_video is not { } video || IsDisposed || _recordState != RecordState.Idle)
+                return;
+
+            try
+            {
+                if (!await EnsurePreviewAsync() || IsDisposed || _preview is not { } preview)
+                    return;
+
+                await preview.PlayFromAsync(video, 0);
+            }
+            catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException or DllNotFoundException or BadImageFormatException)
+            {
+                if (!IsDisposed)
+                    SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+            }
+            finally
+            {
+                if (!IsDisposed)
+                    UpdatePreviewStart();
+            }
+        }
+
+        // The button that starts the video stands under the note until there is a player; it stays away when there is no video, and when the person said no to the player that is not installed
+        private void UpdatePreviewStart()
+        {
+            var declined = _previewStart is { IsCompletedSuccessfully: true, Result: false };
+            var show = _video is not null && _preview is null && !declined;
+            if (_previewStartBar.Visible != show)
+                _previewStartBar.Visible = show;
+            PlayVideoButton.Enabled = show && _recordState == RecordState.Idle;
+        }
+
         // The player, made once: the question about the engine is asked once too (a no is a no until the window is opened again)
         private Task<bool> EnsurePreviewAsync() => _previewStart ??= StartPreviewAsync();
 
@@ -102,6 +140,7 @@ namespace PhotoLikerUI
             ApplyTheme(_dark); // the controls of the player are coloured like the rest of the window
             _preview = preview;
             UpdatePreviewMarks();
+            UpdatePreviewStart();
             return true;
         }
 
@@ -126,6 +165,20 @@ namespace PhotoLikerUI
             await preview.StopAsync();
             preview.SetCaption(null);
             UpdatePreviewMarks();
+
+            // The player is there already, so the new video is shown in it at once (paused on its first picture): with no sound there is nothing to hear and no line to pick, and the player has nothing else to start
+            if (_video is { } video && !IsDisposed)
+            {
+                try
+                {
+                    await preview.ShowAtAsync(video, 0);
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or NotSupportedException or DllNotFoundException or BadImageFormatException)
+                {
+                    if (!IsDisposed)
+                        SetStatus(string.Format(VoiceOverStrings.FailOtherFormat, ex.Message), failure: true);
+                }
+            }
         }
     }
 }

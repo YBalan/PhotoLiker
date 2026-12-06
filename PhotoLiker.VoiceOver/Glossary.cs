@@ -230,6 +230,18 @@ namespace PhotoLiker.VoiceOver
             return result;
         }
 
+        /// <summary>
+        /// Of the corrections that are proposed, the ones that are sure for one name of the table: the words are one of the aliases that the person wrote for it, so the person has already said that they are wrong,
+        /// and the name is what is to stand there. What only sounds alike (<see cref="CorrectionReason.Similar"/>), and a name written in another case or letters (<see cref="CorrectionReason.Spelling"/>), are guesses
+        /// and are left for the person to look at one by one. Used by the button of a row of the names, which makes them at once. It goes by the words themselves, not by the reason that was given: an alias that also sounds
+        /// like the name (Miron for Myron) is listed as <see cref="CorrectionReason.Similar"/> because the name is looked at before its aliases, but it is still what the person wrote as an alias.
+        /// </summary>
+        public static IReadOnlyList<Correction> ExactFor(IEnumerable<Correction> proposals, GlossaryEntry entry)
+        {
+            var aliases = entry.Aliases.Select(Normal).Where(alias => alias.Length > 0).ToHashSet(StringComparer.Ordinal);
+            return [.. proposals.Where(c => c.Proposed == entry.Term && aliases.Contains(Normal(c.Original)))];
+        }
+
         private static bool IsVowel(char c) => "aeiou".Contains(c);
 
         // Whether the words of the text from i sound like the words of a term: each pair begins with the same sound (or two vowels: Alena, Olena) and the sounds differ by at most one letter (two for a long word); a short word has to be the same

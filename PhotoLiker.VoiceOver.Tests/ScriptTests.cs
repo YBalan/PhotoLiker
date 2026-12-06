@@ -327,6 +327,48 @@ public class GlossaryTests
         Assert.Equal("Edited by hand", lines[0].Text);
     }
 
+    [Fact]
+    public void The_sure_corrections_of_a_name_are_the_places_where_its_own_aliases_stand_and_nothing_else()
+    {
+        var glossary = Glossary.Parse("Olena = Lena, Olenka\nKyiv\nMyron = Miron");
+        var proposals = Propose("Lena met Olenka in kyiv, and Miron said Olenna came", "Olena = Lena, Olenka\nKyiv\nMyron = Miron");
+        Assert.Contains(proposals, p => p.Reason == CorrectionReason.Spelling && p.Original == "kyiv"); // a guess of another kind is among the proposals ...
+        Assert.Contains(proposals, p => p.Reason == CorrectionReason.Similar && p.Original == "Olenna"); // ... and so is one that only sounds alike
+
+        var olena = CorrectionProposer.ExactFor(proposals, glossary[0]);
+        var kyiv = CorrectionProposer.ExactFor(proposals, glossary[1]);
+        var myron = CorrectionProposer.ExactFor(proposals, glossary[2]);
+
+        Assert.Equal(["Lena", "Olenka"], olena.Select(c => c.Original)); // the aliases of the name: both of them
+        Assert.All(olena, c => Assert.Equal("Olena", c.Proposed));
+        Assert.Empty(kyiv); // written in another case: the person may mean it
+        Assert.Equal(["Miron"], myron.Select(c => c.Original)); // the aliases of another name are not taken with it
+        Assert.Equal(CorrectionReason.Similar, myron[0].Reason); // listed as "sounds alike" (it is the name that is looked at first), but it is the alias the person wrote
+        Assert.DoesNotContain(olena.Concat(myron), c => c.Original == "Olenna"); // what only sounds alike, and is not an alias, is not sure
+    }
+
+    [Fact]
+    public void The_sure_corrections_of_two_rows_with_the_same_name_are_told_apart_by_the_alias()
+    {
+        var lines = new List<ScriptLine> { new() { Text = "Lena and Lenka" } };
+        var glossary = Glossary.Parse("Olena = Lena\nOlena = Lenka");
+        var proposals = CorrectionProposer.Propose(lines, glossary);
+
+        Assert.Equal(["Lena"], CorrectionProposer.ExactFor(proposals, glossary[0]).Select(c => c.Original));
+        Assert.Equal(["Lenka"], CorrectionProposer.ExactFor(proposals, glossary[1]).Select(c => c.Original));
+    }
+
+    [Fact]
+    public void An_alias_that_is_written_with_other_spaces_or_letters_is_still_that_alias()
+    {
+        var lines = new List<ScriptLine> { new() { Text = "We met Olenka  Kovalchuk today" } };
+        var glossary = Glossary.Parse("Olena Kovalchuk = olenka kovalchuk");
+        var proposals = CorrectionProposer.Propose(lines, glossary);
+
+        Assert.Single(CorrectionProposer.ExactFor(proposals, glossary[0]));
+        Assert.Empty(CorrectionProposer.ExactFor([], glossary[0]));
+    }
+
     [Theory]
     [InlineData("kitten", "sitting", 3)]
     [InlineData("abc", "acb", 1)]

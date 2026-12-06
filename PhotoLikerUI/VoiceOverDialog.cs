@@ -35,6 +35,7 @@ namespace PhotoLikerUI
         internal readonly NumericUpDown SpeakersNumeric = new() { Minimum = 0, Maximum = 8, Width = 56, TextAlign = HorizontalAlignment.Right, Margin = new Padding(0, 1, 6, 1) };
         internal readonly CheckBox NormalizeCheck = new();
         internal readonly Button ListenButton = new();
+        internal readonly Button PlayVideoButton = new(); // shows the video in the preview and plays it, without the video being heard first
         internal readonly DataGridView NamesGrid = new();
         internal readonly Button AddPeopleButton = new();
 
@@ -54,6 +55,7 @@ namespace PhotoLikerUI
         private readonly Label _aiNotesLabel = new();
         private readonly Panel _previewHost = new();
         private readonly Label _previewNote = new();
+        private readonly TableLayoutPanel _previewStartBar = new();
 
         // 2. Voice (the AI services and Translate are beside the AI buttons above the script)
         internal readonly ComboBox VoiceLanguageCombo = new();
@@ -85,6 +87,7 @@ namespace PhotoLikerUI
         internal readonly Button SaveProjectButton = new();
         internal readonly Button SaveAudioButton = new();
         internal readonly Button OpenProjectButton = new();
+        internal readonly Button PlayResultButton = new(); // plays the finished video in the video player of Windows (icon only: it sits beside Make the video)
 
         // The work
         internal readonly Button DoAllButton = new();
@@ -606,12 +609,19 @@ namespace PhotoLikerUI
             NamesGrid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
             NamesGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Term", HeaderText = VoiceOverStrings.ColumnNameTerm, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 45, SortMode = DataGridViewColumnSortMode.NotSortable });
             NamesGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Aliases", HeaderText = VoiceOverStrings.ColumnAliases, AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, FillWeight = 55, SortMode = DataGridViewColumnSortMode.NotSortable });
+            // The sure corrections of the row at once: its aliases written as the name, wherever they stand in the script. The button shows how many places that is ("✓ 3") and is not there when there are none
+            NamesGrid.Columns.Add(new DataGridViewButtonColumn { Name = "Apply", HeaderText = string.Empty, Width = 48, FlatStyle = FlatStyle.Flat, Resizable = DataGridViewTriState.False, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintApplyName });
             NamesGrid.Columns.Add(new DataGridViewButtonColumn { Name = "Remove", HeaderText = string.Empty, Width = 28, FlatStyle = FlatStyle.Flat, Resizable = DataGridViewTriState.False, SortMode = DataGridViewColumnSortMode.NotSortable, ToolTipText = VoiceOverStrings.HintRemoveName, Text = RemoveGlyph, UseColumnTextForButtonValue = true });
 
-            // The empty row at the end is where a new name is typed: it has no button (nothing to take away)
+            // The empty row at the end is where a new name is typed: it has no button (nothing to take away); and a row with no sure correction has no button to make them
             NamesGrid.CellPainting += (_, e) =>
             {
-                if (e.RowIndex >= 0 && e.ColumnIndex >= 0 && NamesGrid.Columns[e.ColumnIndex].Name == "Remove" && NamesGrid.Rows[e.RowIndex].IsNewRow)
+                if (e.RowIndex < 0 || e.ColumnIndex < 0)
+                    return;
+
+                var column = NamesGrid.Columns[e.ColumnIndex].Name;
+                var row = NamesGrid.Rows[e.RowIndex];
+                if ((column == "Remove" && row.IsNewRow) || (column == "Apply" && (row.IsNewRow || string.IsNullOrEmpty(e.Value as string))))
                 {
                     e.Paint(e.CellBounds, DataGridViewPaintParts.Background | DataGridViewPaintParts.Border);
                     e.Handled = true;
@@ -751,8 +761,12 @@ namespace PhotoLikerUI
             // The sound of the finished video as a file of its own, for YouTube Studio (it is taken from the video, so it is there once the video is made)
             MakeButton(SaveAudioButton, VoiceOverStrings.SaveAudio, 150);
             _toolTip.SetToolTip(SaveAudioButton, VoiceOverStrings.HintSaveAudio);
+            // The finished video is played right beside the button that makes it (a picture and no words: the row is as wide as it can be)
+            MakeIconButton(PlayResultButton, AppIcons.PlayFinished, VoiceOverStrings.PlayResult, VoiceOverStrings.HintPlayResult, gapAfter: 4);
+            PlayResultButton.Name = "playResultButton";
             var make = Line();
             make.Controls.Add(MakeVideoButton);
+            make.Controls.Add(PlayResultButton);
             make.Controls.Add(SaveAudioButton);
             group.Controls.Add(make, 0, 2);
 
@@ -908,6 +922,21 @@ namespace PhotoLikerUI
             _previewNote.TextAlign = ContentAlignment.MiddleCenter;
             _previewNote.Text = VoiceOverStrings.PreviewHint;
             _previewHost.Controls.Add(_previewNote);
+
+            // Before the player is there (and with no line to pick, a video with no sound has none) the video is started by this button, under the note; the player's own buttons take over
+            MakeButton(PlayVideoButton, PlayGlyph + "  " + VoiceOverStrings.PlayVideo, 150);
+            PlayVideoButton.Margin = new Padding(0, 0, 0, 12);
+            _toolTip.SetToolTip(PlayVideoButton, VoiceOverStrings.HintPlayVideo);
+            _previewStartBar.Dock = DockStyle.Bottom;
+            _previewStartBar.AutoSize = true;
+            _previewStartBar.ColumnCount = 3;
+            _previewStartBar.RowCount = 1;
+            _previewStartBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            _previewStartBar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            _previewStartBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            _previewStartBar.Controls.Add(PlayVideoButton, 1, 0);
+            _previewStartBar.Visible = false;
+            _previewHost.Controls.Add(_previewStartBar);
             top.Controls.Add(_previewHost, 0, 1);
 
             PreviewSplit.Panel1.Controls.Add(top);
@@ -977,16 +1006,11 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildStatus()
         {
-            var status = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+            var status = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
             _statusLabel.AutoSize = true;
-            _progress.Dock = DockStyle.Top;
-            _progress.Height = 8;
+            _statusLabel.Text = EmptyStatus;
             _progress.Minimum = 0;
-            _progress.Maximum = 1000;
-            _progress.Visible = false;
-            _progress.Margin = new Padding(0, 4, 0, 0);
             status.Controls.Add(_statusLabel, 0, 0);
-            status.Controls.Add(_progress, 0, 1);
             return status;
         }
 
@@ -1006,7 +1030,14 @@ namespace PhotoLikerUI
             }
 
             _toolTip.SetToolTip(DoAllButton, VoiceOverStrings.HintDoAll);
-            bottom.Controls.Add(new Label { AutoSize = true }, 0, 0);
+
+            // The progress bar stands in the cell that was empty, at the left of the buttons: it takes no room of its own, so a step that begins (an example of a voice is one, and over in a moment) does not make
+            // the window higher or lower under it, which is what made everything jump
+            _progress.Height = 8;
+            _progress.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            _progress.Margin = new Padding(0, 0, 12, 0);
+            _progress.Visible = false;
+            bottom.Controls.Add(_progress, 0, 0);
             bottom.Controls.Add(DoAllButton, 1, 0);
             bottom.Controls.Add(StopButton, 2, 0);
             bottom.Controls.Add(CloseButton, 3, 0);
@@ -1155,6 +1186,9 @@ namespace PhotoLikerUI
         // What takes a row of the table away (its picture on the button)
         private const string RemoveGlyph = "×";
 
+        // What is before the number of sure corrections of a row on its button
+        private const string ApplyGlyph = "✓";
+
         private IReadOnlyList<GlossaryEntry> NameEntries()
         {
             var entries = new List<GlossaryEntry>();
@@ -1217,15 +1251,15 @@ namespace PhotoLikerUI
                     control.BackColor = inputBack;
             }
 
-            _infoLabel.ForeColor = SystemColors.GrayText;
+            _infoLabel.ForeColor = InfoColour;
             CorrectionsNote.ForeColor = SystemColors.GrayText;
             _scriptEmpty.ForeColor = SystemColors.GrayText;
             _scriptEmpty.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
             _previewNote.ForeColor = SystemColors.GrayText;
             foreach (var split in new[] { StepsSplit, ScriptSplit, PreviewSplit, SpeakersSplit })
                 split.BackColor = dark ? ThemeManager.DarkBorder : SystemColors.ControlDark; // the bar of a splitter is the colour of the container: it is seen against the panels
-            _previewHost.BackColor = _previewNote.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
-            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, PlayRecordingsButton, HearRecordingsButton, OpenProjectButton, SaveAudioButton, ListenButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
+            _previewHost.BackColor = _previewNote.BackColor = _previewStartBar.BackColor = dark ? ThemeManager.DarkBackAlt : ThemeManager.LightBackAlt;
+            foreach (var button in new[] { BrowseButton, FolderButton, OpenFolderButton, AudioBrowseButton, AudioClearButton, RecordButton, RecordPauseButton, RecordStopButton, RecordPlayButton, PlayRecordingsButton, HearRecordingsButton, OpenProjectButton, SaveAudioButton, ListenButton, PlayVideoButton, AddPeopleButton, ApplyCorrectionsButton, AiServicesButton, AiLineButton, AiAllButton, TranslateLineButton, TranslateAllButton, VoiceButton, OpenReplicasButton, OpenRecordingsButton, PlayResultButton, FilmCraftFindButton, ExportSubtitlesButton, MakeVideoButton, SaveProjectButton, DoAllButton, StopButton, CloseButton, AddLineButton, SplitLineButton, MergeLinesButton, DeleteLineButton, ClearLinesButton, ImportSubtitlesButton, UndoLinesButton, AddSpeakerButton, PasteTextButton, LineTimesButton, FitToVoiceButton, AddHereButton, StartHereButton, EndHereButton, FromVideoButton })
             {
                 button.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
                 if (dark)
@@ -1277,7 +1311,7 @@ namespace PhotoLikerUI
             grid.RowHeadersVisible = false;
             foreach (DataGridViewColumn column in grid.Columns)
             {
-                if (column.Name is "Play" or "Remove")
+                if (column.Name is "Play" or "Remove" or "Apply")
                 {
                     // The button of a line: the colours of the text, in the middle of its cell
                     column.DefaultCellStyle.ForeColor = fore;

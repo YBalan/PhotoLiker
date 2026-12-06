@@ -120,6 +120,59 @@ public sealed class SlideshowKeysTests : IDisposable
         });
     }
 
+    // ── the track buttons of a remote ────────────────────────────────────────
+
+    [Fact]
+    public void TheTrackButtonsOfARemote_DoNotPauseTheShow_DoNotMoveIt_AndAreLeftToWindows()
+    {
+        var photos = MakePhotos(4);
+        using var session = Session(photos);
+
+        Show(session, async screen =>
+        {
+            // FWD, SKIP, REW, REPLAY as keys (the combinations of a Media Center remote) and the next and previous track keys of a keyboard
+            Keys[] keys =
+            [
+                Keys.Control | Keys.Shift | Keys.F, Keys.Control | Keys.F, Keys.Control | Keys.Shift | Keys.B, Keys.Control | Keys.B, Keys.MediaNextTrack, Keys.MediaPreviousTrack,
+            ];
+            // and as the application commands of Windows: next track, previous track, fast forward, rewind
+            int[] commands = [11, 12, 49, 50];
+
+            // `paused`: whether the show is paused while they are pressed, and so must be after each of them
+            void PressAll(bool paused)
+            {
+                foreach (var key in keys)
+                {
+                    Assert.False(session.HandleKey(key), $"{key} is not taken: it goes on to Windows, to the player of music that is open in another program");
+                    Assert.False(session.HandleKey(key, repeat: true), $"{key} held is not taken either");
+                    Assert.Equal(paused, screen.IsPaused);
+                }
+
+                foreach (var command in commands)
+                {
+                    Assert.False(session.HandleAppCommand(command), $"application command {command} is not taken: it goes on to Windows");
+                    Assert.Equal(paused, screen.IsPaused);
+                }
+            }
+
+            PressAll(paused: false);
+            Assert.False(await Ui.Until(() => session.ShownPaths[0] != photos[0].OriginalFilePath, 1500), "the show did not move on by them");
+
+            // A show that is paused stays paused, and stays where it is
+            session.HandleKey(Keys.MediaPlayPause);
+            Assert.True(screen.IsPaused, "Play/Pause is the show's: it pauses a show that runs");
+            PressAll(paused: true);
+            Assert.True(screen.IsPaused, "a paused show stays paused");
+            Assert.False(await Ui.Until(() => session.ShownPaths[0] != photos[0].OriginalFilePath, 1500), "and does not move");
+
+            // Play and Pause are still the show's
+            Assert.True(session.HandleAppCommand(46), "Play is taken");
+            Assert.False(screen.IsPaused, "and goes on with the show");
+            Assert.True(session.HandleAppCommand(47), "Pause is taken");
+            Assert.True(screen.IsPaused, "and pauses it");
+        });
+    }
+
     // ── the collage keys ────────────────────────────────────────────────────
 
     [Fact]

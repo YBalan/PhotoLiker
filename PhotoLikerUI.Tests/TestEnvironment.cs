@@ -66,7 +66,20 @@ internal static class TestFfmpeg
     }
 
     /// <summary>A one second MP4 (or one of <paramref name="seconds"/>) that says it was recorded at this time (UTC text, "2003-01-31T15:06:00Z"), made by ffmpeg; its file dates are as they come.</summary>
-    internal static string MakeMp4(string folder, string name, string recordedUtc, int seconds = 1, bool sound = false)
+    internal static string MakeMp4(string folder, string name, string recordedUtc, int seconds = 1, bool sound = false) =>
+        MakeMp4(folder, name, recordedUtc, seconds, sound ? ["-f", "lavfi", "-i", "sine=frequency=440:duration=" + seconds, "-c:a", "aac"] : null); // a sound track: the video can be heard
+
+    /// <summary>
+    /// A video whose sound track holds nothing but silence (what a screen recording made with the microphone off has): the track is there and ffmpeg says it is about 1 kb/s, but there is nothing to hear in it.
+    /// </summary>
+    internal static string MakeMp4WithSilentTrack(string folder, string name, int seconds = 2) =>
+        MakeMp4(folder, name, "2020-01-01T00:00:00Z", seconds, ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", seconds.ToString(System.Globalization.CultureInfo.InvariantCulture), "-c:a", "aac"]);
+
+    /// <summary>A video with a sound track that is thin (about 14 kb/s: as thin as the tracks that are looked at) but loud: something is said in it, so it is not silence.</summary>
+    internal static string MakeMp4WithThinLoudTrack(string folder, string name, int seconds = 2) =>
+        MakeMp4(folder, name, "2020-01-01T00:00:00Z", seconds, ["-f", "lavfi", "-i", "sine=frequency=440:duration=" + seconds, "-c:a", "aac", "-b:a", "8k"]);
+
+    private static string MakeMp4(string folder, string name, string recordedUtc, int seconds, string[]? audio)
     {
         var file = System.IO.Path.Combine(folder, name);
         var start = new ProcessStartInfo(Path!)
@@ -80,8 +93,8 @@ internal static class TestFfmpeg
         {
             "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=" + seconds,
         };
-        if (sound)
-            arguments.AddRange(["-f", "lavfi", "-i", "sine=frequency=440:duration=" + seconds, "-c:a", "aac"]); // a sound track: the video can be heard
+        if (audio is not null)
+            arguments.AddRange(audio);
         arguments.AddRange(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-metadata", "creation_time=" + recordedUtc, file]);
         foreach (var argument in arguments)
             start.ArgumentList.Add(argument);

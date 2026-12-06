@@ -493,15 +493,18 @@ namespace PhotoLikerUI
         }
 
         /// <summary>
-        /// Play goes on with a paused show (and leaves a running one as it is), Pause stops it, and the one button for both does what Space does. The volume is the system's: the show does
-        /// not pause by it and does not take it, so the sound still changes. One press of the one button can come to the window twice (as a key and as an application command), so a second
-        /// one within a fraction of a second is the same press.
+        /// Play goes on with a paused show (and leaves a running one as it is), Pause stops it, and the one button for both does what Space does. The volume, and the track buttons (Next and
+        /// Previous: FWD, SKIP, REW, REPLAY of a remote, next and previous track of a keyboard) are the system's: the show neither pauses by them nor takes them (false), so they go on to
+        /// Windows and reach the player of music or video that runs in another program, as they do when no slideshow is on. One press of the one Play/Pause button can come to the window twice (as a
+        /// key and as an application command), so a second one within a fraction of a second is the same press.
         /// </summary>
         private bool HandleMedia(MediaCommand media, bool repeat)
         {
             switch (media)
             {
                 case MediaCommand.Volume:
+                case MediaCommand.Next:
+                case MediaCommand.Previous:
                     return false;
                 case MediaCommand.Play:
                     Resume();
