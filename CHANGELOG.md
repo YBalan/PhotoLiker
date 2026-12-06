@@ -14,7 +14,7 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
-## Unreleased
+## 4.8.22 - 2026-12-06
 
 - Changed Computer voice to say when a video has no sound or only a silent track (a microphone that was off), gray Hear Audio then, and added Play the video.
 - Added Remove all, Open recordings folder and Play the finished video buttons to Computer voice, and a tick button in Names and terms for exact alias fixes.
