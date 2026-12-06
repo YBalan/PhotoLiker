@@ -14,7 +14,7 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
-## Unreleased
+## 4.8.23 - 2026-12-06
 
 - Changed the slideshow so the FWD, SKIP, REW and REPLAY buttons of a remote show the next or previous photo instead of pausing the show.
 
