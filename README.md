@@ -1292,6 +1292,10 @@ black around it, and the mouse pointer is hidden. <kbd>Esc</kbd> (or <kbd>Alt</k
   to one that runs), **Pause** pauses it, and a single **Play/Pause** button does what <kbd>Space</kbd> does. **Volume up, volume down and mute do not pause**: they are left to
   Windows, so the sound changes and the show goes on. The buttons are understood both as keys (Play/Pause, Play, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, which is how
   Media Center remotes send Play) and as Windows application commands.
+  **FWD, SKIP, REW and REPLAY do not pause the show either**: FWD and SKIP (fast forward, next track) show the next photo and REW and REPLAY (rewind, previous track) the previous one,
+  like <kbd>Right</kbd> and <kbd>Left</kbd>, but a show that runs goes on from that photo and one that was paused stays paused. They are understood as keys (next and previous track,
+  and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>, <kbd>Ctrl</kbd>+<kbd>B</kbd>, which is how Media Center
+  remotes send them) and as Windows application commands; a button that is held steps on while it is held.
 - **The computer stays awake while the show runs** (paused or not): the screen saver does not start, the display does not go off and the computer does not go to sleep because of
   idleness, even if nobody touches the keyboard for hours. Windows gets all of this back as soon as the show ends (or the program does).
 - **An indexing that runs behind the show is shown**: a small bar at the top, in the middle of every monitor, says `Indexing: 1,234 / 16,000 (7%), 5 min left`, with a green line that

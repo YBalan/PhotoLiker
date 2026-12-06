@@ -120,6 +120,83 @@ public sealed class SlideshowKeysTests : IDisposable
         });
     }
 
+    // ── the skip buttons of a remote ─────────────────────────────────────────
+
+    private static Task<bool> Shows(SlideshowSession session, PhotoFile photo) => Ui.Until(() => session.ShownPaths[0] == photo.OriginalFilePath, 15000);
+
+    [Fact]
+    public void TheSkipButtonsOfARemote_ShowTheNextOrThePreviousPhoto_AndDoNotPauseTheShow()
+    {
+        var photos = MakePhotos(4);
+        using var session = Session(photos);
+
+        Show(session, async screen =>
+        {
+            Assert.False(screen.IsPaused);
+
+            // As keys: FWD and SKIP go on, REW and REPLAY go back (different buttons, so none is taken for the same press twice)
+            session.HandleKey(Keys.Control | Keys.Shift | Keys.F);
+            Assert.True(await Shows(session, photos[1]), "FWD shows the next photo");
+            Assert.False(screen.IsPaused, "FWD does not pause the show");
+
+            session.HandleKey(Keys.Control | Keys.B);
+            Assert.True(await Shows(session, photos[0]), "REPLAY shows the previous photo");
+            Assert.False(screen.IsPaused, "REPLAY does not pause the show");
+
+            await Task.Delay(400); // a press of the same button that follows too soon is the same press: let that time pass
+            session.HandleKey(Keys.Control | Keys.F);
+            Assert.True(await Shows(session, photos[1]), "SKIP shows the next photo");
+
+            session.HandleKey(Keys.Control | Keys.Shift | Keys.B);
+            Assert.True(await Shows(session, photos[0]), "REW shows the previous photo");
+            Assert.False(screen.IsPaused, "none of them pauses the show");
+
+            // As the application commands of Windows: fast forward, next track, rewind, previous track
+            await Task.Delay(400);
+            Assert.True(session.HandleAppCommand(49), "the show takes fast forward");
+            Assert.True(await Shows(session, photos[1]));
+            Assert.True(session.HandleAppCommand(50), "the show takes rewind");
+            Assert.True(await Shows(session, photos[0]));
+            await Task.Delay(400);
+            Assert.True(session.HandleAppCommand(12), "the show takes previous track");
+            Assert.True(await Shows(session, photos[3]), "and goes round the end of the list");
+            await Task.Delay(400);
+            Assert.True(session.HandleAppCommand(11), "the show takes next track");
+            Assert.True(await Shows(session, photos[0]));
+            Assert.False(screen.IsPaused, "no application command pauses the show");
+
+            // A show that is paused stays paused, and moves
+            session.HandleKey(Keys.MediaPlayPause);
+            Assert.True(screen.IsPaused, "Play/Pause pauses a show that runs");
+            await Task.Delay(400);
+            session.HandleKey(Keys.MediaNextTrack);
+            Assert.True(await Shows(session, photos[1]), "next track moves a paused show");
+            Assert.True(screen.IsPaused, "and leaves it paused");
+        });
+    }
+
+    [Fact]
+    public void OnePressOfASkipButton_ThatComesAsAKeyAndAsAnApplicationCommand_MovesOnePhoto_AndAHeldButtonMovesOnPerRepeat()
+    {
+        var photos = MakePhotos(6);
+        using var session = Session(photos);
+
+        Show(session, async screen =>
+        {
+            session.HandleKey(Keys.Control | Keys.Shift | Keys.F);
+            session.HandleAppCommand(49); // the same press, once more
+            Assert.True(await Shows(session, photos[1]));
+            Assert.False(await Ui.Until(() => session.ShownPaths[0] == photos[2].OriginalFilePath, 1500), "one press is one photo");
+
+            await Task.Delay(400);
+            session.HandleKey(Keys.MediaNextTrack);
+            session.HandleKey(Keys.MediaNextTrack, repeat: true); // a held button: every repeat is a step
+            session.HandleKey(Keys.MediaNextTrack, repeat: true);
+            Assert.True(await Shows(session, photos[4]), "a held button goes on");
+            Assert.False(screen.IsPaused);
+        });
+    }
+
     // ── the collage keys ────────────────────────────────────────────────────
 
     [Fact]

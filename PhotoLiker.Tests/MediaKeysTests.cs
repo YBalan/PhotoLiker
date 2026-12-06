@@ -4,7 +4,7 @@ namespace PhotoLiker.Tests
 {
     public class MediaKeysTests
     {
-        // Numbers as System.Windows.Forms.Keys has them: VolumeMute 173, VolumeDown 174, VolumeUp 175, MediaPlayPause 179, Play 250, P 80; Shift 0x10000, Control 0x20000, Alt 0x40000.
+        // Numbers as System.Windows.Forms.Keys has them: VolumeMute 173, VolumeDown 174, VolumeUp 175, MediaNextTrack 176, MediaPreviousTrack 177, MediaPlayPause 179, Play 250, P 80, F 70, B 66; Shift 0x10000, Control 0x20000, Alt 0x40000.
 
         [Theory]
         [InlineData(173)]
@@ -22,6 +22,31 @@ namespace PhotoLiker.Tests
 
         [Fact]
         public void WindowsMediaCenterPlayIsCtrlShiftP() => Assert.Equal(MediaCommand.Play, MediaKeys.FromKey(0x50 | 0x20000 | 0x10000));
+
+        // The skip buttons of a Windows Media Center remote reach a program as these key combinations: FWD Ctrl+Shift+F, SKIP Ctrl+F, REW Ctrl+Shift+B, REPLAY Ctrl+B; a keyboard with media keys has next and previous track (176, 177)
+
+        [Theory]
+        [InlineData(0x46 | 0x20000 | 0x10000)] // FWD
+        [InlineData(0x46 | 0x20000)]           // SKIP
+        [InlineData(176)]                      // next track
+        public void TheForwardButtonsAreNext(int keyData) => Assert.Equal(MediaCommand.Next, MediaKeys.FromKey(keyData));
+
+        [Theory]
+        [InlineData(0x42 | 0x20000 | 0x10000)] // REW
+        [InlineData(0x42 | 0x20000)]           // REPLAY
+        [InlineData(177)]                      // previous track
+        public void TheBackButtonsArePrevious(int keyData) => Assert.Equal(MediaCommand.Previous, MediaKeys.FromKey(keyData));
+
+        [Theory]
+        [InlineData(0x46)]                          // F alone is the faces key of the show
+        [InlineData(0x46 | 0x10000)]                // Shift+F
+        [InlineData(0x42)]                          // B alone is the border key of the show
+        [InlineData(0x42 | 0x10000)]                // Shift+B
+        [InlineData(0x46 | 0x20000 | 0x40000)]      // Ctrl+Alt+F
+        [InlineData(0x42 | 0x20000 | 0x40000)]      // Ctrl+Alt+B
+        [InlineData(176 | 0x20000)]                 // Ctrl+Next track
+        [InlineData(177 | 0x10000)]                 // Shift+Previous track
+        public void TheLetterKeysAloneAreNotSkipButtons(int keyData) => Assert.Equal(MediaCommand.None, MediaKeys.FromKey(keyData));
 
         [Theory]
         [InlineData(0x50)]                  // P
@@ -42,7 +67,10 @@ namespace PhotoLiker.Tests
         [InlineData(14, "PlayPause")]
         [InlineData(46, "Play")]
         [InlineData(47, "Pause")]
-        [InlineData(11, "None")]    // next track: not the show's
+        [InlineData(11, "Next")]    // APPCOMMAND_MEDIA_NEXTTRACK: SKIP
+        [InlineData(12, "Previous")] // APPCOMMAND_MEDIA_PREVIOUSTRACK: REPLAY
+        [InlineData(49, "Next")]    // APPCOMMAND_MEDIA_FAST_FORWARD: FWD
+        [InlineData(50, "Previous")] // APPCOMMAND_MEDIA_REWIND: REW
         [InlineData(13, "None")]    // stop
         [InlineData(0, "None")]
         public void AppCommands(int appCommand, string expected) => Assert.Equal(Enum.Parse<MediaCommand>(expected), MediaKeys.FromAppCommand(appCommand));
