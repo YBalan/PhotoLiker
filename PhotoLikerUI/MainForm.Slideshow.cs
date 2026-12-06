@@ -130,6 +130,7 @@ namespace PhotoLikerUI
                 KeepTheLookThatWasChosen(slideshow.Look, slideshow.Border, slideshow.Collage);
                 KeepThePeopleThatWereChosen(slideshow.ShowFaces, slideshow.ShowNames);
                 KeepTheCaptionsThatWereChosen(slideshow.ShowCaptions);
+                KeepTheSoundThatWasChosen(slideshow.VideoMuted);
                 ShowWhereSlideshowEnded(slideshow.LastShownPath);
             }
         }
@@ -241,6 +242,16 @@ namespace PhotoLikerUI
                 return;
 
             _currentConfig.SlideshowShowCaptions = shown;
+            settingsPropertyGrid.Refresh();
+        }
+
+        /// <summary>Ctrl+M turns the sound of the videos off and on while the slideshow runs; how it was left when it ended is the setting MuteVideo from then on. Null: the show had no videos, and the setting stays.</summary>
+        private void KeepTheSoundThatWasChosen(bool? muted)
+        {
+            if (muted is not { } off || _currentConfig.SlideshowMuteVideo == off)
+                return;
+
+            _currentConfig.SlideshowMuteVideo = off;
             settingsPropertyGrid.Refresh();
         }
 

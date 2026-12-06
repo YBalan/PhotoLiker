@@ -18,6 +18,10 @@ namespace PhotoLikerUI
         public static string CaptionsOn => T();
         public static string CaptionsOff => T();
         public static string NoCaptionsToShow => T();
+        public static string Muted => T();
+        public static string SoundOn => T();
+        public static string SoundOff => T();
+        public static string NoVideosToMute => T();
         public static string LookFormat => T();
         public static string BorderFormat => T();
         public static string CollageFormat => T();

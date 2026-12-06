@@ -42,6 +42,7 @@ namespace PhotoLikerUI
         private const float MinCaptionFontPixels = 16f;
         private const int CaptionMaxLines = 4;            // a longer caption is cut with "…"
         internal const string CaptionName = "SlideshowCaption"; // the name of the label that writes it (the tests look for it)
+        internal const string MutedName = "SlideshowMuted";     // the name of the label that says that the video is muted (the tests look for it)
 
         private readonly SlideshowSession _session;
         private readonly SlideshowWatermark _watermark;
@@ -76,6 +77,7 @@ namespace PhotoLikerUI
         private Label? _captionMark;                       // what is said in the video just now, at the bottom (see ShowVideo); hidden when nothing is said or captions are off
         private Font? _captionFont;
         private Label? _pausedMark;                        // "Paused" over the video (the window can not draw over a player, which is a window of its own)
+        private Label? _mutedMark;                         // "Muted" over the video while it plays without its sound, under "Paused" if that is there too
         private bool _paused;                              // the show is paused: this screen says so, and holds its video
         private IndexingMark? _indexingMark;               // what the indexing that runs behind the show says, at the top, over a photo and over a video alike; null until there is something to say
         private Font? _indexingFont;
@@ -255,6 +257,7 @@ namespace PhotoLikerUI
             }
 
             UpdatePausedMark();
+            UpdateMutedMark(); // it sits under "Paused" while that is there
             Invalidate();
         }
 
@@ -390,6 +393,7 @@ namespace PhotoLikerUI
             ShowVideoMark(taken);
             ShowCaption(null);
             UpdatePausedMark();
+            UpdateMutedMark();
             Invalidate();
 
             try
@@ -422,6 +426,7 @@ namespace PhotoLikerUI
                 mark.Visible = false;
             ShowCaption(null);
             UpdatePausedMark();
+            UpdateMutedMark();
         }
 
         private void EnsureVideoView()
@@ -445,13 +450,19 @@ namespace PhotoLikerUI
             {
                 AutoSize = true, BackColor = Color.Black, ForeColor = Color.White, Font = _watermarkFont, Visible = false, UseMnemonic = false,
             };
+            _mutedMark = new Label
+            {
+                Name = MutedName, AutoSize = true, BackColor = Color.Black, ForeColor = Color.White, Font = _watermarkFont, Visible = false, UseMnemonic = false,
+            };
             _videoView = new VideoView { Dock = DockStyle.Fill, BackColor = Color.Black, TabStop = false, Visible = false };
             Controls.Add(_videoMark);
             Controls.Add(_pausedMark);
+            Controls.Add(_mutedMark);
             Controls.Add(_videoView);
             Controls.SetChildIndex(_videoMark, 0); // over the video, which is a window of its own
             Controls.SetChildIndex(_captionMark, 0);
             Controls.SetChildIndex(_pausedMark, 0);
+            Controls.SetChildIndex(_mutedMark, 0);
             _indexingMark?.BringToFront();
         }
 
@@ -474,6 +485,62 @@ namespace PhotoLikerUI
             mark.Visible = true;
             mark.BringToFront();
         }
+
+        /// <summary>
+        /// "Muted" over a video, in the top right corner (under "Paused" when the show is paused too), for as long as the video that is on the screen plays without its sound, whether
+        /// the row MuteVideo says so or Ctrl+M did. A photo has no sound to be without, so it has no mark. Call it after <see cref="UpdatePausedMark"/>, which it goes by.
+        /// </summary>
+        private void UpdateMutedMark()
+        {
+            if (_mutedMark is not { } mark)
+                return;
+
+            if (_video is not { Mute: true } || _videoView is not { Visible: true })
+            {
+                mark.Visible = false;
+                return;
+            }
+
+            mark.Text = SlideshowStrings.Muted;
+            var size = mark.PreferredSize;
+            var margin = ClientSize.Height / 40;
+            var top = _pausedMark is { Visible: true } paused ? paused.Top + paused.PreferredSize.Height + margin / 2 : margin;
+            mark.Location = new Point(ClientSize.Width - margin - size.Width, top);
+            mark.Visible = true;
+            mark.BringToFront();
+            _indexingMark?.BringToFront();
+        }
+
+        /// <summary>
+        /// The video that is playing goes quiet, or loud, at once (and so do the stretches of it that follow), and says so in the corner; the next video is made with <see cref="ShowVideo"/>'s own
+        /// <c>mute</c>. Nothing plays: nothing to do.
+        /// </summary>
+        internal void SetMuted(bool muted)
+        {
+            if (_video is not { } run)
+                return;
+
+            run.Mute = muted;
+            if (_videoPlayer is { } player)
+            {
+                try
+                {
+                    player.Mute = muted;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    // the player is going away
+                }
+            }
+
+            UpdateMutedMark();
+        }
+
+        /// <summary>Whether the video that is on the screen plays without its sound; for the tests.</summary>
+        internal bool IsVideoMuted => _video is { Mute: true };
+
+        /// <summary>What the player says about its sound (null: there is no player yet); for the tests.</summary>
+        internal bool? PlayerMute => _videoPlayer?.Mute;
 
         private void ShowVideoMark(DateTime? taken)
         {
@@ -669,7 +736,7 @@ namespace PhotoLikerUI
         {
             public string Path { get; } = path;
             public IReadOnlyList<VideoSegment> Segments { get; } = segments;
-            public bool Mute { get; } = mute;
+            public bool Mute { get; set; } = mute; // Ctrl+M changes it while the video plays
             /// <summary>What is said in the video, for the captions; null when there are none to write (they are off, or the speech was not read).</summary>
             public IReadOnlyList<PhotoLiker.Video.SpeechSegment>? Speech { get; } = speech;
             public int Index { get; set; }
@@ -710,7 +777,7 @@ namespace PhotoLikerUI
         private const int ScScreenSave = 0xF140;
 
         /// <summary>
-        /// The buttons of a remote control (Play, Pause) mostly come as application commands, not as keys; the volume ones are left to the system on purpose.
+        /// The buttons of a remote control (Play, Pause, Mute) mostly come as application commands, not as keys; the volume, track and (in a show without videos) mute ones are left to the system on purpose.
         /// The screen saver is refused: <see cref="KeepAwake"/> holds the display and the computer, but the screen saver is a request of its own.
         /// </summary>
         protected override void WndProc(ref Message m)
