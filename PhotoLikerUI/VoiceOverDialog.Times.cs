@@ -274,12 +274,12 @@ namespace PhotoLikerUI
 
             var settings = ReadSettings();
             var engine = GetEngine(settings.Engine);
-            var engineId = engine?.Id ?? settings.Engine;
+            var engineKey = engine?.CacheKey ?? settings.Engine;
             var chosen = VoiceOverWork.ChooseVoices(script, _voices);
             var join = VoiceOverWork.JoinCharactersOf(engine, settings.JoinLines);
             var files = new List<string?>();
             for (var i = 0; i < script.Lines.Count; i++)
-                files.Add(chosen.TryGetValue(script.Lines[i].Speaker, out var voice) ? work.PhraseOf(script, i, engineId, voice, settings.Speed, join) : null);
+                files.Add(chosen.TryGetValue(script.Lines[i].Speaker, out var voice) ? work.PhraseOf(script, i, engineKey, voice, settings.Speed, join) : null);
 
             if (files.All(f => f is null) || IsDisposed)
             {

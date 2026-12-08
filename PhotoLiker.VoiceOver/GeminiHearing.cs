@@ -7,16 +7,16 @@ using System.Text.Json.Nodes;
 namespace PhotoLiker.VoiceOver
 {
     /// <summary>
-    /// Step 2 heard by Gemini's transcription model (<c>gemini-3.5-transcribe</c>, which can give a time for every word), with the Gemini key of the person. The MP3 of a piece goes inside the request (a piece of ten minutes
+    /// Step 2 heard by a transcription model of Gemini (<c>gemini-3.5-transcribe</c>, which can give a time for every word, unless another is picked), with the Gemini key of the person. The MP3 of a piece goes inside the request (a piece of ten minutes
     /// is a few MB; the service takes 100 MB, but only 30 minutes of sound when it is asked for the time of every word). Three things are different from OpenAI: the words are asked with the verbatim mode, in which the service takes
     /// no list of names and terms (the names the person gave are used by the AI correction later, not here); the request asks the service not to keep it (<c>store</c> is true unless it is said, and the service
     /// keeps the sound for weeks); and the service does not always say which language it heard, so a language it did not name is told from the words (see <see cref="GuessLanguage"/>).
     /// </summary>
     /// <param name="languageCodeOf">The code of a language by the name the service gives it ("russian" is "ru"), null when this program does not know it; null for no way to tell (the name is kept as it is).</param>
-    public sealed class GeminiWordRecognizer(string apiKey, HttpClient http, string? ffmpeg, Func<string, string?>? languageCodeOf = null) : CloudWordRecognizer(apiKey, http, ffmpeg, languageCodeOf)
+    public sealed class GeminiWordRecognizer(string apiKey, HttpClient http, string? ffmpeg, Func<string, string?>? languageCodeOf = null, string? model = null) : CloudWordRecognizer(apiKey, http, ffmpeg, languageCodeOf)
     {
-        /// <summary>The model of the service that hears speech and gives the time of every word.</summary>
-        public const string Model = "gemini-3.5-transcribe";
+        /// <summary>The model that is asked: the one that was picked, else the program's own.</summary>
+        public string Model { get; } = CloudModels.ToAsk(SpeechService.Gemini, CloudUse.Hearing, model);
 
         internal const string Address = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
@@ -91,7 +91,13 @@ namespace PhotoLiker.VoiceOver
 
                 var all = text.ToString().Trim();
                 // What is only music or noise in brackets, or the credits the model writes for silence, is no speech
-                return (language, WhisperWordRecognizer.Clean(all).Length == 0 ? [] : Punctuated(timed, all), all);
+                if (WhisperWordRecognizer.Clean(all).Length == 0)
+                    return (language, [], all);
+
+                // Words in the text and none with a time: the model does not tell their times, and "nothing was said" would be wrong
+                return timed.Count > 0
+                    ? (language, Punctuated(timed, all), all)
+                    : throw new VoiceOverException("The model does not say when each word is said, which the lines need. Choose gemini-3.5-transcribe as the model, or hear with another choice.", VoiceOverFailure.AnalysisFailed);
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
             {

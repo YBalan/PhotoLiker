@@ -92,7 +92,7 @@ public class VoiceOverSettingsTests
     {
         var settings = new VoiceOverSettings
         {
-            SourceLanguage = "  UK ", TargetLanguage = " EN ", Speakers = 99, Engine = "nonsense", Speed = 9, OpenAiModel = "  ", OriginalDb = 5, LoudnessLufs = -100, Glossary = null!, FilmCraftPath = null!,
+            SourceLanguage = "  UK ", TargetLanguage = " EN ", Speakers = 99, Engine = "nonsense", Speed = 9, OpenAiVoiceModel = "  ", OriginalDb = 5, LoudnessLufs = -100, Glossary = null!, FilmCraftPath = null!,
         }.Normalized();
 
         Assert.Equal("uk", settings.SourceLanguage);
@@ -103,7 +103,7 @@ public class VoiceOverSettingsTests
         Assert.Equal(35, new VoiceOverSettings { VideoCrf = 99 }.Normalized().VideoCrf);
         Assert.Equal(10, new VoiceOverSettings { VideoCrf = -5 }.Normalized().VideoCrf);
         Assert.Equal(20, new VoiceOverSettings().VideoCrf);
-        Assert.Equal(CloudSpeechEngine.DefaultModel(SpeechService.OpenAi), settings.OpenAiModel);
+        Assert.Equal("", settings.OpenAiVoiceModel); // the program's own model
         Assert.Equal(0, settings.OriginalDb);
         Assert.Equal(-40, settings.LoudnessLufs);
         Assert.Equal("", settings.Glossary);

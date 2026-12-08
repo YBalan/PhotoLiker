@@ -162,7 +162,17 @@ namespace PhotoLikerUI
             FilmCraftFindButton.Click += (_, _) => FindFilmCraft();
             ExportSubtitlesButton.Click += (_, _) => ExportSubtitles();
             FilmCraftLink.LinkClicked += (_, _) => OpenShell(FilmCraftLocator.RepositoryPage);
-            EngineCombo.SelectedIndexChanged += async (_, _) => await OnVoiceSourceChangedAsync();
+            EngineCombo.SelectedIndexChanged += async (_, _) =>
+            {
+                if (!_loading)
+                    ShowModelBoxes();
+                await OnVoiceSourceChangedAsync();
+            };
+            HearWithCombo.SelectedIndexChanged += (_, _) =>
+            {
+                if (!_loading)
+                    ShowModelBoxes();
+            };
             VoiceLanguageCombo.SelectedIndexChanged += async (_, _) => await OnVoiceLanguageChangedAsync();
             SpeedNumeric.ValueChanged += (_, _) => ScheduleVoiceFit(); // a faster or slower voice is a shorter or longer one
             JoinLinesCheck.CheckedChanged += (_, _) => ScheduleVoiceFit(); // lines said together are other files
@@ -222,7 +232,7 @@ namespace PhotoLikerUI
             var hearable = !NothingToHear || _work?.AlternativeAudio is not null;
             ListenButton.Enabled = idle && haveVideo && hearable;
             SpeakersNumeric.Enabled = NormalizeCheck.Enabled = idle && hearable;
-            LanguageCombo.Enabled = HearWithCombo.Enabled = idle;
+            LanguageCombo.Enabled = HearWithCombo.Enabled = HearModelCombo.Enabled = idle;
             var listenTip = hearable ? VoiceOverStrings.HintListen : _videoHasNoSound ? VoiceOverStrings.HintListenNoSound : VoiceOverStrings.HintListenSilent;
             if (_toolTip.GetToolTip(ListenButton) != listenTip)
                 _toolTip.SetToolTip(ListenButton, listenTip);
@@ -236,7 +246,7 @@ namespace PhotoLikerUI
             AiLineButton.Enabled = idle && haveScript && PickedLine >= 0;
             AiCombo.Enabled = idle;
             AiNotesBox.Enabled = idle && haveVideo; // the notes are of a video: there is none to keep them with before one is opened
-            VoiceLanguageCombo.Enabled = EngineCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
+            VoiceLanguageCombo.Enabled = EngineCombo.Enabled = VoiceModelCombo.Enabled = SpeedNumeric.Enabled = AiServicesButton.Enabled = idle;
             JoinLinesCheck.Enabled = idle && GetEngine(Pick(EngineCombo, PiperEngine.EngineId)) is { JoinCharacters: > 0 }; // only a voice that reads a text as a whole gains from it
             OriginalCombo.Enabled = LoudnessNumeric.Enabled = BurnCheck.Enabled = OriginalTrackCheck.Enabled = RecordingsCheck.Enabled = FilmCraftFindButton.Enabled = VideoCodecCombo.Enabled = AudioFormatCombo.Enabled = idle;
             OriginalDbNumeric.Enabled = idle && Pick(OriginalCombo, OriginalSound.Mute) == OriginalSound.Lower;
@@ -866,10 +876,18 @@ namespace PhotoLikerUI
                 PiperEngine.EngineId => new PiperEngine(_env.ModelsFolder),
                 KokoroEngine.EngineId => new KokoroEngine(_env.ModelsFolder),
                 WindowsVoiceEngine.EngineId => new WindowsVoiceEngine(),
-                "openai" => _env.Ai.Get(AiVendor.OpenAI) is { } account ? new CloudSpeechEngine(SpeechService.OpenAi, account.ApiKey, _openAiModel, CloudClient) : null,
-                "gemini" => _env.Ai.Get(AiVendor.Gemini) is { } account ? new CloudSpeechEngine(SpeechService.Gemini, account.ApiKey, _geminiModel, CloudClient) : null,
+                "openai" => _env.Ai.Get(AiVendor.OpenAI) is { } account ? ServiceEngine(SpeechService.OpenAi, account.ApiKey) : null,
+                "gemini" => _env.Ai.Get(AiVendor.Gemini) is { } account ? ServiceEngine(SpeechService.Gemini, account.ApiKey) : null,
                 _ => null,
             };
+        }
+
+        private CloudSpeechEngine ServiceEngine(SpeechService service, string apiKey)
+        {
+            var engine = new CloudSpeechEngine(service, apiKey, ModelFor(service, CloudUse.Voice), CloudClient);
+            if (_env.OpenLive is { } open)
+                engine.Connect = open;
+            return engine;
         }
 
         /// <summary>Another language for the voice: the translation into it that was made before is shown in To say (the ones into the other languages are kept aside), then what the voice and the files are for it.</summary>
@@ -1484,8 +1502,8 @@ namespace PhotoLikerUI
         {
             string? CodeOf(string name) => SpeechLanguages.All.FirstOrDefault(l => l.Name.Equals(name, StringComparison.OrdinalIgnoreCase))?.Code;
             CloudWordRecognizer recognizer = vendor == AiVendor.Gemini
-                ? new GeminiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf)
-                : new OpenAiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf);
+                ? new GeminiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf, ModelFor(SpeechService.Gemini, CloudUse.Hearing))
+                : new OpenAiWordRecognizer(apiKey, CloudClient, _env.Ffmpeg, CodeOf, ModelFor(SpeechService.OpenAi, CloudUse.Hearing));
             recognizer.Waiting = busy; // a service that says "too many requests" is waited for, and the window says so
             return recognizer;
         }

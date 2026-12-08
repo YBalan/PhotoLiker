@@ -52,7 +52,7 @@ namespace PhotoLikerUI
 
                 title = voice.Title;
                 var text = VoiceSamples.TextFor(script, speaker, code);
-                var key = string.Join('|', engine.Id, voice.Key, settings.Speed.ToString(System.Globalization.CultureInfo.InvariantCulture), text);
+                var key = string.Join('|', engine.CacheKey, voice.Key, settings.Speed.ToString(System.Globalization.CultureInfo.InvariantCulture), text);
                 if (_samples.TryGetValue(key, out var kept))
                 {
                     sound = kept;

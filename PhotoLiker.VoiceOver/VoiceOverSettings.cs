@@ -78,9 +78,19 @@ namespace PhotoLiker.VoiceOver
         /// </summary>
         public bool JoinLines { get; set; } = true;
 
-        public string OpenAiModel { get; set; } = CloudSpeechEngine.DefaultModel(SpeechService.OpenAi);
+        /// <summary>
+        /// The model of OpenAI that says the lines, when the person picked one: empty is the program's own choice (see <see cref="CloudModels"/>), which a later version may change. The same for the three below.
+        /// </summary>
+        public string OpenAiVoiceModel { get; set; } = "";
 
-        public string GeminiModel { get; set; } = CloudSpeechEngine.DefaultModel(SpeechService.Gemini);
+        /// <summary>The model of Gemini that says the lines; empty for the program's own.</summary>
+        public string GeminiVoiceModel { get; set; } = "";
+
+        /// <summary>The model of OpenAI that hears the words; empty for the program's own.</summary>
+        public string OpenAiHearingModel { get; set; } = "";
+
+        /// <summary>The model of Gemini that hears the words; empty for the program's own.</summary>
+        public string GeminiHearingModel { get; set; } = "";
 
         /// <summary>What happens to the sound of the video: it is taken away by default (the new voice is all there is), so that the old voice is not heard under the new one.</summary>
         public OriginalSound Original { get; set; } = OriginalSound.Mute;
@@ -151,8 +161,10 @@ namespace PhotoLiker.VoiceOver
             Glossary ??= "";
             Engine = new[] { PiperEngine.EngineId, KokoroEngine.EngineId, WindowsVoiceEngine.EngineId, "openai", "gemini" }.Contains(Engine) ? Engine : PiperEngine.EngineId;
             Speed = double.IsFinite(Speed) ? Math.Clamp(Speed, MinSpeed, MaxSpeed) : 1.0;
-            OpenAiModel = string.IsNullOrWhiteSpace(OpenAiModel) ? CloudSpeechEngine.DefaultModel(SpeechService.OpenAi) : OpenAiModel.Trim();
-            GeminiModel = string.IsNullOrWhiteSpace(GeminiModel) ? CloudSpeechEngine.DefaultModel(SpeechService.Gemini) : GeminiModel.Trim();
+            OpenAiVoiceModel = CloudModels.Chosen(SpeechService.OpenAi, CloudUse.Voice, OpenAiVoiceModel);
+            GeminiVoiceModel = CloudModels.Chosen(SpeechService.Gemini, CloudUse.Voice, GeminiVoiceModel);
+            OpenAiHearingModel = CloudModels.Chosen(SpeechService.OpenAi, CloudUse.Hearing, OpenAiHearingModel);
+            GeminiHearingModel = CloudModels.Chosen(SpeechService.Gemini, CloudUse.Hearing, GeminiHearingModel);
             OriginalDb = double.IsFinite(OriginalDb) ? Math.Clamp(OriginalDb, -60, 0) : -18;
             LoudnessLufs = double.IsFinite(LoudnessLufs) ? Math.Clamp(LoudnessLufs, -40, 0) : -14;
             VideoCodec = Enum.IsDefined(VideoCodec) ? VideoCodec : FinalVideoCodec.H265;

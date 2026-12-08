@@ -398,7 +398,8 @@ public sealed partial class VoiceOverDialogTests : IDisposable
     }
 
     private (VoiceOverEnvironment Environment, Doubles Doubles) Env(Func<string, string, CancellationToken, Task<string>>? chat = null, IReadOnlyList<string>? people = null, bool declineModels = false, StandInVoices? voices = null, Func<IReadOnlyList<VoiceInfo>, Task<bool>>? piper = null,
-        Func<Task<bool>>? fixModel = null, Func<Task<bool>>? videoEngine = null, HttpMessageHandler? cloud = null, Func<Task<string?>>? speechModel = null)
+        Func<Task<bool>>? fixModel = null, Func<Task<bool>>? videoEngine = null, HttpMessageHandler? cloud = null, Func<Task<string?>>? speechModel = null,
+        Func<Uri, string, CancellationToken, Task<ILiveConnection>>? live = null)
     {
         var doubles = new Doubles(new StandInRecognizer(), new StandInDiarizer(), voices ?? new StandInVoices(), new StandInFilmCraft());
         var environment = new VoiceOverEnvironment
@@ -427,6 +428,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
                 return playback;
             },
             CloudHandler = cloud,
+            OpenLive = live ?? ((_, _, _) => throw new InvalidOperationException("no test reaches the real Internet")),
             ModelsFolder = _folder.File("models"),
             Ai = AiServiceSettings.Load(_folder.File("ai.json"), new MaskingProtector()),
             Ffmpeg = TestFfmpeg.Path,
@@ -2010,8 +2012,10 @@ public sealed partial class VoiceOverDialogTests : IDisposable
                 Assert.True(control.Right <= row.Parent!.ClientSize.Width, $"'{control.Text}' ends at {control.Right}, the column is {row.Parent.ClientSize.Width} wide");
             }
 
-            // And the two boxes of what the results are made as (each is in a field of its own, in a row of the group)
-            foreach (var box in new[] { dialog.VideoCodecCombo, dialog.AudioFormatCombo, dialog.HearWithCombo })
+            // And the two boxes of what the results are made as (each is in a field of its own, in a row of the group), with the boxes of the models that a service of the Internet brings
+            dialog.EngineCombo.SelectedIndex = OpenAiChoice;
+            dialog.HearWithCombo.SelectedIndex = 1;
+            foreach (var box in new[] { dialog.VideoCodecCombo, dialog.AudioFormatCombo, dialog.HearWithCombo, dialog.VoiceModelCombo, dialog.HearModelCombo })
             {
                 var field = box.Parent!;
                 Assert.True(field.Right <= field.Parent!.Parent!.ClientSize.Width, $"the field of '{box.SelectedItem}' ends at {field.Right}, the column is {field.Parent.Parent.ClientSize.Width} wide");
@@ -4340,7 +4344,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
 
             var (address, body) = Assert.Single(internet.Requests);
             Assert.Equal(GeminiWordRecognizer.Address, address.ToString());
-            Assert.Contains(GeminiWordRecognizer.Model, body);
+            Assert.Contains("gemini-3.5-transcribe", body);
             Assert.DoesNotContain("AIza-test-gemini", body); // the key is in the header
             Assert.DoesNotContain("sk-test-openai", body);
             Assert.Equal(0, doubles.Recognizer.Calls); // the model on this computer was not used
@@ -4539,7 +4543,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
         var (environment, _) = Env(cloud: internet);
         environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", FilmCraftPath = FakeProgram() }), async form =>
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", OpenAiVoiceModel = "gpt-4o-mini-tts", FilmCraftPath = FakeProgram() }), async form =>
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
 
@@ -4569,7 +4573,7 @@ public sealed partial class VoiceOverDialogTests : IDisposable
         var (environment, _) = Env(cloud: internet);
         environment.Ai.Set(AiVendor.OpenAI, "sk-test-openai", "gpt-test");
         using var _ = TestFfmpeg.Use();
-        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", FilmCraftPath = FakeProgram() }), async form =>
+        Ui.Run(() => window = Create(video, environment, settings: new VoiceOverSettings { Engine = "openai", OpenAiVoiceModel = "gpt-4o-mini-tts", FilmCraftPath = FakeProgram() }), async form =>
         {
             var dialog = await HeardDialog((VoiceOverDialog)form);
             dialog.PlayOverride = _ => { };

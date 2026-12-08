@@ -247,14 +247,14 @@ namespace PhotoLiker.VoiceOver
     }
 
     /// <summary>
-    /// OpenAI's transcription (<c>whisper-1</c>, the only model of theirs that gives a time for every word). The service takes 25 MB a file, which a piece of ten minutes is far from; it remembers the last words of a prompt,
-    /// so the names and terms that are likely are sent as one.
+    /// OpenAI's transcription, by a model that gives a time for every word (<c>whisper-1</c> is the only one of theirs that does; another can be picked when there is one). The service takes 25 MB a file, which a piece
+    /// of ten minutes is far from; it remembers the last words of a prompt, so the names and terms that are likely are sent as one.
     /// </summary>
     /// <param name="languageCodeOf">The code of a language by the name the service gives it ("russian" is "ru"), null when this program does not know it; null for no way to tell (the name is kept as it is).</param>
-    public sealed class OpenAiWordRecognizer(string apiKey, HttpClient http, string? ffmpeg, Func<string, string?>? languageCodeOf = null) : CloudWordRecognizer(apiKey, http, ffmpeg, languageCodeOf)
+    public sealed class OpenAiWordRecognizer(string apiKey, HttpClient http, string? ffmpeg, Func<string, string?>? languageCodeOf = null, string? model = null) : CloudWordRecognizer(apiKey, http, ffmpeg, languageCodeOf)
     {
-        /// <summary>The model: the service gives the time of every word with it, and with no other.</summary>
-        public const string Model = "whisper-1";
+        /// <summary>The model that is asked: the one that was picked, else the program's own.</summary>
+        public string Model { get; } = CloudModels.ToAsk(SpeechService.OpenAi, CloudUse.Hearing, model);
 
         internal const string Address = "https://api.openai.com/v1/audio/transcriptions";
 
@@ -288,8 +288,15 @@ namespace PhotoLiker.VoiceOver
         protected override async Task<(string? Language, List<Word> Words)> AskAsync(string mp3, string? language, string? prompt, CancellationToken cancellationToken)
         {
             var answer = await PostAsync(() => Request(mp3, language, prompt), cancellationToken).ConfigureAwait(false);
-            return answer.Status is >= HttpStatusCode.OK and < HttpStatusCode.MultipleChoices ? Read(answer.Body) : throw Refused(answer);
+            if (answer.Status is >= HttpStatusCode.OK and < HttpStatusCode.MultipleChoices)
+                return Read(answer.Body);
+
+            // A model that writes the words but not when each is said refuses the form of answer that has the times
+            throw answer.Status == HttpStatusCode.BadRequest && answer.Body.Contains("verbose_json", StringComparison.Ordinal) ? NoTimes() : Refused(answer);
         }
+
+        private VoiceOverException NoTimes() =>
+            new($"The model {Model} of OpenAI does not say when each word is said, which the lines need. Choose whisper-1 as the model, or hear with another choice.", VoiceOverFailure.AnalysisFailed);
 
         /// <summary>The words of an answer (<c>verbose_json</c>) and the language the service says it heard (its name, "russian"); an answer that is not one is a failure.</summary>
         internal static (string? Language, List<Word> Words) Read(string json)
@@ -312,7 +319,13 @@ namespace PhotoLiker.VoiceOver
                 }
 
                 // What is only music or noise in brackets, or the credits the model writes for silence, is no speech
-                return (language, WhisperWordRecognizer.Clean(text).Length == 0 ? [] : Punctuated(timed, text));
+                if (WhisperWordRecognizer.Clean(text).Length == 0)
+                    return (language, []);
+
+                // Words in the text and no list of words at all: the model does not tell their times, and "nothing was said" would be wrong
+                return root.TryGetProperty("words", out _)
+                    ? (language, Punctuated(timed, text))
+                    : throw new VoiceOverException("The model does not say when each word is said, which the lines need. Choose whisper-1 as the model, or hear with another choice.", VoiceOverFailure.AnalysisFailed);
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
             {

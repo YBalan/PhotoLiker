@@ -105,6 +105,8 @@ namespace PhotoLikerUI
         public static string HearOpenAi => T();
         public static string HearGemini => T();
         public static string HintHearWith => T();
+        public static string LabelModel => T();
+        public static string HintHearModel => T();
         public static string CheckNormalize => T();
         public static string HintNormalize => T();
         public static string Listen => T();
@@ -209,6 +211,7 @@ namespace PhotoLikerUI
         public static string EngineOpenAi => T();
         public static string EngineGemini => T();
         public static string HintEngine => T();
+        public static string HintVoiceModel => T();
         public static string AiServices => T();
         public static string HintAiServices => T();
         public static string LabelSpeed => T();

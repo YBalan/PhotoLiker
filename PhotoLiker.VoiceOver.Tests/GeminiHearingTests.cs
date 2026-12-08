@@ -146,7 +146,7 @@ public class GeminiHearingTests
         Assert.DoesNotContain("Злата", text); // the service takes no list of names with the times of words
 
         var body = JsonNode.Parse(text)!;
-        Assert.Equal(GeminiWordRecognizer.Model, (string?)body["model"]);
+        Assert.Equal("gemini-3.5-transcribe", (string?)body["model"]);
         Assert.False((bool)body["store"]!); // the service does not keep the sound
         var audio = body["input"]![0]!;
         Assert.Equal("audio", (string?)audio["type"]);

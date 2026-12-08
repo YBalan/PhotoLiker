@@ -70,4 +70,21 @@ public class FfmpegProcessTests
         await process.WaitForExitAsync(limit.Token);
         Assert.True(process.HasExited);
     }
+
+    [Fact]
+    public void WhenStoppingReturns_TheProcessIsGone_SoTheFilesItHeldCanBeDeleted()
+    {
+        // Windows only begins to end a process when it is told to, and what is deleted straight after a stop may still be held (the release of 4.8.28 failed on it). A process with a lot of memory takes
+        // long enough to end for that to be seen every time
+        const string holding = "$held = [byte[]]::new(128MB); for ($i = 0; $i -lt $held.Length; $i += 4096) { $held[$i] = 1 }; 'ready'; Start-Sleep -Seconds 60";
+        for (var n = 0; n < 3; n++)
+        {
+            using var process = FfmpegProcess.Start("powershell", ["-NoProfile", "-Command", holding]);
+            Assert.Equal("ready", process.StandardOutput.ReadLine());
+
+            FfmpegProcess.Kill(process);
+
+            Assert.True(process.WaitForExit(0), $"still ending after the stop (try {n + 1})"); // not HasExited: that is true before the process is gone
+        }
+    }
 }
