@@ -47,7 +47,13 @@ namespace PhotoLiker.Shared
             return process;
         }
 
-        /// <summary>Stops the process and everything it started; one that has ended by itself in the meantime is not an error.</summary>
+        // A stopped process is gone in milliseconds; one that is not is not waited for longer than this, so that a stop never hangs the program
+        private const int StopMilliseconds = 10_000;
+
+        /// <summary>
+        /// Stops the process and everything it started, and returns when it is gone: Windows only begins to end a process when it is told to, and for a moment its files are still held, so that the half made ones
+        /// could not be deleted. One that has ended by itself in the meantime is not an error.
+        /// </summary>
         public static void Kill(Process process)
         {
             try
@@ -58,6 +64,15 @@ namespace PhotoLiker.Shared
             catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
             {
                 // it ended by itself in the meantime
+            }
+
+            try
+            {
+                process.WaitForExit(StopMilliseconds); // for one that "has exited" too: it says so as soon as it has its exit code, before its files are let go
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
+            {
+                // there is no process to wait for
             }
         }
 

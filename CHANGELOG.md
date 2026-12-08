@@ -14,10 +14,11 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
-## 4.8.28 - 2026-12-08
+## Unreleased
 
 - Fixed the OpenAI and Gemini voices of Computer voice, whose old models are being shut down: they now use gpt-realtime-2.1-mini and gemini-3.8-flash-tts.
 - Added Model boxes to Computer voice to pick or type the OpenAI or Gemini model that speaks or hears, so a retired model needs no new version.
+- Fixed Stop sometimes leaving half-made sound files behind in the work folder of Computer voice.
 
 ## 4.8.27 - 2026-12-06
 
