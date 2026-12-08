@@ -14,6 +14,11 @@ Writing it (`installer\publish-release.ps1` and the tests check this):
 
 Releases before 4.0.1, and the ones since that changed only tests, are not listed; [the releases page](https://github.com/YBalan/PhotoLiker/releases) has them all.
 
+## Unreleased
+
+- Fixed the OpenAI and Gemini voices of Computer voice, whose old models are being shut down: they now use gpt-realtime-2.1-mini and gemini-3.8-flash-tts.
+- Added Model boxes to Computer voice to pick or type the OpenAI or Gemini model that speaks or hears, so a retired model needs no new version.
+
 ## 4.8.27 - 2026-12-06
 
 - Added Backspace and the Back button of a remote in a slideshow to go back through the photos and videos that were shown, also in random mode.

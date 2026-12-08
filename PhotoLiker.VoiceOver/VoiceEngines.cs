@@ -52,6 +52,11 @@ namespace PhotoLiker.VoiceOver
         /// <summary>Short and stable: "piper", "kokoro", "windows", "openai", "gemini".</summary>
         string Id { get; }
 
+        /// <summary>
+        /// What the engine is in the name of a file it made: <see cref="Id"/>, and for a service also the model, so that a line is said again when another model is picked and not taken from what the one before said.
+        /// </summary>
+        string CacheKey => Id;
+
         /// <summary>The voices that can be used now for a language (a two letter code), best first. Empty when there are none (no voice of that language is installed, no key is given).</summary>
         Task<IReadOnlyList<VoiceInfo>> VoicesAsync(string language, CancellationToken cancellationToken);
 

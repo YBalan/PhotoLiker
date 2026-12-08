@@ -553,7 +553,7 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildHear()
         {
-            var group = Group(3);
+            var group = Group(4);
 
             // The heading and where the words are heard, on one row ("1. Hear the video with [This computer]"): a row of its own would not fit in the column
             HearWithCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -567,13 +567,14 @@ namespace PhotoLikerUI
             hearWith.Margin = new Padding(0, 2, 0, 0);
             heading.Controls.Add(hearWith);
             group.Controls.Add(heading, 0, 0);
+            group.Controls.Add(BuildModelRow(CloudUse.Hearing), 0, 1); // there while a service hears
 
             LanguageCombo.DropDownStyle = ComboBoxStyle.DropDownList;
             LanguageCombo.Width = 230;
             var first = Line();
             first.Controls.Add(Field(VoiceOverStrings.LabelLanguage, LanguageCombo, VoiceOverStrings.HintLanguage));
             first.Controls.Add(Field(VoiceOverStrings.LabelSpeakers, SpeakersNumeric, VoiceOverStrings.HintSpeakers));
-            group.Controls.Add(first, 0, 1);
+            group.Controls.Add(first, 0, 2);
 
             MakeButton(ListenButton, VoiceOverStrings.Listen);
             _toolTip.SetToolTip(ListenButton, VoiceOverStrings.HintListen);
@@ -585,7 +586,7 @@ namespace PhotoLikerUI
             second.Controls.Add(ListenButton);
             second.Controls.Add(HearRecordingsButton);
             second.Controls.Add(NormalizeCheck);
-            group.Controls.Add(second, 0, 2);
+            group.Controls.Add(second, 0, 3);
             return group;
         }
 
@@ -639,7 +640,7 @@ namespace PhotoLikerUI
 
         private TableLayoutPanel BuildVoice()
         {
-            var group = Group(5);
+            var group = Group(6);
             group.Controls.Add(Heading(VoiceOverStrings.GroupVoice), 0, 0);
 
             VoiceLanguageCombo.DropDownStyle = ComboBoxStyle.DropDownList;
@@ -654,6 +655,7 @@ namespace PhotoLikerUI
             var engine = Line();
             engine.Controls.Add(Field(VoiceOverStrings.LabelEngine, EngineCombo, VoiceOverStrings.HintEngine));
             group.Controls.Add(engine, 0, 2);
+            group.Controls.Add(BuildModelRow(CloudUse.Voice), 0, 3); // there while a service says the lines
 
             // Lines that follow each other said in one go (the voices that read a text as a whole), so that a story does not sound like separate sentences
             JoinLinesCheck.Text = VoiceOverStrings.CheckJoinLines;
@@ -662,7 +664,7 @@ namespace PhotoLikerUI
             _toolTip.SetToolTip(JoinLinesCheck, VoiceOverStrings.HintJoinLines);
             var join = Line();
             join.Controls.Add(JoinLinesCheck);
-            group.Controls.Add(join, 0, 3);
+            group.Controls.Add(join, 0, 4);
 
             MakeButton(VoiceButton, VoiceOverStrings.Voice, 170);
             _toolTip.SetToolTip(VoiceButton, VoiceOverStrings.HintVoice);
@@ -671,7 +673,7 @@ namespace PhotoLikerUI
             var buttons = Line();
             buttons.Controls.Add(VoiceButton);
             buttons.Controls.Add(OpenReplicasButton);
-            group.Controls.Add(buttons, 0, 4);
+            group.Controls.Add(buttons, 0, 5);
             return group;
         }
 
@@ -1151,15 +1153,16 @@ namespace PhotoLikerUI
             _sideWidth = settings.SideWidth;
             _previewHeight = settings.PreviewHeight;
             _speakersHeight = settings.SpeakersHeight;
-            _openAiModel = settings.OpenAiModel;
-            _geminiModel = settings.GeminiModel;
+            _models[(SpeechService.OpenAi, CloudUse.Voice)] = settings.OpenAiVoiceModel;
+            _models[(SpeechService.Gemini, CloudUse.Voice)] = settings.GeminiVoiceModel;
+            _models[(SpeechService.OpenAi, CloudUse.Hearing)] = settings.OpenAiHearingModel;
+            _models[(SpeechService.Gemini, CloudUse.Hearing)] = settings.GeminiHearingModel;
+            ShowModelBoxes();
             _loading = wasLoading;
         }
 
         private string _filmCraftPath = "";
         private int _videoCrf = new VoiceOverSettings().VideoCrf; // not in the window, but kept as it is in the file
-        private string _openAiModel = "";
-        private string _geminiModel = "";
         private bool _fillingNames;
 
         /// <summary>The names and terms of the table, as the lines of the glossary (<c>Name = alias, alias</c>); setting it fills the table.</summary>
@@ -1205,6 +1208,7 @@ namespace PhotoLikerUI
         internal VoiceOverSettings ReadSettings()
         {
             NamesGrid.EndEdit();
+            KeepModelBoxes();
             return new VoiceOverSettings
             {
                 SourceLanguage = Pick(LanguageCombo, "auto"),
@@ -1214,8 +1218,10 @@ namespace PhotoLikerUI
                 Glossary = NamesText,
                 Engine = Pick(EngineCombo, PiperEngine.EngineId),
                 Speed = (double)SpeedNumeric.Value,
-                OpenAiModel = _openAiModel,
-                GeminiModel = _geminiModel,
+                OpenAiVoiceModel = _models.GetValueOrDefault((SpeechService.OpenAi, CloudUse.Voice), ""),
+                GeminiVoiceModel = _models.GetValueOrDefault((SpeechService.Gemini, CloudUse.Voice), ""),
+                OpenAiHearingModel = _models.GetValueOrDefault((SpeechService.OpenAi, CloudUse.Hearing), ""),
+                GeminiHearingModel = _models.GetValueOrDefault((SpeechService.Gemini, CloudUse.Hearing), ""),
                 Original = Pick(OriginalCombo, OriginalSound.Mute),
                 OriginalDb = (double)OriginalDbNumeric.Value,
                 LoudnessLufs = (double)LoudnessNumeric.Value,
@@ -1391,6 +1397,9 @@ namespace PhotoLikerUI
 
         /// <summary>A voice engine by its id, null to use the real ones.</summary>
         public Func<string, IVoiceEngine?>? NewEngine { get; init; }
+
+        /// <summary>How the live connection of a voice of OpenAI is made, null for the real one (a test gives one that answers instead of the Internet).</summary>
+        public Func<Uri, string, CancellationToken, Task<ILiveConnection>>? OpenLive { get; init; }
 
         /// <summary>What sends a text to the chat service and returns its answer, null to use the service that is picked in the AI services window.</summary>
         public Func<string, string, CancellationToken, Task<string>>? Chat { get; init; }

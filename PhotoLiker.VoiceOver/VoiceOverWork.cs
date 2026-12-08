@@ -424,7 +424,7 @@ namespace PhotoLiker.VoiceOver
                         throw new VoiceOverException($"There is no voice for {script.LabelOf(first.Speaker)}.", VoiceOverFailure.VoiceFailed);
 
                     // A line of a run is named by the text of the whole run too: when one of them changes, none of the others is the same story any more
-                    var stems = Enumerable.Range(group.First, group.Count).Select(i => PhraseStem(i, engine.Id, voice, speed, KeyTextOf(script, group, i))).ToList();
+                    var stems = Enumerable.Range(group.First, group.Count).Select(i => PhraseStem(i, engine.CacheKey, voice, speed, KeyTextOf(script, group, i))).ToList();
                     var present = stems.Select(PhraseFileOf).ToList();
                     if (present.All(file => file is not null))
                     {
@@ -630,8 +630,8 @@ namespace PhotoLiker.VoiceOver
 
         // A file of a phrase is named by the place of its line, the voice that said it (its name and sex: 0003-Ryan-male-ab12cd34ef.wav, or .mp3) and by what it was made of (the engine, the voice, the pace and the text,
         // as a hash), so that a line that is not changed is not said again. The name without the ending is the stem
-        private string PhraseStem(int lineIndex, string engineId, VoiceInfo voice, double speed, string text) =>
-            Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{voice.FileLabel}-{Hash(engineId, voice.Key, speed, text)}");
+        private string PhraseStem(int lineIndex, string engineKey, VoiceInfo voice, double speed, string text) =>
+            Path.Combine(PhrasesFolder, $"{lineIndex + 1:0000}-{voice.FileLabel}-{Hash(engineKey, voice.Key, speed, text)}");
 
         // The file that is there for a stem: of the kind that is asked for (StoreAs), else of the other kind (a phrase that was said before the choice was changed is still right)
         private string? PhraseFileOf(string stem)
@@ -668,26 +668,26 @@ namespace PhotoLiker.VoiceOver
         /// The file the voice made for a line, for hearing it; null when there is none for the line as it is now: it was not said yet, or its text, its voice or the pace has changed since (the next
         /// <see cref="SpeakAsync"/> says it again).
         /// </summary>
-        public string? PhraseOf(int lineIndex, ScriptLine line, string engineId, VoiceInfo voice, double speed)
+        public string? PhraseOf(int lineIndex, ScriptLine line, string engineKey, VoiceInfo voice, double speed)
         {
             var text = line.ToSay.Trim();
             if (text.Length == 0)
                 return null;
 
-            return PhraseFileOf(PhraseStem(lineIndex, engineId, voice, speed, text));
+            return PhraseFileOf(PhraseStem(lineIndex, engineKey, voice, speed, text));
         }
 
         /// <summary>
         /// The file of a line when lines are said in runs (see <see cref="SpeakAsync"/>): a line of a run is named by the text of the whole run, so the script is needed to know the run.
         /// <paramref name="joinCharacters"/> is what the engine is given in one go (see <see cref="JoinCharactersOf"/>; 0 says every line alone).
         /// </summary>
-        public string? PhraseOf(Script script, int lineIndex, string engineId, VoiceInfo voice, double speed, int joinCharacters)
+        public string? PhraseOf(Script script, int lineIndex, string engineKey, VoiceInfo voice, double speed, int joinCharacters)
         {
             if (lineIndex < 0 || lineIndex >= script.Lines.Count || script.Lines[lineIndex].ToSay.Trim().Length == 0)
                 return null;
 
             var group = LineGroups.Containing(script, lineIndex, joinCharacters);
-            return PhraseFileOf(PhraseStem(lineIndex, engineId, voice, speed, KeyTextOf(script, group, lineIndex)));
+            return PhraseFileOf(PhraseStem(lineIndex, engineKey, voice, speed, KeyTextOf(script, group, lineIndex)));
         }
 
         /// <summary>
